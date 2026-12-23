@@ -91,19 +91,31 @@ fun VenomLabScreen(
     val context = LocalContext.current
     var showHumanControlStudio by remember { mutableStateOf(false) }
     val humanConfig by HumanAccessibilityControlStore.config.collectAsState()
-    val a11yEnabled = remember(showHumanControlStudio) { VenomAccessibilityService.isServiceEnabled(context) }
-    LaunchedEffect(Unit) {
-        VenomKeyboardRepository.init(context)
-        com.venomai.free.jarvishud.JarvisHudRepository.init(context)
-        com.venomai.free.alarm.VenomAlarmRepository.init(context)
+    var a11yEnabled by remember { mutableStateOf(false) }
+    var hudCanOverlay by remember { mutableStateOf(false) }
+    var isEnabled by remember { mutableStateOf(false) }
+    var isDefault by remember { mutableStateOf(false) }
+    LaunchedEffect(showHumanControlStudio) {
+        val statusSnapshot = withContext(Dispatchers.IO) {
+            VenomKeyboardRepository.init(context)
+            com.venomai.free.jarvishud.JarvisHudRepository.init(context)
+            com.venomai.free.alarm.VenomAlarmRepository.init(context)
+            listOf(
+                VenomAccessibilityService.isServiceEnabled(context),
+                com.venomai.free.jarvishud.JarvisHudOverlayController.canDrawOverlay(context),
+                VenomKeyboardBridge.isKeyboardEnabledInSystem(context),
+                VenomKeyboardBridge.isKeyboardSelectedAsDefault(context)
+            )
+        }
+        a11yEnabled = statusSnapshot[0]
+        hudCanOverlay = statusSnapshot[1]
+        isEnabled = statusSnapshot[2]
+        isDefault = statusSnapshot[3]
     }
     val venomAlarms by com.venomai.free.alarm.VenomAlarmRepository.alarmsFlow.collectAsState()
 
     val settings by VenomKeyboardRepository.settingsFlow.collectAsState()
     val hudConfig by com.venomai.free.jarvishud.JarvisHudRepository.configFlow.collectAsState()
-    val hudCanOverlay = com.venomai.free.jarvishud.JarvisHudOverlayController.canDrawOverlay(context)
-    val isEnabled = VenomKeyboardBridge.isKeyboardEnabledInSystem(context)
-    val isDefault = VenomKeyboardBridge.isKeyboardSelectedAsDefault(context)
 
     val statusText = when {
         !isPaidPlan -> "PRO / MAX"

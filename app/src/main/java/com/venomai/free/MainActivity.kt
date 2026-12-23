@@ -16,7 +16,17 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import com.venomai.free.ui.navigation.NavigationTransitionPolicy
+import com.venomai.free.ui.navigation.TransitionDirection
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
@@ -37,6 +47,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import com.venomai.free.ui.haptics.HapticStyle
+import com.venomai.free.ui.haptics.VenomHaptics
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -291,19 +306,13 @@ class MainActivity : ComponentActivity() {
 private fun VenomRootApp(viewModel: VenomViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val authState by viewModel.authState.collectAsStateWithLifecycle()
-    val venomMoodState by viewModel.venomMoodState.collectAsStateWithLifecycle()
-    val telegramState by viewModel.telegramState.collectAsStateWithLifecycle()
-    val youtubeState by viewModel.youtubeState.collectAsStateWithLifecycle()
-    val backupRestorePhase by viewModel.backupRestorePhase.collectAsStateWithLifecycle()
-    val taskAgentState by viewModel.taskAgentState.collectAsStateWithLifecycle()
-    val imageGenerateConfig by viewModel.imageGenerateConfig.collectAsStateWithLifecycle()
-    val imageGenerateStatus by viewModel.imageGenerateStatus.collectAsStateWithLifecycle()
-    val transcriptChatModelConfig by viewModel.transcriptChatModelConfig.collectAsStateWithLifecycle()
-    val transcriptFetchedModels by viewModel.transcriptFetchedModels.collectAsStateWithLifecycle()
-    val isTranscriptFetchingModels by viewModel.isTranscriptFetchingModels.collectAsStateWithLifecycle()
-    val isTranscriptTestingConnection by viewModel.isTranscriptTestingConnection.collectAsStateWithLifecycle()
-    val transcriptModelStatusMessage by viewModel.transcriptModelStatusMessage.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val rootView = LocalView.current
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            VenomHaptics.init(context)
+        }
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     var showExitConfirmDialog by remember { mutableStateOf(false) }
 
@@ -549,7 +558,32 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
     }
 
     val rootContent: @Composable () -> Unit = {
-        Crossfade(targetState = uiState.currentScreen, label = "screenTransition") { screen ->
+        AnimatedContent(
+            targetState = uiState.currentScreen,
+            transitionSpec = {
+                val duration = NavigationTransitionPolicy.SCREEN_TRANSITION_MS
+                val divisor = NavigationTransitionPolicy.SLIDE_OFFSET_DIVISOR
+                when (NavigationTransitionPolicy.resolveDirection(initialState, targetState)) {
+                    TransitionDirection.FADE -> {
+                        fadeIn(tween(duration, easing = FastOutSlowInEasing)) togetherWith
+                            fadeOut(tween(duration, easing = FastOutSlowInEasing))
+                    }
+                    TransitionDirection.FORWARD -> {
+                        (slideInHorizontally(tween(duration, easing = FastOutSlowInEasing)) { it / divisor } +
+                            fadeIn(tween(duration, easing = FastOutSlowInEasing))) togetherWith
+                            (slideOutHorizontally(tween(duration, easing = FastOutSlowInEasing)) { -it / divisor } +
+                                fadeOut(tween(duration / 2, easing = FastOutSlowInEasing)))
+                    }
+                    TransitionDirection.BACKWARD -> {
+                        (slideInHorizontally(tween(duration, easing = FastOutSlowInEasing)) { -it / divisor } +
+                            fadeIn(tween(duration, easing = FastOutSlowInEasing))) togetherWith
+                            (slideOutHorizontally(tween(duration, easing = FastOutSlowInEasing)) { it / divisor } +
+                                fadeOut(tween(duration / 2, easing = FastOutSlowInEasing)))
+                    }
+                }
+            },
+            label = "screenTransition"
+        ) { screen ->
             when (screen) {
                 AppScreen.Splash -> androidx.compose.foundation.layout.Box(
                     modifier = Modifier.fillMaxSize()
@@ -581,15 +615,19 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onUpdateSettings = { msg, fn -> viewModel.updateSettings(msg, fn) }
                 )
 
-                AppScreen.MenuHub -> MenuHubScreen(
-                    uiState = uiState,
-                    onBack = { viewModel.navigateBack() },
-                    onNavigateSection = { viewModel.navigateTo(it) },
-                    onOpenChat = { viewModel.selectTab(MainTab.CHAT) },
-                    isVerifiedMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authState.user),
-                    activeMoodBadge = com.venomai.free.mood.VenomMoodEngine.resolveActiveMood(venomMoodState, com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(uiState.currentEntitlements())).let { "${it.emoji} ${it.name}" },
-                    telegramBadge = if (telegramState.config.enabled && telegramState.hasBotToken) "ACTIVE" else "PRO"
-                )
+                AppScreen.MenuHub -> {
+                    val venomMoodState by viewModel.venomMoodState.collectAsStateWithLifecycle()
+                    val telegramState by viewModel.telegramState.collectAsStateWithLifecycle()
+                    MenuHubScreen(
+                        uiState = uiState,
+                        onBack = { viewModel.navigateBack() },
+                        onNavigateSection = { viewModel.navigateTo(it) },
+                        onOpenChat = { viewModel.selectTab(MainTab.CHAT) },
+                        isVerifiedMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authState.user),
+                        activeMoodBadge = com.venomai.free.mood.VenomMoodEngine.resolveActiveMood(venomMoodState, com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(uiState.currentEntitlements())).let { "${it.emoji} ${it.name}" },
+                        telegramBadge = if (telegramState.config.enabled && telegramState.hasBotToken) "ACTIVE" else "PRO"
+                    )
+                }
 
                 AppScreen.ApiKeySection -> ApiKeySectionScreen(
                     uiState = uiState,
@@ -675,7 +713,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     uiState = uiState,
                     onBack = { viewModel.navigateBack() },
                     onAddMemory = { txt, cat -> viewModel.addManualMemory(txt, cat) },
-                    onDeleteMemory = { viewModel.deleteMemory(it) },
+                    onDeleteMemory = { VenomHaptics.perform(rootView, HapticStyle.REJECT); viewModel.deleteMemory(it) },
                     onEditMemory = { id, txt, cat -> viewModel.editMemory(id, txt, cat) },
                     onToggleMemoryPaused = { viewModel.toggleMemoryPaused(it) },
                     onToggleAutoMemory = { viewModel.toggleAutoMemoryEnabled(it) },
@@ -903,7 +941,9 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onShowMessage = { viewModel.showSnackbar(it) }
                 )
 
-                AppScreen.TelegramAutomationSection -> com.venomai.free.telegram.ui.TelegramAutomationScreen(
+                AppScreen.TelegramAutomationSection -> {
+                    val telegramState by viewModel.telegramState.collectAsStateWithLifecycle()
+                    com.venomai.free.telegram.ui.TelegramAutomationScreen(
                     state = telegramState,
                     isPaidUnlocked = com.venomai.free.telegram.TelegramAutomationEngine.isPaidUnlocked(uiState.currentEntitlements()),
                     onBack = { viewModel.navigateBack() },
@@ -916,8 +956,11 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onDeleteSavedChat = { viewModel.deleteSavedTelegramChat(it) },
                     onSendTestMessage = { id, msg -> viewModel.sendTelegramTestMessage(id, msg) }
                 )
+                }
 
-                AppScreen.YouTubeAutomationSection -> com.venomai.free.youtube.ui.YouTubeAutomationScreen(
+                AppScreen.YouTubeAutomationSection -> {
+                    val youtubeState by viewModel.youtubeState.collectAsStateWithLifecycle()
+                    com.venomai.free.youtube.ui.YouTubeAutomationScreen(
                     state = youtubeState,
                     isPaidUnlocked = com.venomai.free.youtube.YouTubeAutomationEngine.isPaidUnlocked(uiState.currentEntitlements()),
                     onBack = { viewModel.navigateBack() },
@@ -937,12 +980,15 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onPostBatchCommentReplies = { viewModel.postBatchYouTubeCommentReplies() },
                     onUpdateVideoMetadata = { vid, t, d, tags -> viewModel.updateYouTubeVideoMetadata(vid, t, d, tags) }
                 )
+                }
 
-                AppScreen.VenomMoodSection -> com.venomai.free.mood.ui.VenomMoodScreen(
+                AppScreen.VenomMoodSection -> {
+                    val venomMoodState by viewModel.venomMoodState.collectAsStateWithLifecycle()
+                    com.venomai.free.mood.ui.VenomMoodScreen(
                     moodState = venomMoodState,
                     isPaidUnlocked = com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(uiState.currentEntitlements()),
                     onBack = { viewModel.navigateBack() },
-                    onSelectMood = { viewModel.selectMoodFromUi(it) },
+                    onSelectMood = { VenomHaptics.perform(rootView, HapticStyle.TICK); viewModel.selectMoodFromUi(it) },
                     onResetToNormal = { viewModel.resetMoodToNormal() },
                     onUpdateToggles = { fn -> viewModel.updateMoodSettings(fn) },
                     onSaveCustomMood = { existingId, name, emoji, stylePrompt, colorHex, voiceId ->
@@ -951,6 +997,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onDeleteCustomMood = { viewModel.deleteCustomMoodFromUi(it) },
                     onOpenUpgradePlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) }
                 )
+                }
 
                 AppScreen.ScreenVisionControlSection -> ScreenVisionControlSectionScreen(
                     uiState = uiState,
@@ -1082,7 +1129,9 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     )
                 }
 
-                AppScreen.BackupRestoreSection -> BackupRestoreScreen(
+                AppScreen.BackupRestoreSection -> {
+                    val backupRestorePhase by viewModel.backupRestorePhase.collectAsStateWithLifecycle()
+                    BackupRestoreScreen(
                     memoriesCount = uiState.memories.size,
                     conversationsCount = uiState.transcripts.size,
                     favoriteContactsCount = uiState.favoriteContacts.size,
@@ -1099,6 +1148,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                         viewModel.navigateBack()
                     }
                 )
+                }
 
                 AppScreen.IdentityLanguageStudioSection -> IdentityLanguageStudioScreen(
                     uiState = uiState,
@@ -1124,26 +1174,37 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     }
                 )
 
-                AppScreen.TranscriptChatModelSection -> TranscriptChatModelSettingsScreen(
-                    config = transcriptChatModelConfig,
-                    fetchedModels = transcriptFetchedModels,
-                    isFetchingModels = isTranscriptFetchingModels,
-                    isTestingConnection = isTranscriptTestingConnection,
-                    statusMessage = transcriptModelStatusMessage,
-                    onBack = { viewModel.navigateBack() },
-                    onUpdateConfig = { viewModel.updateTranscriptChatModelConfig(it) },
-                    onFetchLiveModels = { viewModel.fetchTranscriptLiveModels() },
-                    onTestConnection = { viewModel.testTranscriptChatConnection() }
-                )
+                AppScreen.TranscriptChatModelSection -> {
+                    val transcriptChatModelConfig by viewModel.transcriptChatModelConfig.collectAsStateWithLifecycle()
+                    val transcriptFetchedModels by viewModel.transcriptFetchedModels.collectAsStateWithLifecycle()
+                    val isTranscriptFetchingModels by viewModel.isTranscriptFetchingModels.collectAsStateWithLifecycle()
+                    val isTranscriptTestingConnection by viewModel.isTranscriptTestingConnection.collectAsStateWithLifecycle()
+                    val transcriptModelStatusMessage by viewModel.transcriptModelStatusMessage.collectAsStateWithLifecycle()
+                    TranscriptChatModelSettingsScreen(
+                        config = transcriptChatModelConfig,
+                        fetchedModels = transcriptFetchedModels,
+                        isFetchingModels = isTranscriptFetchingModels,
+                        isTestingConnection = isTranscriptTestingConnection,
+                        statusMessage = transcriptModelStatusMessage,
+                        onBack = { viewModel.navigateBack() },
+                        onUpdateConfig = { viewModel.updateTranscriptChatModelConfig(it) },
+                        onFetchLiveModels = { viewModel.fetchTranscriptLiveModels() },
+                        onTestConnection = { viewModel.testTranscriptChatConnection() }
+                    )
+                }
 
-                AppScreen.ImageGenerateSection -> ImageGenerateSettingsScreen(
-                    config = imageGenerateConfig,
-                    status = imageGenerateStatus,
-                    onBack = { viewModel.navigateBack() },
-                    onUpdateConfig = { viewModel.updateImageGenerateConfig(it) },
-                    onOpenTaskSettings = { viewModel.navigateTo(AppScreen.TaskAgentSettingsHub) },
-                    onOpenPermissions = { viewModel.navigateTo(AppScreen.PermissionsSection) }
-                )
+                AppScreen.ImageGenerateSection -> {
+                    val imageGenerateConfig by viewModel.imageGenerateConfig.collectAsStateWithLifecycle()
+                    val imageGenerateStatus by viewModel.imageGenerateStatus.collectAsStateWithLifecycle()
+                    ImageGenerateSettingsScreen(
+                        config = imageGenerateConfig,
+                        status = imageGenerateStatus,
+                        onBack = { viewModel.navigateBack() },
+                        onUpdateConfig = { viewModel.updateImageGenerateConfig(it) },
+                        onOpenTaskSettings = { viewModel.navigateTo(AppScreen.TaskAgentSettingsHub) },
+                        onOpenPermissions = { viewModel.navigateTo(AppScreen.PermissionsSection) }
+                    )
+                }
 
                 AppScreen.WhatsAppAutomationSection -> WhatsAppAutomationScreen(
                     planTierName = if (viewModel.hasAdminUnlimitedAccess()) "ADMIN" else uiState.currentEntitlements().effectivePlan.name,
@@ -1152,7 +1213,9 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onFeedback = { viewModel.showSnackbar(it) }
                 )
 
-                AppScreen.TaskAgentSettingsHub -> TaskAgentSettingsScreen(
+                AppScreen.TaskAgentSettingsHub -> {
+                    val taskAgentState by viewModel.taskAgentState.collectAsStateWithLifecycle()
+                    TaskAgentSettingsScreen(
                     taskState = taskAgentState,
                     onBack = { viewModel.navigateBack() },
                     onUpdateConfig = { viewModel.updateTaskConfig(it) },
@@ -1171,6 +1234,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     },
                     onFeedback = { viewModel.showSnackbar(it) }
                 )
+                }
 
                 AppScreen.CustomizationSection -> CustomizationScreen(
                     uiState = uiState,
@@ -1362,24 +1426,26 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
 
                 AppScreen.Main -> {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        Crossfade(targetState = uiState.activeTab, label = "tabTransition") { tab ->
+                        Crossfade(targetState = uiState.activeTab, animationSpec = tween(NavigationTransitionPolicy.TAB_TRANSITION_MS, easing = FastOutSlowInEasing), label = "tabTransition") { tab ->
                             when (tab) {
-                                MainTab.HOME -> HomeScreen(
+                                MainTab.HOME -> {
+                                    val venomMoodState by viewModel.venomMoodState.collectAsStateWithLifecycle()
+                                    HomeScreen(
                                     uiState = uiState,
                                     onOpenMenu = { viewModel.selectTab(MainTab.MODULES) },
                                     onOpenSettings = { viewModel.navigateTo(AppScreen.SettingsHub) },
                                     onOpenShortcuts = { viewModel.navigateTo(AppScreen.ShortcutsHubSection) },
                                     onOpenAlarmStudio = { viewModel.navigateTo(AppScreen.VenomAlarmSection) },
                                     onOpenOwnerVoiceId = { viewModel.navigateTo(AppScreen.OwnerVoiceIdSection) },
-                                    onOrbTap = { requestMicAndToggle() },
-                                    onToggleMute = { viewModel.toggleMute() },
-                                    onToggleScreenVision = { viewModel.toggleLiveScreenVision() },
+                                    onOrbTap = { VenomHaptics.perform(rootView, if (uiState.connectionState == LiveConnectionState.IDLE) HapticStyle.CONFIRM else HapticStyle.CLICK); requestMicAndToggle() },
+                                    onToggleMute = { VenomHaptics.perform(rootView, HapticStyle.TOGGLE); viewModel.toggleMute() },
+                                    onToggleScreenVision = { VenomHaptics.perform(rootView, HapticStyle.TOGGLE); viewModel.toggleLiveScreenVision() },
                                     onMinimizeApp = { (context as? Activity)?.moveTaskToBack(true) },
                                     onDismissError = { viewModel.dismissErrorBanner() },
                                     onDismissAnnouncement = { viewModel.dismissAnnouncement(it) },
                                     onDismissAllAnnouncements = { viewModel.dismissAllAnnouncements(it) },
                                     onAnnouncementViewed = { viewModel.markAnnouncementViewed(it) },
-                                    onToggleCamera = { requestCameraAndToggle() },
+                                    onToggleCamera = { VenomHaptics.perform(rootView, HapticStyle.TOGGLE); requestCameraAndToggle() },
                                     onFlipCameraLens = { viewModel.flipLiveCameraLens() },
                                     onCameraFrameCaptured = { viewModel.onCameraFrameCaptured(it) },
                                     isVerifiedMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authState.user),
@@ -1387,14 +1453,16 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     moodState = venomMoodState,
                                     isMoodPaidUnlocked = com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(uiState.currentEntitlements()),
                                     onSelectMood = { viewModel.selectMoodFromUi(it) },
-                                    onResetMood = { viewModel.resetMoodToNormal() },
+                                    onResetMood = { VenomHaptics.perform(rootView, HapticStyle.CLICK); viewModel.resetMoodToNormal() },
                                     onOpenMoodStudio = { viewModel.navigateTo(AppScreen.VenomMoodSection) },
                                     onOpenUpgradePlan = { viewModel.navigateTo(AppScreen.BuyPlanSection) },
                                     suppressAnnouncementPopup = isGovernanceNoticeVisible
                                 )
+                                }
 
                                 MainTab.CHAT -> {
                                     val vgChatState by viewModel.voiceGuardianUiState.collectAsStateWithLifecycle()
+                                    val taskAgentState by viewModel.taskAgentState.collectAsStateWithLifecycle()
                                     val chatLockedByOwner = com.venomai.free.data.live.VoiceGateStateMachine.isTypedChatLocked(
                                         voiceGuardianEnabled = vgChatState.isEnabled,
                                         voiceGuardianHasVoice = vgChatState.hasEnrolledVoice,
@@ -1407,25 +1475,25 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     onOpenMenu = { viewModel.selectTab(MainTab.MODULES) },
                                     onOpenSettings = { viewModel.navigateTo(AppScreen.SettingsHub) },
                                     onOpenVisionSettings = { viewModel.navigateTo(AppScreen.ChatVisionSection) },
-                                    onSendText = { viewModel.sendLiveText(it) },
-                                    onSendTextWithAttachments = { txt, atts -> viewModel.sendLiveText(txt, atts) },
+                                    onSendText = { VenomHaptics.perform(rootView, HapticStyle.CLICK); viewModel.sendLiveText(it) },
+                                    onSendTextWithAttachments = { txt, atts -> VenomHaptics.perform(rootView, HapticStyle.CLICK); viewModel.sendLiveText(txt, atts) },
                                     isTypedChatLockedByOwnerVoice = chatLockedByOwner,
-                                    onRequestClearChat = { viewModel.requestClearChat() },
+                                    onRequestClearChat = { VenomHaptics.perform(rootView, HapticStyle.REJECT); viewModel.requestClearChat() },
                                     onStartNewSession = { viewModel.startNewChatSession() },
                                     onOpenChatHistory = { viewModel.navigateTo(AppScreen.ChatHistorySection) },
                                     onStartMic = { requestMicAndToggle() },
                                     onDismissError = { viewModel.dismissErrorBanner() },
-                                    onCopiedFeedback = { viewModel.showSnackbar("Transcript copied to clipboard.") },
+                                    onCopiedFeedback = { VenomHaptics.perform(rootView, HapticStyle.TICK); viewModel.showSnackbar("Transcript copied to clipboard.") },
                                     taskState = taskAgentState,
                                     onOpenTaskSettings = { viewModel.navigateTo(AppScreen.TaskAgentSettingsHub) },
-                                    onSubmitTask = { txt, atts -> viewModel.submitTaskPrompt(txt, atts) },
+                                    onSubmitTask = { txt, atts -> VenomHaptics.perform(rootView, HapticStyle.CLICK); viewModel.submitTaskPrompt(txt, atts) },
                                     onSelectTaskInputMode = { viewModel.setTaskInputMode(it) },
-                                    onConfirmPendingTask = { viewModel.confirmPendingTaskAction() },
-                                    onCancelPendingTask = { viewModel.cancelPendingTaskAction() },
+                                    onConfirmPendingTask = { VenomHaptics.perform(rootView, HapticStyle.CONFIRM); viewModel.confirmPendingTaskAction() },
+                                    onCancelPendingTask = { VenomHaptics.perform(rootView, HapticStyle.REJECT); viewModel.cancelPendingTaskAction() },
                                     onRunTaskMacro = { viewModel.runTaskMacro(it) },
                                     onModifyTaskFileWithAi = { art, ins -> viewModel.modifyTaskFileWithAi(art, ins) },
                                     onRegenerateTaskMedia = { art, pr -> viewModel.regenerateTaskMedia(art, pr) },
-                                    onClearTaskChat = { viewModel.clearTaskHistory() },
+                                    onClearTaskChat = { VenomHaptics.perform(rootView, HapticStyle.REJECT); viewModel.clearTaskHistory() },
                                     onTaskFeedback = { viewModel.showSnackbar(it) },
                                     isVerifiedMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authState.user),
                                     onOpenAdminCenter = { viewModel.navigateTo(AppScreen.AdminCommandCenterSection) }
@@ -1446,24 +1514,28 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     extraBottomPadding = 112.dp
                                 )
 
-                                MainTab.MODULES -> MenuHubScreen(
-                                    uiState = uiState,
-                                    onBack = null,
-                                    onNavigateSection = { viewModel.navigateTo(it) },
-                                    onOpenChat = { viewModel.selectTab(MainTab.CHAT) },
-                                    isVerifiedMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authState.user),
-                                    activeMoodBadge = com.venomai.free.mood.VenomMoodEngine.resolveActiveMood(venomMoodState, com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(uiState.currentEntitlements())).let { "${it.emoji} ${it.name}" },
-                                    telegramBadge = if (telegramState.config.enabled && telegramState.hasBotToken) "ACTIVE" else "PRO",
-                                    extraBottomPadding = 112.dp
-                                )
+                                MainTab.MODULES -> {
+                                    val venomMoodState by viewModel.venomMoodState.collectAsStateWithLifecycle()
+                                    val telegramState by viewModel.telegramState.collectAsStateWithLifecycle()
+                                    MenuHubScreen(
+                                        uiState = uiState,
+                                        onBack = null,
+                                        onNavigateSection = { viewModel.navigateTo(it) },
+                                        onOpenChat = { viewModel.selectTab(MainTab.CHAT) },
+                                        isVerifiedMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(authState.user),
+                                        activeMoodBadge = com.venomai.free.mood.VenomMoodEngine.resolveActiveMood(venomMoodState, com.venomai.free.mood.VenomMoodEngine.isPaidUnlocked(uiState.currentEntitlements())).let { "${it.emoji} ${it.name}" },
+                                        telegramBadge = if (telegramState.config.enabled && telegramState.hasBotToken) "ACTIVE" else "PRO",
+                                        extraBottomPadding = 112.dp
+                                    )
+                                }
                             }
                         }
 
                         VenomBottomBar(
                             activeTab = uiState.activeTab,
                             connectionState = uiState.connectionState,
-                            onSelectTab = { viewModel.selectTab(it) },
-                            onMicClick = { requestMicAndToggle() },
+                            onSelectTab = { VenomHaptics.perform(rootView, HapticStyle.TICK); viewModel.selectTab(it) },
+                            onMicClick = { VenomHaptics.perform(rootView, if (uiState.connectionState == LiveConnectionState.IDLE) HapticStyle.CONFIRM else HapticStyle.CLICK); requestMicAndToggle() },
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
 

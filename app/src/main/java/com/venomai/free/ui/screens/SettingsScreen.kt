@@ -28,6 +28,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.venomai.free.ui.haptics.VenomHaptics
+import com.venomai.free.ui.haptics.HapticStyle
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -66,11 +80,21 @@ fun SettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
-    val accessibilityOn = remember(refreshTick) {
-        VenomAccessibilityService.isServiceEnabled(context)
-    }
-    val notificationAccessOn = remember(refreshTick) {
-        VenomNotificationListenerService.isNotificationAccessEnabled(context)
+    val view = LocalView.current
+    val hapticsEnabled by VenomHaptics.enabledFlow.collectAsState()
+    var accessibilityOn by remember { mutableStateOf(false) }
+    var notificationAccessOn by remember { mutableStateOf(false) }
+
+    LaunchedEffect(refreshTick) {
+        val statusPair = withContext(Dispatchers.IO) {
+            VenomHaptics.init(context)
+            Pair(
+                VenomAccessibilityService.isServiceEnabled(context),
+                VenomNotificationListenerService.isNotificationAccessEnabled(context)
+            )
+        }
+        accessibilityOn = statusPair.first
+        notificationAccessOn = statusPair.second
     }
 
     SectionScaffold(
@@ -78,6 +102,54 @@ fun SettingsScreen(
         subtitle = "Configure voice, API key, memory & automation",
         onBack = onBack
     ) {
+        // Enterprise Tactile Haptic Feedback Master Toggle
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderAccent = if (hapticsEnabled) VenomColors.CyanAccent.copy(alpha = 0.55f) else VenomColors.GlassBorder
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_waveform),
+                    contentDescription = "Haptic Feedback",
+                    tint = if (hapticsEnabled) VenomColors.CyanAccent else VenomColors.TextSecondary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Haptic Feedback",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = VenomColors.TextPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (hapticsEnabled) {
+                            "Crisp micro-taps on tabs, Orb, switches & actions"
+                        } else {
+                            "Tactile vibration disabled across the app"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextSecondary
+                    )
+                }
+                Switch(
+                    checked = hapticsEnabled,
+                    onCheckedChange = { enabled ->
+                        VenomHaptics.setEnabled(context, enabled)
+                        if (enabled) {
+                            VenomHaptics.perform(view, HapticStyle.CONFIRM)
+                        }
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = VenomColors.CyanAccent
+                    )
+                )
+            }
+        }
         // 2. API Key Vault (Last-4 masked)
         val keyBadge = if (uiState.settings.hasApiKey) {
             "••••${uiState.settings.apiKey.takeLast(4)}"
