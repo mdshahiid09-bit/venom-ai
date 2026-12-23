@@ -383,26 +383,27 @@ class GeminiLiveClient(
                         put("proactiveVideo", true)
                     })
                 }
+                val vadTuning = SmartInterruptionPolicy.resolveServerVadConfig(
+                    bargeInEnabled = settings.bargeInEnabled,
+                    isNoisyMode = settings.bargeInGateMode == BargeInGateMode.NOISY_MODE,
+                    sensitivityLevel = when (settings.bargeInSensitivity) {
+                        com.venomai.free.data.model.BargeInSensitivity.LOW -> 0
+                        com.venomai.free.data.model.BargeInSensitivity.HIGH -> 2
+                        else -> 1
+                    },
+                    vadSilenceMs = settings.vadSilenceMs
+                )
                 put("realtimeInputConfig", buildJsonObject {
-                    // Omit client VAD overrides on native telephony VAD models unless explicitly enabled by an advanced preset.
-                    if (LiveModelCapabilities.shouldSendClientVadOverrides(
-                            modelId = cleanModelId,
-                            explicitUserAdvancedOverride = settings.vadExplicitAdvancedOverride,
-                            compatSetupMode = compatSetupMode
-                        )
-                    ) {
+                    if (!compatSetupMode) {
                         put("automaticActivityDetection", buildJsonObject {
                             put("disabled", false)
-                            put("startOfSpeechSensitivity", startSensitivity)
-                            put("endOfSpeechSensitivity", "END_SENSITIVITY_MEDIUM")
-                            put("prefixPaddingMs", 200)
-                            put("silenceDurationMs", settings.vadSilenceMs.coerceIn(380, 720))
+                            put("startOfSpeechSensitivity", vadTuning.startOfSpeechSensitivity)
+                            put("endOfSpeechSensitivity", vadTuning.endOfSpeechSensitivity)
+                            put("prefixPaddingMs", vadTuning.prefixPaddingMs)
+                            put("silenceDurationMs", vadTuning.silenceDurationMs)
                         })
                     }
-                    put(
-                        "activityHandling",
-                        if (settings.bargeInEnabled) "START_OF_ACTIVITY_INTERRUPTS" else "NO_INTERRUPTION"
-                    )
+                    put("activityHandling", vadTuning.activityHandling)
                 })
                 // Never emit enable_affective_dialog for any of the 5 Live models (enforced by LiveModelCapabilities).
                 check(!LiveModelCapabilities.shouldIncludeAffectiveDialog(modelCaps.modelId))
@@ -720,6 +721,7 @@ class GeminiLiveClient(
             }
 
             if (serverContent["interrupted"]?.jsonPrimitive?.booleanOrNull == true) {
+                Log.i("GeminiLiveClient", "[BARGE_IN_DIAG] SERVER_INTERRUPTED session=$sessionId activeResponse=$activeResponseId")
                 val interruptedId = activeResponseId
                 activeResponseId = null
                 activeChunkIndex = 0

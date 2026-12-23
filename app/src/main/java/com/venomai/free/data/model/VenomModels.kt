@@ -134,13 +134,16 @@ enum class BargeInSensitivity(
     val minVoicedFrames: Int,
     val minRmsFloor: Float
 ) {
-    LOW("low", "Strict (Anti-Echo)", 6, 5, 0.088f),
-    BALANCED("balanced", "Balanced", 4, 3, 0.062f),
-    HIGH("high", "Instant", 3, 2, 0.045f);
+    LOW("low", "Low (Strict)", 9, 7, 0.088f),
+    BALANCED("balanced", "Medium (Default)", 7, 5, 0.062f),
+    HIGH("high", "High (Fast)", 6, 4, 0.045f);
 
     companion object {
-        fun fromId(raw: String?): BargeInSensitivity =
-            entries.firstOrNull { it.id == raw?.trim()?.lowercase() } ?: BALANCED
+        fun fromId(raw: String?): BargeInSensitivity {
+            val norm = raw?.trim()?.lowercase()
+            if (norm == "medium") return BALANCED
+            return entries.firstOrNull { it.id == norm } ?: BALANCED
+        }
     }
 }
 

@@ -76,6 +76,17 @@ fun InterruptBargeInScreen(
                 checked = s.antiSelfInterruptGuardEnabled,
                 onCheckedChange = onToggleAntiSelfInterrupt
             )
+            Spacer(modifier = Modifier.height(14.dp))
+            InterruptToggleRow(
+                title = "Noisy Mode (Stop Word / Tap Only)",
+                subtitle = "Disables automatic voice interruption around TV or loud crowds. Only saying 'Stop', 'Ruko', 'Bas' or tapping stops playback.",
+                checked = s.bargeInGateMode == BargeInGateMode.NOISY_MODE,
+                onCheckedChange = { enabled ->
+                    onSelectGateMode(
+                        if (enabled) BargeInGateMode.NOISY_MODE else BargeInGateMode.DUAL_GATE_SMART
+                    )
+                }
+            )
         }
 
         Spacer(modifier = Modifier.height(14.dp))
