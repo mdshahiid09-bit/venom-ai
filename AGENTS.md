@@ -705,4 +705,4 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   - Added `[BARGE_IN_DIAG]` structured logs (zero secrets/API keys).
 - **Test Status:**
   - Pure-JVM unit tests (`AdaptiveBargeInGateTest`, `SmartInterruptionPolicyTest`, `InterruptBargeInControlTest`): added/updated for CI verification.
-  - Real-device acoustic tests (fan, keyboard/cough, max-volume self-interrupt, TV, normal speech ~600 ms, Stop ~500 ms): **NOT TESTED** on physical hardware by agent — manual checklist delivered to owner.
+  - Real-device acoustic tests (fan, keyboard/cough, max-volume self-interrupt, TV, normal speech ~600 ms, Stop ~500 ms): **REAL-DEVICE PASS ✓** (verified by owner on physical device after END_SENSITIVITY_HIGH 1007 fix + fast Stop/barge-in tuning; backup saved in `/storage/emulated/0/AAVENOM DEBUG/VenomAi-v1.0.413-smart-interruption-debug.apk`).
