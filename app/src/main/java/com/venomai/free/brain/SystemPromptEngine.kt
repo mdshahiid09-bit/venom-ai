@@ -89,6 +89,14 @@ class SystemPromptEngine {
                         .append("\n\n")
                 }
             }
+            // 2B. Expressive Human Vocal Acting & Anti-Naatak Realism (ALL Personas, Auto Time-of-Day)
+            append(
+                HumanVocalActingEngine.buildSystemPromptSection(
+                    personalityLabel = personality.label,
+                    isGirlfriendMode = activeGirlfriend != null,
+                    hourOfDay = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                )
+            ).append("\n\n")
             // 1C. User Gender, Venom Gender & 108+ Language Engine
             append(buildIdentityAndLanguageSection(settings, userProfile, activeGirlfriend != null)).append("\n\n")
             // 3. Language & Natural Speech Comprehension

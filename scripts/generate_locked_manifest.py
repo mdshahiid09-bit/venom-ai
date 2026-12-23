@@ -51,6 +51,7 @@ PROTECTED_ZONES: Dict[str, Dict[str, object]] = {
             "app/src/main/java/com/venomai/free/data/model/VoiceCatalog.kt",
             "app/src/main/java/com/venomai/free/data/live/NoiseTranscriptFilter.kt",
             "app/src/main/java/com/venomai/free/brain/SystemPromptEngine.kt",
+            "app/src/main/java/com/venomai/free/brain/HumanVocalActingEngine.kt",
             "app/src/main/java/com/venomai/free/mood/VenomMoodCatalog.kt",
         ],
     },

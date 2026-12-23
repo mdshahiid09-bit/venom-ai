@@ -751,6 +751,9 @@ class GeminiLiveClient(
                         pendingLocalInterruptRotation = false
                     }
                     listener.onInputTranscription(txt)
+                    com.venomai.free.brain.HumanVocalActingEngine
+                        .detectLiveToneShiftCommand(combinedUtterance)
+                        ?.let { shift -> injectSilentContext(shift.liveDirective) }
                     if (wasInterruptedTurn &&
                         LiveInterruptGuard.isStandaloneStopUtterance(combinedUtterance) &&
                         interruptGuard.claimStopAckTurn(nowMs)

@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "policy": "ZERO_TAMPER_MAX_STRICT",
-  "updated_at_utc": "2026-12-23T01:46:09Z",
+  "updated_at_utc": "2026-12-23T01:59:30Z",
   "app_version": {
-    "version_name": "1.0.411",
-    "version_code": 412
+    "version_name": "1.0.412",
+    "version_code": 413
   },
   "unlock_tag_format": "[unlock:<zone_id>]",
   "hard_locked_directories": [
@@ -100,17 +100,22 @@
     "voice_and_hinglish_lock": {
       "status": "LOCKED",
       "description": "14 female-only voices, 100% Hinglish default, 3-layer noise filter, and female self-pronouns",
-      "locked_version": "1.0.411",
+      "locked_version": "1.0.412",
       "tests": [
         "VoiceCatalogTest",
         "NoiseTranscriptFilterTest",
         "GirlfriendModeConfigTest"
       ],
       "files": {
+        "app/src/main/java/com/venomai/free/brain/HumanVocalActingEngine.kt": {
+          "sha256": "d1c47a82f59bea1e287c0814f6412b1e9a9ab55d813994121c7d53bdf2360368",
+          "bytes": 9126,
+          "lines": 162
+        },
         "app/src/main/java/com/venomai/free/brain/SystemPromptEngine.kt": {
-          "sha256": "a349bf901edf56cf5547d00a6acf6918b343a1c4b649b2fb14eedaddc3cdef0a",
-          "bytes": 53421,
-          "lines": 474
+          "sha256": "f7c3fc32b82d65a4f2994444d6f17b17b6b84829c325cce5b4ce824d7fe322cb",
+          "bytes": 53881,
+          "lines": 482
         },
         "app/src/main/java/com/venomai/free/data/live/NoiseTranscriptFilter.kt": {
           "sha256": "3553111fa22361e6358f2939228a43829f3cb795fc6b661bfca49eab25f9637c",
@@ -292,16 +297,16 @@
     "device_tools_core": {
       "status": "LOCKED",
       "description": "Core device tool executor, dynamic tool gateway/catalog, Gemini Live client, and ViewModel bridges",
-      "locked_version": "1.0.411",
+      "locked_version": "1.0.412",
       "tests": [
         "AllToolsBaselineRegistryTest",
         "HonestCommandExecutionTest"
       ],
       "files": {
         "app/src/main/java/com/venomai/free/data/live/GeminiLiveClient.kt": {
-          "sha256": "442ceca121574e4619ef7de6dbfecbc8efdda8c03c44dbf1f9a8eb3a789b9127",
-          "bytes": 159161,
-          "lines": 2478
+          "sha256": "6bc3f4cdc779ef77243c97b99ffbc671af81007a42478e20c9aded4cc444fc19",
+          "bytes": 159382,
+          "lines": 2481
         },
         "app/src/main/java/com/venomai/free/data/tools/DeviceToolsExecutor.kt": {
           "sha256": "bf0aae9f9815305907fc4ce5746ee27b6b16f4c4fa480fb3bfae63f9d1369ed2",
