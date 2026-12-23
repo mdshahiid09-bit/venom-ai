@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "policy": "ZERO_TAMPER_MAX_STRICT",
-  "updated_at_utc": "2026-12-23T03:34:30Z",
+  "updated_at_utc": "2026-12-23T04:12:10Z",
   "app_version": {
-    "version_name": "1.0.414",
-    "version_code": 415
+    "version_name": "1.0.416",
+    "version_code": 417
   },
   "unlock_tag_format": "[unlock:<zone_id>]",
   "hard_locked_directories": [
@@ -100,7 +100,7 @@
     "voice_and_hinglish_lock": {
       "status": "LOCKED",
       "description": "14 female-only voices, 100% Hinglish default, 3-layer noise filter, and female self-pronouns",
-      "locked_version": "1.0.414",
+      "locked_version": "1.0.416",
       "tests": [
         "VoiceCatalogTest",
         "NoiseTranscriptFilterTest",
@@ -113,9 +113,9 @@
           "lines": 271
         },
         "app/src/main/java/com/venomai/free/brain/SystemPromptEngine.kt": {
-          "sha256": "c7294bd2486dbc6072faef82e1760d73c5a391583c423f6494b0b4e524519e6f",
-          "bytes": 53878,
-          "lines": 482
+          "sha256": "e3135eca2334dff8f98d39e05e6c4465ea509663cdf76fd497714f7e2781e92b",
+          "bytes": 54057,
+          "lines": 483
         },
         "app/src/main/java/com/venomai/free/data/live/NoiseTranscriptFilter.kt": {
           "sha256": "3553111fa22361e6358f2939228a43829f3cb795fc6b661bfca49eab25f9637c",
@@ -216,7 +216,7 @@
     "accessibility_control": {
       "status": "LOCKED",
       "description": "Human-like AccessibilityService, Live Eyes sight, curved gestures, and 4 safety guardrails",
-      "locked_version": "1.0.411",
+      "locked_version": "1.0.415",
       "tests": [
         "AccessibilityControlPolicyTest",
         "ScreenVisionPrivacyGuardTest"
@@ -248,8 +248,8 @@
           "lines": 751
         },
         "app/src/main/java/com/venomai/free/data/tools/VenomAccessibilityService.kt": {
-          "sha256": "c984b10a35472e2333cfc52d45ac32708ab3a5ddb02e8228475817163db0ad46",
-          "bytes": 72442,
+          "sha256": "743a1bdd47205bfdc2ecea830ecc69447b676d9471cf0aa6fba23f32643565e0",
+          "bytes": 72440,
           "lines": 1610
         }
       }
@@ -297,16 +297,16 @@
     "device_tools_core": {
       "status": "LOCKED",
       "description": "Core device tool executor, dynamic tool gateway/catalog, Gemini Live client, and ViewModel bridges",
-      "locked_version": "1.0.414",
+      "locked_version": "1.0.416",
       "tests": [
         "AllToolsBaselineRegistryTest",
         "HonestCommandExecutionTest"
       ],
       "files": {
         "app/src/main/java/com/venomai/free/data/live/GeminiLiveClient.kt": {
-          "sha256": "1fe708eade79df6968f2a11c6feacef9f1388cfe162ba448ddb9bcd1aa38d521",
-          "bytes": 160954,
-          "lines": 2506
+          "sha256": "8cb820d6414a7a2af48de89b184ba048778e59494f39289fe91565744d6d30b9",
+          "bytes": 162604,
+          "lines": 2531
         },
         "app/src/main/java/com/venomai/free/data/tools/DeviceToolsExecutor.kt": {
           "sha256": "bf0aae9f9815305907fc4ce5746ee27b6b16f4c4fa480fb3bfae63f9d1369ed2",
@@ -324,9 +324,9 @@
           "lines": 229
         },
         "app/src/main/java/com/venomai/free/viewmodel/VenomViewModel.kt": {
-          "sha256": "b4738d7830ae04bee2533f7506195da71f7cea45b50d3d7221cbfa8aef53c9cb",
-          "bytes": 223435,
-          "lines": 3989
+          "sha256": "d23f29d694e8d6cd2db84b64ae7a2d9e7cc3efa2e4f19ca8cba59f075b9af84f",
+          "bytes": 223577,
+          "lines": 3993
         },
         "app/src/main/java/com/venomai/free/viewmodel/VenomViewModelStudiosAndTools.kt": {
           "sha256": "c9197c8987add411fc57cb91a685e74ed0c2ea96fe5ead86b2bdb23306276e7c",
@@ -334,9 +334,9 @@
           "lines": 3654
         },
         "app/src/main/java/com/venomai/free/viewmodel/VenomViewModelVoiceAndChat.kt": {
-          "sha256": "ebbad89587c7e4eee0169eefcacb37253b7b3af9b37b943415b79d0023bf48a3",
-          "bytes": 172158,
-          "lines": 3834
+          "sha256": "19ac0da41f254f2ab56a5cc0b96c108028d8805ed16c69306eb6359d8df0d311",
+          "bytes": 173653,
+          "lines": 3854
         }
       }
     },

@@ -59,6 +59,7 @@ class GeminiLiveClient(
         fun onInteractionStatus(sessionId: Long, status: String) {}
         fun onGenerationComplete(sessionId: Long, responseId: String?) {}
         fun onToolCallCancellation(sessionId: Long, canceledIds: List<String>) {}
+        fun onVoiceIdentityResetRequested(utterance: String) {}
         fun onInterrupted(sessionId: Long, responseId: String?)
         fun onTurnComplete(sessionId: Long, responseId: String?)
         fun onDisconnected(code: Int, reason: String)
@@ -90,6 +91,7 @@ class GeminiLiveClient(
     @Volatile private var lastInteractionStatus: String? = null
     @Volatile private var lastVocalCueIdForTurn: String? = null
     @Volatile private var lastVocalCueTurnId: Long = -1L
+    @Volatile private var lastVoiceResetRequestedAtMs: Long = 0L
     private val currentTurnUserTranscript = StringBuilder()
     private val interruptGuard = LiveInterruptGuard()
     private var connectStartMs: Long = 0L
@@ -308,7 +310,7 @@ class GeminiLiveClient(
                     put("responseModalities", buildJsonArray { add(JsonPrimitive("AUDIO")) })
                     // Gemini 3.8 Live & 4 Live use calibrated native-audio defaults; only set temperature on legacy/non-compat models
                     if (!compatSetupMode && !isNextGenNativeVad) {
-                        put("temperature", if (girlfriendMode.enabled) 0.86 else 0.52)
+                        put("temperature", VoiceIdentityShieldPolicy.resolveLegacyTemperature(girlfriendMode.enabled))
                     }
                     put("speechConfig", buildJsonObject {
                         put("voiceConfig", buildJsonObject {
@@ -350,7 +352,8 @@ class GeminiLiveClient(
                             } else {
                                 "NEVER switch away from ${activeSelectedLanguage} unless the user changes the language setting. "
                             }) +
-                            "If you hear lone foreign/noise words like 'qué', 'aló', 'gracias', or room chatter, stay completely silent. CRITICAL FEMALE GRAMMAR LOCK: You are ALWAYS female. In Hindi/Hinglish ALWAYS use ONLY feminine self-verbs: kar sakti hoon, karti hoon, kar rahi hoon, bol rahi hoon, dekh rahi hoon, sun rahi hoon, bata sakti hoon, samajh gayi, meri. Example: ALWAYS say Main aapki kya madad kar sakti hoon? — NEVER say kar sakta hoon, karta hoon, kar raha hoon, or samajh gaya! INDIAN PLACE-NAME PRONUNCIATION (STRICT): Pronounce every Indian state, district, and town cleanly using exact syllable stress — Bihar = bi-HAAR (बिहार, NEVER Bahar), Forbesganj = FORBS-ganj (फ़ोर्ब्सगंज, NEVER fobganj), Araria = a-RA-ri-ya (अररिया), Patna = PAT-na (पटना), Purnia = PUR-ni-ya (पूर्णिया), Katihar = ka-ti-HAAR (कटिहार), Kishanganj = ki-shan-GANJ (किशनगंज), Supaul = su-PAUL (सुपौल), Darbhanga = dar-BHAN-ga (दरभंगा), Bhagalpur = bha-gal-PUR (भागलपुर), Muzaffarpur = mu-zaf-far-PUR (मुज़फ्फरपुर), and clearly articulate all Indian -ganj/-pur/-garh/-nagar/-abad town endings. INSTANT WEATHER RULE: For weather questions (like Aaj ka mausam kaisa hai?), call the weather/location tool immediately and speak temperature + condition right away in 1 crisp female Hinglish sentence with ZERO filler delay."
+                            "If you hear lone foreign/noise words like 'qué', 'aló', 'gracias', or room chatter, stay completely silent. CRITICAL FEMALE GRAMMAR LOCK: You are ALWAYS female. In Hindi/Hinglish ALWAYS use ONLY feminine self-verbs: kar sakti hoon, karti hoon, kar rahi hoon, bol rahi hoon, dekh rahi hoon, sun rahi hoon, bata sakti hoon, samajh gayi, meri. Example: ALWAYS say Main aapki kya madad kar sakti hoon? — NEVER say kar sakta hoon, karta hoon, kar raha hoon, or samajh gaya! INDIAN PLACE-NAME PRONUNCIATION (STRICT): Pronounce every Indian state, district, and town cleanly using exact syllable stress — Bihar = bi-HAAR (बिहार, NEVER Bahar), Forbesganj = FORBS-ganj (फ़ोर्ब्सगंज, NEVER fobganj), Araria = a-RA-ri-ya (अररिया), Patna = PAT-na (पटना), Purnia = PUR-ni-ya (पूर्णिया), Katihar = ka-ti-HAAR (कटिहार), Kishanganj = ki-shan-GANJ (किशनगंज), Supaul = su-PAUL (सुपौल), Darbhanga = dar-BHAN-ga (दरभंगा), Bhagalpur = bha-gal-PUR (भागलपुर), Muzaffarpur = mu-zaf-far-PUR (मुज़फ्फरपुर), and clearly articulate all Indian -ganj/-pur/-garh/-nagar/-abad town endings. INSTANT WEATHER RULE: For weather questions (like Aaj ka mausam kaisa hai?), call the weather/location tool immediately and speak temperature + condition right away in 1 crisp female Hinglish sentence with ZERO filler delay." +
+                            VoiceIdentityShieldPolicy.buildImmutableVoiceLockDirective(safeVoiceName, girlfriendMode.enabled)
                         add(buildJsonObject { put("text", fullSystemPrompt + sessionClockAnchor + keyboardLiveRuleAnchor + com.venomai.free.guardian.HomeGuardianPolicy.SYSTEM_PROMPT_BLOCK + finalLanguageLockAnchor) })
                     })
                 })
@@ -396,6 +399,18 @@ class GeminiLiveClient(
                     },
                     vadSilenceMs = settings.vadSilenceMs
                 )
+                VoiceIdentityShieldPolicy.resolveContextCompression(
+                    modelId = cleanModelId,
+                    compatSetupMode = compatSetupMode,
+                    isTightTpm = isTightTpm
+                )?.let { compression ->
+                    put("contextWindowCompression", buildJsonObject {
+                        put("triggerTokens", compression.triggerTokens.toString())
+                        put("slidingWindow", buildJsonObject {
+                            put("targetTokens", compression.targetTokens.toString())
+                        })
+                    })
+                }
                 put("realtimeInputConfig", buildJsonObject {
                     if (!compatSetupMode) {
                         put("automaticActivityDetection", buildJsonObject {
@@ -729,6 +744,7 @@ class GeminiLiveClient(
                 activeResponseId = null
                 activeChunkIndex = 0
                 activeNoiseTurnSuppressed = false
+                synchronized(currentTurnUserTranscript) { currentTurnUserTranscript.clear() }
                 currentTurnId.incrementAndGet()
                 val canceledTools = interruptGuard.onInterrupted(System.currentTimeMillis())
                 if (canceledTools.isNotEmpty()) {
@@ -768,6 +784,13 @@ class GeminiLiveClient(
                             currentTurnUserTranscript.append(txt)
                         }
                         currentTurnUserTranscript.toString().trim()
+                    }
+                    if (VoiceIdentityShieldPolicy.isVoiceResetCommand(accumulatedUtterance) &&
+                        VoiceIdentityShieldPolicy.canTriggerVoiceReset(lastVoiceResetRequestedAtMs, nowMs)
+                    ) {
+                        lastVoiceResetRequestedAtMs = nowMs
+                        Log.i("GeminiLiveClient", "Voice Identity Shield reset requested via voice: '$accumulatedUtterance'")
+                        listener.onVoiceIdentityResetRequested(accumulatedUtterance)
                     }
                     com.venomai.free.brain.HumanVocalActingEngine
                         .resolveLiveVocalDirective(accumulatedUtterance)
@@ -896,6 +919,8 @@ class GeminiLiveClient(
         activeResponseId = null
         activeChunkIndex = 0
         interruptGuard.reset()
+        synchronized(currentTurnUserTranscript) { currentTurnUserTranscript.clear() }
+        lastVoiceResetRequestedAtMs = 0L
         isExplicitClose.set(true)
         isSetupCompleted.set(false)
         try { webSocket?.close(1000, "Client closed") } catch (_: Exception) {}

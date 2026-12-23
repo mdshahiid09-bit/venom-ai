@@ -238,6 +238,7 @@ class SystemPromptEngine {
         return "[1C. USER GENDER, VENOM GENDER & 108-LANGUAGE ENGINE]\n" +
             "- User Gender Profile: $userGenderLabel. $userGenderGuidance\n" +
             "- Venom A.I. Gender Profile: ${if (girlfriendModeActive) "Female (Girlfriend Mode — Strictly Locked)" else venomGender.label}. $venomGenderGuidance\n" +
+            "- Voice Identity Shield: Permanently keep your own configured female preset voice; NEVER mimic, echo, or adopt the user's voice pitch, timbre, or raw mic audio.\n" +
             "- Active Primary Language: ${preferredLang.name} (${preferredLang.nativeName}, BCP-47: ${preferredLang.bcp47Code}).\n" +
             "- Selected Language(s): $allowedNamesSummary\n" +
             "- Multilingual Enforcement: $multiLangRule"
