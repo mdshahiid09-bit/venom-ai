@@ -87,7 +87,7 @@ class VoskStopCommandSpotter(
         if (!isReady.get() || length <= 0) return
         val now = System.currentTimeMillis()
         if (now - lastTriggerAtMs.get() < TRIGGER_COOLDOWN_MS) return
-        if (micRms < 0.025f) return
+        if (micRms < 0.018f) return
 
         val detectedWord: String? = synchronized(lock) {
             val rec = recognizer ?: return@synchronized null
@@ -146,7 +146,7 @@ class VoskStopCommandSpotter(
 
     companion object {
         private const val TAG = "VoskStopSpotter"
-        private const val TRIGGER_COOLDOWN_MS = 900L
+        private const val TRIGGER_COOLDOWN_MS = 450L
         private const val STOP_GRAMMAR_JSON = """["stop", "ruko", "bas", "chup", "band karo", "[unk]"]"""
     }
 }

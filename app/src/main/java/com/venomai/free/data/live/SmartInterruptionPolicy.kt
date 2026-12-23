@@ -16,7 +16,7 @@ object SmartInterruptionPolicy {
 
     const val FRAME_DURATION_MS: Int = 40
     const val PRE_ROLL_FRAMES: Int = 13 // 520 ms pre-roll buffer
-    const val OUTPUT_ECHO_WINDOW_MS: Long = 3500L
+    const val OUTPUT_ECHO_WINDOW_MS: Long = 900L
 
     private val STOP_COMMAND_REGEX = Regex(
         """(?i)(?:\b(?:stop|ruko|ruk\s+ja|ruk\s+jao|bas|bas\s+kar|bas\s+karo|chup|band\s+karo|cancel)\b|(?:स्टॉप|रुको|रुक\s+जा|बस|चुप|बंद\s+करो))"""
@@ -48,14 +48,14 @@ object SmartInterruptionPolicy {
             else -> if (aecActive) 9.5f else 12.0f
         }
         val requiredFrames = when (sensitivityLevel) {
-            2 -> if (isCrowd) 7 else 6   // 240 ms quiet / 280 ms crowd
-            0 -> if (isCrowd) 10 else 9  // 360 ms quiet / 400 ms crowd
-            else -> if (isCrowd) 8 else 7 // 280 ms quiet / 320 ms crowd
+            2 -> if (isCrowd) 6 else 5   // 200 ms quiet / 240 ms crowd
+            0 -> if (isCrowd) 9 else 8   // 320 ms quiet / 360 ms crowd
+            else -> if (isCrowd) 7 else 6 // 240 ms quiet / 280 ms crowd
         }
         val requiredVoiced = when (sensitivityLevel) {
-            2 -> if (isCrowd) 5 else 4
-            0 -> if (isCrowd) 8 else 7
-            else -> if (isCrowd) 6 else 5
+            2 -> if (isCrowd) 4 else 3
+            0 -> if (isCrowd) 7 else 6
+            else -> if (isCrowd) 5 else 4
         }
         val minConfidence = when (sensitivityLevel) {
             2 -> if (isCrowd) 0.56f else 0.48f
@@ -92,7 +92,9 @@ object SmartInterruptionPolicy {
     ): Boolean {
         if (!isStopCommandText(recognizedText)) return false
 
-        if (msSinceAssistantOutput in 0L..OUTPUT_ECHO_WINDOW_MS &&
+        val isStrongDirectUserVoice = if (aecActive) micRms >= 0.14f else micRms >= maxOf(0.18f, speakerOutputRms * 0.85f)
+        if (!isStrongDirectUserVoice &&
+            msSinceAssistantOutput in 0L..OUTPUT_ECHO_WINDOW_MS &&
             isStopCommandText(recentAssistantOutputText)
         ) {
             return false
@@ -124,7 +126,7 @@ object SmartInterruptionPolicy {
         return ServerVadTuning(
             activityHandling = activityHandling,
             startOfSpeechSensitivity = "START_SENSITIVITY_LOW",
-            endOfSpeechSensitivity = "END_SENSITIVITY_MEDIUM",
+            endOfSpeechSensitivity = "END_SENSITIVITY_HIGH",
             prefixPaddingMs = prefixPaddingMs,
             silenceDurationMs = vadSilenceMs.coerceIn(380, 720)
         )

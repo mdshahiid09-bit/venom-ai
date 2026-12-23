@@ -14,7 +14,7 @@ class AdaptiveBargeInGateTest {
         assertEquals(AmbientEnvironment.QUIET_ROOM, gate.effectiveEnvironment())
 
         // Medium/Balanced requires 7 sustained frames (280 ms) to ignore coughs/taps/fan bursts
-        repeat(6) { idx ->
+        repeat(5) { idx ->
             val ev = gate.evaluatePlaybackFrame(
                 rms = 0.08f,
                 isSpeechCandidate = true,
@@ -97,7 +97,7 @@ class AdaptiveBargeInGateTest {
         repeat(12) { gate.recordAmbientFrame(0.04f) }
         assertEquals(AmbientEnvironment.NOISY_CROWD, gate.effectiveEnvironment())
 
-        repeat(7) {
+        repeat(6) {
             val ev = gate.evaluatePlaybackFrame(
                 rms = 0.32f,
                 isSpeechCandidate = true,
@@ -150,7 +150,7 @@ class AdaptiveBargeInGateTest {
         repeat(10) { gate.recordAmbientFrame(0.04f) }
         assertEquals(AmbientEnvironment.NOISY_CROWD, gate.effectiveEnvironment())
 
-        repeat(7) {
+        repeat(6) {
             gate.evaluatePlaybackFrame(
                 rms = 0.32f,
                 isSpeechCandidate = true,
@@ -187,7 +187,7 @@ class AdaptiveBargeInGateTest {
         repeat(12) { gate.recordAmbientFrame(0.04f) }
         assertEquals(AmbientEnvironment.NOISY_CROWD, gate.effectiveEnvironment())
 
-        repeat(7) {
+        repeat(6) {
             gate.evaluatePlaybackFrame(
                 rms = 0.32f,
                 isSpeechCandidate = true,

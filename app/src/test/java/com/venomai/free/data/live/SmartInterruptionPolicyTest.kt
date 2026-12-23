@@ -13,9 +13,9 @@ class SmartInterruptionPolicyTest {
         val med = SmartInterruptionPolicy.thresholdsFor(sensitivityLevel = 1, isCrowd = false, aecActive = true)
         val low = SmartInterruptionPolicy.thresholdsFor(sensitivityLevel = 0, isCrowd = false, aecActive = true)
 
-        assertEquals(240, high.requiredFrames * SmartInterruptionPolicy.FRAME_DURATION_MS)
-        assertEquals(280, med.requiredFrames * SmartInterruptionPolicy.FRAME_DURATION_MS)
-        assertEquals(360, low.requiredFrames * SmartInterruptionPolicy.FRAME_DURATION_MS)
+        assertEquals(200, high.requiredFrames * SmartInterruptionPolicy.FRAME_DURATION_MS)
+        assertEquals(240, med.requiredFrames * SmartInterruptionPolicy.FRAME_DURATION_MS)
+        assertEquals(320, low.requiredFrames * SmartInterruptionPolicy.FRAME_DURATION_MS)
         assertEquals(520, SmartInterruptionPolicy.PRE_ROLL_FRAMES * SmartInterruptionPolicy.FRAME_DURATION_MS)
     }
 
@@ -35,8 +35,8 @@ class SmartInterruptionPolicyTest {
             SmartInterruptionPolicy.shouldAcceptStopCommand(
                 recognizedText = "stop",
                 recentAssistantOutputText = "You can say stop anytime",
-                msSinceAssistantOutput = 1200L,
-                micRms = 0.12f,
+                msSinceAssistantOutput = 400L,
+                micRms = 0.09f,
                 speakerOutputRms = 0.20f,
                 aecActive = true
             )
