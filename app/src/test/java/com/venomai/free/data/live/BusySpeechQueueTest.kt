@@ -1,13 +1,11 @@
 package com.venomai.free.data.live
 
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class BusySpeechQueueTest {
     @After
     fun tearDown() {
@@ -15,7 +13,7 @@ class BusySpeechQueueTest {
     }
 
     @Test
-    fun waitsUntilQuietWindowBeforeDispatching() = runTest {
+    fun waitsUntilQuietWindowBeforeDispatching() = runBlocking {
         var busy = true
         val sent = mutableListOf<String>()
         BusySpeechQueue.enqueue(
@@ -24,11 +22,11 @@ class BusySpeechQueueTest {
             isBusy = { busy },
             dispatch = { sent.add(it) }
         )
-        advanceTimeBy(1_500L)
+        delay(600L)
         assertEquals(0, sent.size)
 
         busy = false
-        advanceTimeBy(1_500L)
+        delay(1_400L)
         assertEquals(listOf("Battery 15% alert"), sent)
     }
 }
