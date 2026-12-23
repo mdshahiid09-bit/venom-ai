@@ -1041,7 +1041,8 @@ internal suspend fun VenomViewModel.executeUnifiedToolBatch(
                         },
                         responseText = res.responseText,
                         chatNotice = res.chatNotice,
-                        isError = res.isError
+                        isError = res.isError,
+                        isAppInForeground = true
                     )
                 }
                 com.venomai.free.jarvishud.JarvisHudRepository.recordMissionStepFinished(stepKey, res.isError)

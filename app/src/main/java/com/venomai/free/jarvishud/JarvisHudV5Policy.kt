@@ -173,4 +173,22 @@ object JarvisHudV5Policy {
         val base = ((completedCount.toDouble() / stages.size.toDouble()) * 100.0).toInt()
         return (base - (warningCount * 8)).coerceIn(25, 100)
     }
+
+    const val SMART_DISMISS_SETTLE_MS: Long = 1_800L
+    const val SMART_DISMISS_MAX_HOLD_MS: Long = 60_000L
+
+    /**
+     * Dual-gate HUD lifecycle rule (PR 5.3):
+     * Keep HUD visible while AI is still speaking OR while search/scan work is still active,
+     * capped at [maxHoldMs] so a dropped callback can never strand the overlay on screen.
+     */
+    fun shouldHoldHudVisible(
+        isAiSpeaking: Boolean,
+        isWorkActive: Boolean,
+        holdElapsedMs: Long,
+        maxHoldMs: Long = SMART_DISMISS_MAX_HOLD_MS
+    ): Boolean {
+        if (holdElapsedMs >= maxHoldMs) return false
+        return isAiSpeaking || isWorkActive
+    }
 }

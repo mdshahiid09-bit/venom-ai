@@ -895,6 +895,7 @@ class WakeWordForegroundService : Service() {
                     val userSpoke = synchronized(userTranscript) { userTranscript.isNotEmpty() }
                     if (!userSpoke && !isSleepingTransition.get() && !isPausedInOverlay.get() && liveSetupReady.get() && VenomOverlayController.isShowing()) {
                         liveAiSpeaking.set(true)
+                        com.venomai.free.jarvishud.JarvisHudOverlayController.notifySpeechState(true)
                         VenomOverlayController.updateStage(
                             stage = OverlayStage.SPEAKING_GREETING,
                             statusText = "Haan bolo..."
@@ -1012,6 +1013,10 @@ class WakeWordForegroundService : Service() {
                         val route = com.venomai.free.guardian.routeToolToOverlayVisual(call.name)
                         if (route == com.venomai.free.guardian.WakeWordToolVisualRoute.DEEP_SCAN_CARD) {
                             VenomOverlayController.setDeepScanCardVisible(true)
+                            com.venomai.free.jarvishud.JarvisHudOverlayController.showDeepScanStarted(
+                                context = this@WakeWordForegroundService,
+                                isAppInForeground = false
+                            )
                         }
                         val policyDecision = com.venomai.free.data.tools.ToolPolicyManager.checkToolAccessFromCache(
                             toolName = call.name,
@@ -1227,6 +1232,7 @@ class WakeWordForegroundService : Service() {
                                     enabled = act != "stop"
                                 )
                             }
+                            com.venomai.free.guardian.WakeWordToolVisualRoute.DEEP_SCAN_CARD,
                             com.venomai.free.guardian.WakeWordToolVisualRoute.WEB_INTEL_HUD,
                             com.venomai.free.guardian.WakeWordToolVisualRoute.LOCATION_HUD,
                             com.venomai.free.guardian.WakeWordToolVisualRoute.FILE_VAULT_CARD -> {
@@ -1265,12 +1271,14 @@ class WakeWordForegroundService : Service() {
 
             override fun onInterrupted(sessionId: Long, responseId: String?) {
                 liveAiSpeaking.set(false)
+                com.venomai.free.jarvishud.JarvisHudOverlayController.notifySpeechState(false)
                 liveAudioEngine?.flushPlayback()
             }
 
             override fun onTurnComplete(sessionId: Long, responseId: String?) {
                 val turn = liveTurnCount.incrementAndGet()
                 liveAiSpeaking.set(false)
+                com.venomai.free.jarvishud.JarvisHudOverlayController.notifySpeechState(false)
 
                 // If user asked Venom to sleep, ignore any stale onTurnComplete arriving BEFORE goodbye reply starts!
                 if (isSleepingTransition.get()) {

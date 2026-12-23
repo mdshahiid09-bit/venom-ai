@@ -77,4 +77,13 @@ class JarvisHudV5PolicyTest {
         assertEquals(84, JarvisHudV5Policy.computeHealthScore(twoWarnings))
         assertEquals(0, JarvisHudV5Policy.computeHealthScore(JarvisHudV5Policy.DEFAULT_SCAN_STAGES))
     }
+
+    @Test
+    fun `smart dismiss holds while speaking or work active and releases once both finish`() {
+        assertTrue(JarvisHudV5Policy.shouldHoldHudVisible(isAiSpeaking = true, isWorkActive = false, holdElapsedMs = 2_000L))
+        assertTrue(JarvisHudV5Policy.shouldHoldHudVisible(isAiSpeaking = false, isWorkActive = true, holdElapsedMs = 5_000L))
+        assertTrue(JarvisHudV5Policy.shouldHoldHudVisible(isAiSpeaking = true, isWorkActive = true, holdElapsedMs = 10_000L))
+        assertFalse(JarvisHudV5Policy.shouldHoldHudVisible(isAiSpeaking = false, isWorkActive = false, holdElapsedMs = 2_000L))
+        assertFalse(JarvisHudV5Policy.shouldHoldHudVisible(isAiSpeaking = true, isWorkActive = true, holdElapsedMs = 60_000L))
+    }
 }
