@@ -581,6 +581,10 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        override fun onVoiceIdentityResetRequested(utterance: String) {
+            handleVoiceIdentityResetRequestImpl(utterance)
+        }
+
         override fun onInputTranscription(text: String) {
             val nowMs = System.currentTimeMillis()
             if (companionSleeping) {

@@ -2202,6 +2202,15 @@ internal fun VenomViewModel.applyVoiceImpl(voiceId: String, testInLiveSession: B
 
 
 
+internal fun VenomViewModel.handleVoiceIdentityResetRequestImpl(utterance: String) {
+    val current = _uiState.value
+    if (!isLiveSessionActive(current.connectionState)) return
+    addLog("LIVE", "Voice Identity Shield re-anchor triggered by: '$utterance'")
+    audioEngine.flushPlayback()
+    showSnackbar("Voice Identity Shield: Refreshing voice anchor...")
+    reconnectLiveWithCurrentState("Voice Identity Shield re-anchor")
+}
+
 internal fun VenomViewModel.reconnectLiveWithCurrentState(reason: String) {
     val current = _uiState.value
     if (!current.settings.hasApiKey || userRequestedStop) return
