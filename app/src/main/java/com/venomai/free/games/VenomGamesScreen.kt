@@ -392,6 +392,8 @@ fun VenomGamesHubScreen(
         }
         if (showExitConfirm) {
             GamesModalDialog("Leave Match?", "Your current round progress will be lost. Resume playing or quit to lobby?", "Resume", { showExitConfirm = false }, "Quit Match", { showExitConfirm = false; route = GamesHubRoute.LOBBY })
+
+        }
         if (showNakhraOverlay) {
             GamesModalDialog(
                 "Venom is acting pricey!",
@@ -407,7 +409,7 @@ fun VenomGamesHubScreen(
                 { showNakhraOverlay = false; currentPose = VenomMoodPose.IDLE }
             )
         }
-        if (route == GamesHubRoute.PLAYING && hasInternet) {
+        if (route == GamesHubRoute.PLAYING) {
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -466,7 +468,6 @@ fun VenomGamesHubScreen(
                     }
                 }
             }
-        }
         }
         if (showResetStatsConfirm) {
             GamesModalDialog("Reset Local Stats?", "Clear saved Wins, Losses, Draws, Streak & last 15 matches?", "Reset", { stats = VenomGamesStore.resetStats(context); showResetStatsConfirm = false; onShowMessage("Local stats reset.") }, "Cancel", { showResetStatsConfirm = false })
@@ -661,7 +662,7 @@ private fun TicTacToePlayView(
                 if (winningLine.size == 3) WinningStrikeLine(winningLine)
             }
             Spacer(Modifier.weight(1f))
-            Text(if (settings.mode == GameMode.PLAYER_VS_VENOM) "Live Voice Mic activates in Phase 2 • Zero Undo" else "1v1 Pass & Play • Offline • Zero Undo", fontSize = 11.sp, color = VenomColors.TextMuted)
+            Text(if (settings.mode == GameMode.PLAYER_VS_VENOM) "Zero Undo • Real-time Gemini Live Voice" else "1v1 Pass & Play • Offline • Zero Undo", fontSize = 11.sp, color = VenomColors.TextMuted)
         }
         AnimatedVisibility(visible = roundOutcome != MatchOutcome.ONGOING, enter = fadeIn(tween(260)), exit = fadeOut(tween(180))) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(0.62f)).padding(22.dp), contentAlignment = Alignment.Center) {
