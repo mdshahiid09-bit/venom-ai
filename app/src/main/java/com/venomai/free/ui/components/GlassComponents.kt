@@ -31,6 +31,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import com.venomai.free.ui.haptics.HapticStyle
+import com.venomai.free.ui.haptics.VenomHaptics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -63,6 +66,7 @@ fun GlassCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val cardColor = if (fillColor.alpha < 0.85f) ClayColors.SurfaceWhite else fillColor
+    val view = LocalView.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
 
@@ -76,7 +80,10 @@ fun GlassCard(
             )
             .let {
                 if (onClick != null) {
-                    it.clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                    it.clickable(interactionSource = interaction, indication = null) {
+                        VenomHaptics.perform(view, HapticStyle.CLICK)
+                        onClick()
+                    }
                 } else {
                     it
                 }
@@ -96,6 +103,7 @@ fun GlassIconButton(
     size: Dp = 46.dp,
     accentBorder: Color = VenomColors.GlassBorder
 ) {
+    val view = LocalView.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(
@@ -107,7 +115,10 @@ fun GlassIconButton(
                 depth = 7.dp,
                 isPressed = pressed
             )
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null) {
+                VenomHaptics.perform(view, HapticStyle.CLICK)
+                onClick()
+            },
         contentAlignment = Alignment.Center
     ) {
         Icon(

@@ -20,6 +20,13 @@
 >    - Never force-push `main`.
 >    - Keep `VenomViewModel.kt` strictly under `4,000` lines.
 
+> **Enterprise Navigation & Render Speed Patch (`v1.0.420`, Build `421` — `perf/enterprise-navigation-speed`)**
+> - **140ms Directional `AnimatedContent` Router (`NavigationTransitionPolicy.kt`, `MainActivity.kt`):** Replaced sluggish 300ms `Crossfade` with crisp 140ms directional Slide + Fade (`FastOutSlowInEasing`, forward right-to-left on drill-down, backward left-to-right on back, clean fade from Splash) and tightened `MainTab` switching to 120ms.
+> - **Zero Root Recomposition Storm (`MainActivity.kt`):** Moved 12 screen-scoped `collectAsStateWithLifecycle()` collectors (`venomMoodState`, `telegramState`, `youtubeState`, `backupRestorePhase`, `taskAgentState`, `imageGenerate*`, `transcript*`) out of `VenomRootApp` root into their exact `when (screen)` / `when (tab)` branches so background state updates never recompose unrelated screens.
+> - **Zero Main-Thread IPC/Disk Freeze (`VenomLabScreen.kt`):** Moved synchronous repository `init(...)` and Android system IPC checks (`isServiceEnabled`, `canDrawOverlay`, `isKeyboardEnabledInSystem`, `isKeyboardSelectedAsDefault`) off composition/Main thread into `LaunchedEffect(showHumanControlStudio) { withContext(Dispatchers.IO) { ... } }`.
+
+> - **Enterprise Global Haptics Engine (`VenomHaptics.kt`, `GlassComponents.kt`, `SettingsScreen.kt`, `MainActivity.kt`):** Added low-latency native tactile micro-taps (`TICK`, `CLICK`, `TOGGLE`, `CONFIRM`, `REJECT`, `LONG_PRESS`) across Bottom Bar tabs, Live Orb, GlassCard/GlassIconButton, Chat/Task send & delete actions, plus a RAM-backed Settings master toggle (`Haptic Feedback`) and moved `SettingsScreen.kt` Accessibility/Notification IPC checks off Main thread into `Dispatchers.IO`.
+
 > **Latest Source-Code Reconciliation (Synced for `v1.0.340`, Build `341`)**
 > - **RTDB Contract Rule (LOCKED):** Canonical schema lives in `docs/rtdb_contract.json` (`v1.1.1`, synced with `venom-ai-admin/docs/rtdb_contract.json`). Always read it first and update it in the same commit whenever any RTDB path/field changes.
 > - **Venom Lab Full-Screen Studios:** `Venom Keyboard Studio`, `Venom Skills Studio` (`v1.0.325`), `Admin GitHub Ops` (`v1.0.329`), `Venom Notes Studio` (`v1.0.331`–`v1.0.333`), `Diagnostics & Health Lab` (`v1.0.337`), and `Voice Macros Studio` (`v1.0.339`).
