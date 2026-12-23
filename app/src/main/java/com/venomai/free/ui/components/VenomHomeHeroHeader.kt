@@ -5,7 +5,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +22,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,23 +33,26 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.venomai.free.R
-import com.venomai.free.alarm.VenomAlarmRepository
 import com.venomai.free.data.model.PlanEntitlementEngine
 import com.venomai.free.data.model.VenomPresets
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.ui.haptics.HapticStyle
 import com.venomai.free.ui.haptics.VenomHaptics
+import com.venomai.free.ui.theme.VenomColors
 
 /**
- * Style B: Bento Split-Card Dashboard Header for Venom AI Home Screen.
- * Auto-adapts to System/App theme (Light Clay Pastel <-> Dark Obsidian Glass).
+ * Style B: Ultra-Compact Mini Bento Split-Card Header (v1.0.422).
+ * Follows VenomColors.isDarkMode so light/dark always matches the actual in-app background.
  *
- * Row 1: Clean 1-line bar (40dp Menu | VENOM AI | 3 compact 40dp buttons: Shortcuts, Camera, Settings)
- * Row 2: 2 symmetrical Bento mini-cards (Left: Live Status + Model + Lock | Right: Quota Bar + Mode Tags)
+ * Row 1: Clean 1-line bar (36dp Menu | Crisp VENOM AI | 36dp Shortcuts, Camera, Settings)
+ * Row 2: Two sleek 46dp equal-height mini-cards:
+ *   - Left Mini Card (centered): live dot + status/timer | short model name
+ *   - Right Mini Card (centered): ADMIN/Plan/Quota label | slim 4dp gradient bar
  */
 @Composable
 fun VenomHomeHeroHeader(
@@ -67,37 +68,29 @@ fun VenomHomeHeroHeader(
     onToggleCamera: () -> Unit,
     onOpenAdminCenter: () -> Unit,
     onOpenOwnerVoiceId: () -> Unit,
-    onOpenAlarmStudio: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onOpenAlarmStudio: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val view = LocalView.current
-    val isDark = isSystemInDarkTheme()
+    val isDark = VenomColors.isDarkMode
 
-    // Adaptive Auto Light + Dark palette
     val cardBg = if (isDark) Color(0xE6111827) else ClayColors.SurfaceWhite
     val cardBorder = if (isDark) Color(0x3338BDF8) else Color(0xFFE2E8F0)
     val titleColor = if (isDark) Color(0xFFF8FAFC) else ClayColors.TextDark
-    val mutedColor = if (isDark) Color(0xFF94A3B8) else ClayColors.TextMuted
     val accentBlue = if (isDark) Color(0xFF38BDF8) else Color(0xFF1E40AF)
-    val accentGreen = if (isDark) Color(0xFF34D399) else Color(0xFF047857)
     val iconBtnBg = if (isDark) Color(0xFF1E293B) else ClayColors.SurfaceWhite
     val iconTint = if (isDark) Color(0xFFE2E8F0) else ClayColors.TextDark
     val skyBtnBg = if (isDark) Color(0x332563EB) else Color(0xFFDBEAFE)
     val skyBtnTint = if (isDark) Color(0xFF38BDF8) else Color(0xFF1D4ED8)
     val trackBg = if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0)
-    val pinkBg = if (isDark) Color(0x33EC4899) else Color(0xFFFDF2F8)
-    val pinkFg = if (isDark) Color(0xFFF472B6) else Color(0xFFBE185D)
-    val blueChipBg = if (isDark) Color(0x2E38BDF8) else Color(0xFFEFF6FF)
-    val amberBg = if (isDark) Color(0x33F59E0B) else Color(0xFFFEF3C7)
     val amberFg = if (isDark) Color(0xFFFBBF24) else Color(0xFF92400E)
+    val pinkFg = if (isDark) Color(0xFFF472B6) else Color(0xFFBE185D)
 
     val shownLiveModel = VenomPresets.shortModelDisplayName(
         uiState.activeLiveModelId ?: uiState.settings.modelId
     )
     val isLiveFallback = uiState.isUsingFallbackLiveModel && isLive
     val freeEnt = uiState.currentEntitlements()
-    val alarms by VenomAlarmRepository.alarmsFlow.collectAsState()
-    val nextAlarm = alarms.firstOrNull { it.enabled }
 
     val hasQuota = freeEnt.dailyVoiceSecondsLimit > 0
     val rawRatio = if (hasQuota) {
@@ -113,9 +106,9 @@ fun VenomHomeHeroHeader(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Row 1: Clean 1-line top bar (Menu | VENOM AI | Shortcuts, Camera, Settings)
+        // Row 1: Clean 1-line top bar
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -140,7 +133,7 @@ fun VenomHomeHeroHeader(
                 style = MaterialTheme.typography.titleMedium,
                 color = titleColor,
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.8.sp,
+                letterSpacing = 1.6.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -183,34 +176,47 @@ fun VenomHomeHeroHeader(
             )
         }
 
-        // Row 2: Two symmetrical Bento mini-cards
+        // Row 2: Two ultra-compact 46dp Mini Cards
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Left Bento Card: Live Status + Active Model + Owner Lock / Barge-In
+            // Left Mini Card: Centered Status + Short Model
+            val ownerActive = freeEnt.ownerVoiceIdAllowed && uiState.ownerVoiceConfig.ownerLockEnabled
             Column(
                 modifier = Modifier
                     .weight(1f)
+                    .height(46.dp)
                     .shadow(
-                        elevation = if (isDark) 6.dp else 10.dp,
-                        shape = RoundedCornerShape(20.dp),
-                        ambientColor = Color(0x1F334155),
-                        spotColor = Color(0x26334155)
+                        elevation = if (isDark) 4.dp else 7.dp,
+                        shape = RoundedCornerShape(14.dp),
+                        ambientColor = Color(0x1C334155),
+                        spotColor = Color(0x22334155)
                     )
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(cardBg)
-                    .border(1.dp, cardBorder, RoundedCornerShape(20.dp))
-                    .padding(horizontal = 12.dp, vertical = 11.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                    .border(1.dp, cardBorder, RoundedCornerShape(14.dp))
+                    .let { mod ->
+                        if (ownerActive) {
+                            mod.clickable {
+                                VenomHaptics.perform(view, HapticStyle.CLICK)
+                                onOpenOwnerVoiceId()
+                            }
+                        } else {
+                            mod
+                        }
+                    }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(7.dp)
+                            .size(6.dp)
                             .clip(CircleShape)
                             .background(statusDotColor)
                     )
@@ -218,106 +224,89 @@ fun VenomHomeHeroHeader(
                         text = if (isLive) "${uiState.statusMessage} · $durationText" else uiState.statusMessage,
                         style = MaterialTheme.typography.labelSmall,
                         color = titleColor,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
                     )
                 }
 
                 Text(
                     text = if (isLiveFallback) "$shownLiveModel (Fallback)" else shownLiveModel,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (isLiveFallback) amberFg else accentBlue,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                val ownerActive = freeEnt.ownerVoiceIdAllowed && uiState.ownerVoiceConfig.ownerLockEnabled
-                val thirdLabel = when {
-                    ownerActive && uiState.ownerVoiceConfig.isTemporarilyPaused() -> "Owner Lock Paused"
-                    ownerActive -> "Owner Lock ON"
-                    uiState.isBargeInEnabled -> "Barge-In Active"
-                    else -> "Voice Ready"
-                }
-                val thirdColor = when {
-                    ownerActive && uiState.ownerVoiceConfig.isTemporarilyPaused() -> amberFg
-                    ownerActive || uiState.isBargeInEnabled -> accentGreen
-                    else -> mutedColor
-                }
-                Text(
-                    text = thirdLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = thirdColor,
+                    color = if (isLiveFallback) amberFg else accentBlue,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = if (ownerActive) {
-                        Modifier.clickable {
-                            VenomHaptics.perform(view, HapticStyle.CLICK)
-                            onOpenOwnerVoiceId()
-                        }
-                    } else {
-                        Modifier
-                    }
+                    textAlign = TextAlign.Center
                 )
             }
 
-            // Right Bento Card: Quota Meter Bar + Compact Mode Tags (GF / Alarm / Admin)
+            // Right Mini Card: Centered Plan/ADMIN/GF + slim 4dp progress bar (no duplicate alarm pill)
+            val rightText = when {
+                uiState.girlfriendMode.enabled && freeEnt.girlfriendModeAllowed -> "GF · ${uiState.girlfriendMode.companionName}"
+                hasQuota -> "Quota · ${PlanEntitlementEngine.formatSecondsShort(uiState.dailyVoiceSecondsUsed)}"
+                isVerifiedMasterAdmin -> "ADMIN · UNLIMITED"
+                else -> "${freeEnt.effectivePlan.name} PLAN"
+            }
+            val rightColor = when {
+                uiState.girlfriendMode.enabled && freeEnt.girlfriendModeAllowed -> pinkFg
+                isVerifiedMasterAdmin && !hasQuota -> amberFg
+                else -> accentBlue
+            }
+
             Column(
                 modifier = Modifier
                     .weight(1f)
+                    .height(46.dp)
                     .shadow(
-                        elevation = if (isDark) 6.dp else 10.dp,
-                        shape = RoundedCornerShape(20.dp),
-                        ambientColor = Color(0x1F334155),
-                        spotColor = Color(0x26334155)
+                        elevation = if (isDark) 4.dp else 7.dp,
+                        shape = RoundedCornerShape(14.dp),
+                        ambientColor = Color(0x1C334155),
+                        spotColor = Color(0x22334155)
                     )
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(cardBg)
-                    .border(1.dp, cardBorder, RoundedCornerShape(20.dp))
-                    .padding(horizontal = 12.dp, vertical = 11.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = if (hasQuota) "Quota" else "Plan",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = titleColor,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                    val rightMetric = if (hasQuota) {
-                        PlanEntitlementEngine.formatSecondsShort(uiState.dailyVoiceSecondsUsed)
-                    } else if (isVerifiedMasterAdmin) {
-                        "UNLIMITED"
-                    } else {
-                        freeEnt.effectivePlan.name
+                    .border(1.dp, cardBorder, RoundedCornerShape(14.dp))
+                    .let { mod ->
+                        if (isVerifiedMasterAdmin && !uiState.girlfriendMode.enabled) {
+                            mod.clickable {
+                                VenomHaptics.perform(view, HapticStyle.CLICK)
+                                onOpenAdminCenter()
+                            }
+                        } else {
+                            mod
+                        }
                     }
-                    Text(
-                        text = rightMetric,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                        color = if (isVerifiedMasterAdmin && !hasQuota) amberFg else accentBlue,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)
+            ) {
+                Text(
+                    text = rightText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = if (isVerifiedMasterAdmin || hasQuota) FontFamily.Monospace else FontFamily.Default
+                    ),
+                    color = rightColor,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
 
-                // Real horizontal gradient progress bar
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(7.dp)
+                        .height(4.dp)
                         .clip(CircleShape)
                         .background(trackBg)
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(animatedQuotaRatio.coerceAtLeast(0.06f))
+                            .fillMaxWidth(animatedQuotaRatio.coerceAtLeast(0.08f))
                             .fillMaxHeight()
                             .clip(CircleShape)
                             .background(
@@ -326,56 +315,6 @@ fun VenomHomeHeroHeader(
                                 )
                             )
                     )
-                }
-
-                // Compact tags row (Girlfriend Mode / Next Alarm / Admin)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (uiState.girlfriendMode.enabled && freeEnt.girlfriendModeAllowed) {
-                        BentoMiniTag(
-                            text = "GF ${uiState.girlfriendMode.companionName}",
-                            bg = pinkBg,
-                            fg = pinkFg,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                    } else if (isVerifiedMasterAdmin) {
-                        BentoMiniTag(
-                            text = "ADMIN",
-                            bg = amberBg,
-                            fg = amberFg,
-                            onClick = {
-                                VenomHaptics.perform(view, HapticStyle.CLICK)
-                                onOpenAdminCenter()
-                            }
-                        )
-                    }
-
-                    if (nextAlarm != null) {
-                        val h12 = ((nextAlarm.hour % 12).let { if (it == 0) 12 else it })
-                        val formatted = String.format(java.util.Locale.US, "%02d:%02d", h12, nextAlarm.minute)
-                        BentoMiniTag(
-                            text = formatted,
-                            bg = blueChipBg,
-                            fg = accentBlue,
-                            onClick = {
-                                VenomHaptics.perform(view, HapticStyle.CLICK)
-                                onOpenAlarmStudio()
-                            }
-                        )
-                    } else if (!uiState.girlfriendMode.enabled && !isVerifiedMasterAdmin) {
-                        BentoMiniTag(
-                            text = "Alarm",
-                            bg = blueChipBg,
-                            fg = accentBlue,
-                            onClick = {
-                                VenomHaptics.perform(view, HapticStyle.CLICK)
-                                onOpenAlarmStudio()
-                            }
-                        )
-                    }
                 }
             }
         }
@@ -393,9 +332,9 @@ private fun BentoCircleIcon(
 ) {
     Box(
         modifier = Modifier
-            .size(40.dp)
+            .size(36.dp)
             .shadow(
-                elevation = 6.dp,
+                elevation = 5.dp,
                 shape = CircleShape,
                 ambientColor = Color(0x1C334155),
                 spotColor = Color(0x22334155)
@@ -410,34 +349,7 @@ private fun BentoCircleIcon(
             painter = painterResource(id = iconRes),
             contentDescription = contentDescription,
             tint = tint,
-            modifier = Modifier.size(18.dp)
-        )
-    }
-}
-
-@Composable
-private fun BentoMiniTag(
-    text: String,
-    bg: Color,
-    fg: Color,
-    modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null
-) {
-    Box(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(bg)
-            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
-            .padding(horizontal = 8.dp, vertical = 3.dp)
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = fg,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            modifier = Modifier.size(17.dp)
         )
     }
 }
