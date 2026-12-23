@@ -524,7 +524,7 @@ object JarvisHudOverlayController {
     ) {
         val baseCard = JarvisHudCardClassifier.fromWebGrounding(searchQueries, sources, summaryText) ?: return
         val card = baseCard.copy(isResolvingMedia = true)
-        JarvisHudRepository.setSpotlightOverride(null)
+        JarvisHudRepository.setSpotlightOverride(JarvisHudCardType.WEB_SEARCH)
         JarvisHudRepository.setWebIntel(card)
         showCard(context, card, isAppInForeground = isAppInForeground)
         resolveAndAttachMediaAsync(card.id, card.title, sources)
@@ -631,30 +631,53 @@ object JarvisHudOverlayController {
         // STRICT V5 3-TRIGGER LOCK: Only deep_phone_scan, web_search_tool, and get_exact_location may open HUD.
         if (!JarvisHudV5Policy.isStrictV5Tool(toolName)) return
 
+        val cleanTool = toolName.trim().lowercase()
         val baseCard = JarvisHudCardClassifier.fromToolResult(
             toolName = toolName,
             args = args,
             responseText = responseText,
             chatNotice = chatNotice,
             isError = isError
-        ) ?: if (toolName.trim().equals("deep_phone_scan", ignoreCase = true)) {
-            JarvisHudCardData(
-                id = "scan_${System.currentTimeMillis()}",
-                type = JarvisHudCardType.SYSTEM_INFO,
-                title = "Deep Phone Scan Report",
-                subtitle = if (isError) "SCAN WARNING" else "HEALTH CHECK COMPLETE",
-                body = responseText.take(420).ifBlank { chatNotice.ifBlank { "Deep scan completed." } },
-                timestampMs = System.currentTimeMillis()
-            )
-        } else {
-            return
+        ) ?: when (cleanTool) {
+            "deep_phone_scan" -> {
+                val summaryLines = responseText.lines().map { it.trim() }.filter { it.isNotBlank() }.take(6)
+                JarvisHudCardData(
+                    id = "scan_${System.currentTimeMillis()}",
+                    type = JarvisHudCardType.SYSTEM_INFO,
+                    title = "Deep Phone Scan Report",
+                    subtitle = if (isError) "SCAN WARNING" else "REAL-TIME HEALTH CHECK",
+                    body = summaryLines.joinToString("\n").take(460).ifBlank { chatNotice.ifBlank { "Deep scan completed." } },
+                    timestampMs = System.currentTimeMillis()
+                )
+            }
+            "web_search_tool" -> {
+                val q = args["query"].orEmpty().ifBlank { chatNotice.ifBlank { "Web Search" } }
+                val cleaned = JarvisHudV5Policy.cleanWebSummaryForHud(responseText)
+                val bodyText = buildString {
+                    if (cleaned.headline.isNotBlank()) append(cleaned.headline)
+                    cleaned.bullets.forEach { b ->
+                        if (isNotEmpty()) append("\n• ") else append("• ")
+                        append(b)
+                    }
+                }.ifBlank { responseText.take(420) }
+                JarvisHudCardData(
+                    id = "web_${System.currentTimeMillis()}",
+                    type = JarvisHudCardType.WEB_SEARCH,
+                    title = q.take(80),
+                    subtitle = "WEB SEARCH RESULTS",
+                    body = bodyText,
+                    isResolvingMedia = true,
+                    timestampMs = System.currentTimeMillis()
+                )
+            }
+            else -> return
         }
         val card = if (baseCard.type == JarvisHudCardType.WEB_SEARCH) {
             baseCard.copy(isResolvingMedia = true)
         } else {
             baseCard
         }
-        JarvisHudRepository.setSpotlightOverride(null)
+        JarvisHudRepository.setSpotlightOverride(card.type)
         if (card.type == JarvisHudCardType.WEB_SEARCH) {
             JarvisHudRepository.setWebIntel(card)
             resolveAndAttachMediaAsync(card.id, card.title, card.sources)
@@ -687,7 +710,7 @@ object JarvisHudOverlayController {
             JarvisHudCardType.SYSTEM_INFO
         )
         if (card.type !in allowedV5Types) return
-        if (!cfg.isCardTypeEnabled(card.type)) return
+        // Strict V5 Guarantee: Deep Phone Scan, Web Search & Exact Location ALWAYS display when HUD is ON.
         if (cfg.pauseOnThermalWarning && isThermalPaused) return
         if (!cfg.showOverOtherApps && !isAppInForeground) return
         if (!canDrawOverlay(appCtx) || isDeviceLocked(appCtx)) return
