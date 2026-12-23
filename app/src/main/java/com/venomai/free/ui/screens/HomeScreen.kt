@@ -191,131 +191,22 @@ fun HomeScreen(
             .padding(top = 14.dp, bottom = 112.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Slim Clay Header (left content weighted so right-corner Settings icon & timer NEVER squish)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                ClayCircleIconButton(
-                    iconRes = R.drawable.ic_menu,
-                    contentDescription = "Command Modules",
-                    tint = ClayColors.TextDark,
-                    onClick = onOpenMenu
-                )
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = assistantTitle,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = ClayColors.TextDark,
-                        letterSpacing = 3.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(statusDotColor)
-                        )
-                        Text(
-                            text = uiState.statusMessage,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ClayColors.TextMuted,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (uiState.isBargeInEnabled) {
-                            Text(
-                                text = "• Barge-In",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF10B981),
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                    val shownLiveModel = VenomPresets.shortModelDisplayName(
-                        uiState.activeLiveModelId ?: uiState.settings.modelId
-                    )
-                    val isLiveFallback = uiState.isUsingFallbackLiveModel && isLive
-                    Text(
-                        text = if (isLiveFallback) {
-                            "Live: $shownLiveModel (Fallback)"
-                        } else if (isLive) {
-                            "Live: $shownLiveModel"
-                        } else {
-                            "Model: $shownLiveModel"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isLiveFallback) Color(0xFFD97706) else ClayColors.AccentBlue,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (isLive) {
-                    // Live Call Timer Badge
-                    Box(
-                        modifier = Modifier
-                            .claySurface(color = ClayColors.UserBubbleSky, cornerRadius = 24.dp, depth = 6.dp)
-                            .padding(horizontal = 10.dp, vertical = 9.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = durationText,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ClayColors.TextDark,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-
-                ClayCircleIconButton(
-                    iconRes = R.drawable.ic_shortcuts_grid,
-                    contentDescription = "Shortcuts",
-                    tint = ClayColors.AccentBlue,
-                    color = ClayColors.UserBubbleSky,
-                    onClick = onOpenShortcuts
-                )
-
-                ClayCircleIconButton(
-                    iconRes = R.drawable.ic_spark,
-                    contentDescription = if (uiState.isLiveCameraEnabled) "Turn Off Live Camera" else "Turn On Live Camera",
-                    tint = if (uiState.isLiveCameraEnabled) Color(0xFF10B981) else ClayColors.TextDark,
-                    onClick = onToggleCamera
-                )
-
-                ClayCircleIconButton(
-                    iconRes = R.drawable.ic_settings,
-                    contentDescription = "Settings",
-                    tint = ClayColors.TextDark,
-                    onClick = onOpenSettings
-                )
-            }
-        }
+        // Ultra-Minimal Dark Obsidian Glass Header (Menu · VENOM AI + Live Dot · Settings)
+        com.venomai.free.ui.components.VenomHomeHeroHeader(
+            uiState = uiState,
+            assistantTitle = assistantTitle,
+            isLive = isLive,
+            durationText = durationText,
+            statusDotColor = statusDotColor,
+            isVerifiedMasterAdmin = isVerifiedMasterAdmin,
+            onOpenMenu = onOpenMenu,
+            onOpenSettings = onOpenSettings,
+            onOpenShortcuts = onOpenShortcuts,
+            onToggleCamera = onToggleCamera,
+            onOpenAdminCenter = onOpenAdminCenter,
+            onOpenOwnerVoiceId = onOpenOwnerVoiceId,
+            onOpenAlarmStudio = onOpenAlarmStudio
+        )
 
         com.venomai.free.ui.components.UrgentTickerBanner(
             ticker = uiState.rtdbState.snapshot.urgentTicker,
@@ -323,118 +214,10 @@ fun HomeScreen(
             modifier = Modifier.padding(top = 8.dp)
         )
 
-        if (isVerifiedMasterAdmin) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color(0x28F59E0B))
-                    .border(1.dp, Color(0x88F59E0B), CircleShape)
-                    .clickable(onClick = onOpenAdminCenter)
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = "★ ADMIN • CREATOR",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFFBBF24),
-                    fontWeight = FontWeight.ExtraBold
-                )
-            }
-        }
-
         com.venomai.free.ui.components.VenomHomeAlarmPill(
             onOpenAlarmStudio = onOpenAlarmStudio,
             modifier = Modifier.padding(top = 8.dp)
         )
-
-        val freeEnt = uiState.currentEntitlements()
-        if (freeEnt.dailyVoiceSecondsLimit > 0) {
-            Spacer(modifier = Modifier.height(6.dp))
-            val usedTxt = com.venomai.free.data.model.PlanEntitlementEngine.formatSecondsShort(uiState.dailyVoiceSecondsUsed)
-            val limitTxt = com.venomai.free.data.model.PlanEntitlementEngine.formatMinutesShort(freeEnt.dailyVoiceSecondsLimit / 60)
-            val (badgeBg, badgeFg, badgeText) = when {
-                isLive && uiState.isFreeVoiceMeterActive -> Triple(
-                    Color(0x2210B981),
-                    Color(0xFF059669),
-                    "TALKING (COUNTING) • $usedTxt / $limitTxt"
-                )
-                isLive -> Triple(
-                    Color(0x2264748B),
-                    ClayColors.TextMuted,
-                    "SILENT (QUOTA PAUSED) • $usedTxt / $limitTxt"
-                )
-                else -> Triple(
-                    Color(0x1E5B7CFA),
-                    ClayColors.AccentBlue,
-                    "FREE TALK QUOTA • $usedTxt / $limitTxt (Talk-Only)"
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(badgeBg)
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = badgeText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = badgeFg,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-
-        if (uiState.currentEntitlements().ownerVoiceIdAllowed && uiState.ownerVoiceConfig.ownerLockEnabled) {
-            Spacer(modifier = Modifier.height(6.dp))
-            val isPaused = uiState.ownerVoiceConfig.isTemporarilyPaused()
-            val blocked = uiState.voiceGateTelemetry.blockedCount
-            val badgeBg = if (isPaused) Color(0x22F59E0B) else Color(0x2210B981)
-            val badgeFg = if (isPaused) Color(0xFFD97706) else Color(0xFF059669)
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(badgeBg)
-                    .clickable(onClick = onOpenOwnerVoiceId)
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = if (isPaused) {
-                        "OWNER VOICE LOCK PAUSED"
-                    } else if (blocked > 0) {
-                        "OWNER LOCK ON • $blocked NON-OWNER BLOCKED"
-                    } else {
-                        "OWNER LOCK ON • ${uiState.ownerVoiceConfig.strictness.label.uppercase()}"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = badgeFg,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-
-        if (uiState.girlfriendMode.enabled && freeEnt.girlfriendModeAllowed) {
-            Spacer(modifier = Modifier.height(8.dp))
-            val gfLabel = if (freeEnt.dailyGirlfriendSecondsLimit > 0) {
-                val usedGfTxt = com.venomai.free.data.model.PlanEntitlementEngine.formatSecondsShort(uiState.dailyGirlfriendSecondsUsed)
-                val limitGfTxt = com.venomai.free.data.model.PlanEntitlementEngine.formatMinutesShort(freeEnt.dailyGirlfriendSecondsLimit / 60)
-                "GIRLFRIEND MODE • ${uiState.girlfriendMode.companionName} • ${uiState.girlfriendMode.femaleVoiceId} · $usedGfTxt / $limitGfTxt"
-            } else {
-                "GIRLFRIEND MODE • ${uiState.girlfriendMode.companionName} • ${uiState.girlfriendMode.femaleVoiceId}"
-            }
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color(0x22EC4899))
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = gfLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFDB2777),
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
 
         // Reconnecting / Connection Lost Banner
         AnimatedVisibility(visible = isReconnecting, enter = fadeIn(), exit = fadeOut()) {
