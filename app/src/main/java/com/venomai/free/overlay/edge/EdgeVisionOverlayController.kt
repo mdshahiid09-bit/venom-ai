@@ -867,7 +867,7 @@ private fun EdgeNeonOverlayCanvas(
                 )
             }
         }
-            if (showWatchingPill) {
+            if (false && showWatchingPill) { // Pill permanently disabled; 4-side glow active
                 val cutoutBottomDp = with(density) {
                     val cBottom = geometry.topCutoutRect?.bottom ?: 0
                     if (cBottom > 0) (cBottom.toDp() + 8.dp) else 10.dp
