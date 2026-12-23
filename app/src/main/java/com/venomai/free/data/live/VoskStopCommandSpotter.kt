@@ -64,7 +64,6 @@ class VoskStopCommandSpotter(
                     }
                     val loadedModel = Model(validation.modelDir.absolutePath)
                     val rec = Recognizer(loadedModel, 16000.0f, STOP_GRAMMAR_JSON)
-                    rec.setMaxAlternatives(0)
                     rec.setWords(false)
                     model = loadedModel
                     recognizer = rec

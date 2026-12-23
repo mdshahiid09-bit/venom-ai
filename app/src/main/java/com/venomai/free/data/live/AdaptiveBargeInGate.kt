@@ -185,7 +185,8 @@ class AdaptiveBargeInGate(
     ): BargeInGateEvaluation = synchronized(lock) {
         val env = when (mode) {
             BargeInGateMode.QUIET_OVERRIDE -> AmbientEnvironment.QUIET_ROOM
-            BargeInGateMode.CROWD_SHIELD_OVERRIDE -> AmbientEnvironment.NOISY_CROWD
+            BargeInGateMode.CROWD_SHIELD_OVERRIDE,
+            BargeInGateMode.NOISY_MODE -> AmbientEnvironment.NOISY_CROWD
             BargeInGateMode.DUAL_GATE_SMART -> autoEnvironment
         }
         val floor = max(0.002f, lastAmbientFloor)
@@ -334,7 +335,8 @@ class AdaptiveBargeInGate(
     fun snapshot(): BargeInGateSnapshot = synchronized(lock) {
         val env = when (mode) {
             BargeInGateMode.QUIET_OVERRIDE -> AmbientEnvironment.QUIET_ROOM
-            BargeInGateMode.CROWD_SHIELD_OVERRIDE -> AmbientEnvironment.NOISY_CROWD
+            BargeInGateMode.CROWD_SHIELD_OVERRIDE,
+            BargeInGateMode.NOISY_MODE -> AmbientEnvironment.NOISY_CROWD
             BargeInGateMode.DUAL_GATE_SMART -> autoEnvironment
         }
         BargeInGateSnapshot(
