@@ -799,7 +799,12 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
 
                 AppScreen.ScreenVisionGlowStudioSection -> ScreenVisionGlowStudioScreen(
                     onBack = { viewModel.navigateBack() },
-                    onShowMessage = { viewModel.showSnackbar(it) }
+                    onShowMessage = { viewModel.showSnackbar(it) },
+                    isLiveConnected = viewModel.isLiveSessionActive(uiState.connectionState),
+                    isLiveMicMuted = uiState.isMuted,
+                    onStartLiveVoice = { viewModel.startLiveSession() },
+                    onToggleLiveMic = { viewModel.toggleMute() },
+                    onSendLivePrompt = { viewModel.sendLiveText(it) }
                 )
 
                 AppScreen.VenomLabSection -> com.venomai.free.keyboard.settings.VenomLabScreen(

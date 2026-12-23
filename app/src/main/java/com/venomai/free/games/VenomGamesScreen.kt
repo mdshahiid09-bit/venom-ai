@@ -141,13 +141,44 @@ fun VenomGamesHubScreen(
     isAdmin: Boolean,
     onOpenUpgrade: () -> Unit,
     onBack: () -> Unit,
-    onShowMessage: (String) -> Unit = {}
+    onShowMessage: (String) -> Unit = {},
+    isLiveConnected: Boolean = false,
+    isLiveMicMuted: Boolean = true,
+    onStartLiveVoice: () -> Unit = {},
+    onToggleLiveMic: () -> Unit = {},
+    onSendLivePrompt: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
 
     var route by remember { mutableStateOf(GamesHubRoute.ENTRY_TRANSITION) }
+    var settingsReturnRoute by remember { mutableStateOf(GamesHubRoute.SETUP) }
+    var teasingTone by remember { mutableStateOf(true) }
+    var pvpRefereeEnabled by remember { mutableStateOf(false) }
+    var showNakhraOverlay by remember { mutableStateOf(false) }
+
+    fun emitLiveEvent(
+        event: VenomGamesVoiceDirector.EventType,
+        actorName: String = "Player",
+        moveCellOneBased: Int? = null
+    ) {
+        val online = isInternetAvailable(context)
+        if (!online) return
+        if (settings.mode == GameMode.PLAYER_VS_PLAYER && !pvpRefereeEnabled) return
+        if (!isLiveConnected) onStartLiveVoice()
+        val prompt = VenomGamesVoiceDirector.buildPrompt(
+            event = event,
+            teasingMode = teasingTone,
+            difficultyLabel = settings.difficulty.label,
+            actorName = actorName,
+            moveCellOneBased = moveCellOneBased,
+            userScore = roundP1Wins,
+            venomScore = roundP2Wins,
+            streak = stats.currentStreak
+        )
+        onSendLivePrompt(prompt)
+    }
     var isLoadingConfig by remember { mutableStateOf(true) }
     var remoteConfig by remember { mutableStateOf(VenomGamesRemoteConfig()) }
     var settings by remember { mutableStateOf(VenomGamesStore.loadSettings(context)) }
@@ -218,6 +249,19 @@ fun VenomGamesHubScreen(
         }
         if (settings.mode == GameMode.PLAYER_VS_VENOM) {
             stats = VenomGamesStore.recordMatchResult(context, settings.mode, settings.difficulty, outcome, "$roundP1Wins - $roundP2Wins")
+            when (outcome) {
+                MatchOutcome.VENOM_WIN -> emitLiveEvent(VenomGamesVoiceDirector.EventType.VENOM_WIN, p1Label)
+                MatchOutcome.USER_WIN -> emitLiveEvent(VenomGamesVoiceDirector.EventType.USER_WIN, p1Label)
+                MatchOutcome.DRAW -> emitLiveEvent(VenomGamesVoiceDirector.EventType.DRAW, p1Label)
+                else -> Unit
+            }
+        } else {
+            when (outcome) {
+                MatchOutcome.USER_WIN -> emitLiveEvent(VenomGamesVoiceDirector.EventType.PVP_REFEREE_WIN, p1Label)
+                MatchOutcome.VENOM_WIN -> emitLiveEvent(VenomGamesVoiceDirector.EventType.PVP_REFEREE_WIN, p2Label)
+                MatchOutcome.DRAW -> emitLiveEvent(VenomGamesVoiceDirector.EventType.PVP_REFEREE_DRAW, p1Label)
+                else -> Unit
+            }
         }
     }
 
@@ -228,6 +272,9 @@ fun VenomGamesHubScreen(
             isVenomThinking = true
             currentPose = if (TicTacToeEngine.createsThreat(board, p1Mark)) VenomMoodPose.SHOCKED else VenomMoodPose.THINKING
             statusPillText = if (currentPose == VenomMoodPose.SHOCKED) "Careful there..." else "Venom is thinking..."
+            if (currentPose == VenomMoodPose.SHOCKED) {
+                emitLiveEvent(VenomGamesVoiceDirector.EventType.THREAT_SHOCKED, p1Label)
+            }
             val waitMs = TicTacToeEngine.computeHumanThinkingDelayMs(board, p2Mark)
             scope.launch {
                 delay(waitMs)
@@ -244,6 +291,7 @@ fun VenomGamesHubScreen(
                     currentTurnIsP1 = true
                     currentPose = if (TicTacToeEngine.createsThreat(next, p2Mark)) VenomMoodPose.HAPPY_WIN else VenomMoodPose.IDLE
                     statusPillText = "Your turn!"
+                    emitLiveEvent(VenomGamesVoiceDirector.EventType.VENOM_MOVE, p1Label, idx + 1)
                 }
             }
         }
@@ -259,7 +307,7 @@ fun VenomGamesHubScreen(
     BackHandler {
         when (route) {
             GamesHubRoute.PLAYING -> if (roundOutcome == MatchOutcome.ONGOING && board.any { it != GameMark.NONE }) showExitConfirm = true else route = GamesHubRoute.SETUP
-            GamesHubRoute.SETTINGS -> route = GamesHubRoute.SETUP
+            GamesHubRoute.SETTINGS -> route = settingsReturnRoute
             GamesHubRoute.SETUP -> route = GamesHubRoute.LOBBY
             GamesHubRoute.LOBBY, GamesHubRoute.ENTRY_TRANSITION -> onBack()
         }
@@ -282,11 +330,26 @@ fun VenomGamesHubScreen(
             route == GamesHubRoute.SETUP -> TicTacToeSetupView(
                 settings, hasInternet, { hasInternet = isInternetAvailable(context) },
                 { settings = it; VenomGamesStore.saveSettings(context, it) },
-                { route = GamesHubRoute.LOBBY }, { route = GamesHubRoute.SETTINGS },
+                { route = GamesHubRoute.LOBBY }, { settingsReturnRoute = route; route = GamesHubRoute.SETTINGS },
                 {
                     hasInternet = isInternetAvailable(context)
                     if (settings.mode == GameMode.PLAYER_VS_VENOM && !hasInternet) onShowMessage("No internet — switch to 1v1 Offline or connect to play Venom Live.")
-                    else { startFreshRound(true); route = GamesHubRoute.PLAYING }
+                    else {
+                        if (settings.mode == GameMode.PLAYER_VS_VENOM &&
+                            VenomGamesVoiceDirector.shouldTriggerPlayfulNakhra(isOnline = hasInternet)
+                        ) {
+                            currentPose = VenomMoodPose.NAKHRA
+                            showNakhraOverlay = true
+                            emitLiveEvent(VenomGamesVoiceDirector.EventType.NAKHRA_REJECT, p1Label)
+                        } else {
+                            startFreshRound(true)
+                            route = GamesHubRoute.PLAYING
+                            if (settings.mode == GameMode.PLAYER_VS_VENOM && hasInternet) {
+                                if (!isLiveConnected) onStartLiveVoice()
+                                emitLiveEvent(VenomGamesVoiceDirector.EventType.MATCH_START, p1Label)
+                            }
+                        }
+                    }
                 },
                 { val pvp = settings.copy(mode = GameMode.PLAYER_VS_PLAYER); settings = pvp; VenomGamesStore.saveSettings(context, pvp); startFreshRound(true); route = GamesHubRoute.PLAYING }
             )
@@ -294,7 +357,7 @@ fun VenomGamesHubScreen(
                 settings, board, winningLine, p1Label, p2Label, roundP1Wins, roundP2Wins, roundDraws,
                 currentTurnIsP1, isVenomThinking, roundOutcome, currentPose, statusPillText,
                 { if (roundOutcome == MatchOutcome.ONGOING && board.any { it != GameMark.NONE }) showExitConfirm = true else route = GamesHubRoute.SETUP },
-                { route = GamesHubRoute.SETTINGS },
+                { settingsReturnRoute = route; route = GamesHubRoute.SETTINGS },
                 { idx ->
                     if (roundOutcome != MatchOutcome.ONGOING || isVenomThinking) return@TicTacToePlayView
                     if (settings.mode == GameMode.PLAYER_VS_VENOM && !currentTurnIsP1) return@TicTacToePlayView
@@ -308,7 +371,13 @@ fun VenomGamesHubScreen(
                     if (eval.outcome != MatchOutcome.ONGOING) finishRound(eval.outcome, eval.winningLine)
                     else {
                         currentTurnIsP1 = !currentTurnIsP1
-                        if (settings.mode == GameMode.PLAYER_VS_PLAYER) { statusPillText = "${if (currentTurnIsP1) p1Label else p2Label}'s Turn"; currentPose = VenomMoodPose.IDLE }
+                        if (settings.mode == GameMode.PLAYER_VS_PLAYER) {
+                            statusPillText = "${if (currentTurnIsP1) p1Label else p2Label}'s Turn"
+                            currentPose = VenomMoodPose.IDLE
+                            emitLiveEvent(VenomGamesVoiceDirector.EventType.PVP_REFEREE_MOVE, if (!currentTurnIsP1) p1Label else p2Label, idx + 1)
+                        } else {
+                            emitLiveEvent(VenomGamesVoiceDirector.EventType.PLAYER_MOVE, p1Label, idx + 1)
+                        }
                     }
                 },
                 { startFreshRound(roundP1Wins >= settings.format.winsNeeded || roundP2Wins >= settings.format.winsNeeded || settings.format == MatchFormat.SINGLE) },
@@ -317,11 +386,86 @@ fun VenomGamesHubScreen(
             route == GamesHubRoute.SETTINGS -> TicTacToeSettingsView(
                 settings, stats,
                 { settings = it; VenomGamesStore.saveSettings(context, it) },
-                { showResetStatsConfirm = true }, { route = GamesHubRoute.SETUP }
+                { showResetStatsConfirm = true }, { route = settingsReturnRoute }
             )
         }
         if (showExitConfirm) {
-            GamesModalDialog("Leave Match?", "Match in progress — Resume or Quit?", "Resume", { showExitConfirm = false }, "Quit", { showExitConfirm = false; route = GamesHubRoute.SETUP })
+            GamesModalDialog("Leave Match?", "Your current round progress will be lost. Resume playing or quit to lobby?", "Resume", { showExitConfirm = false }, "Quit Match", { showExitConfirm = false; route = GamesHubRoute.LOBBY })
+        if (showNakhraOverlay) {
+            GamesModalDialog(
+                "Venom is acting pricey!",
+                "She's throwing a tiny playful nakhra. Tap Force Start to pull her straight into the match!",
+                "Force Start",
+                {
+                    showNakhraOverlay = false
+                    startFreshRound(true)
+                    route = GamesHubRoute.PLAYING
+                    emitLiveEvent(VenomGamesVoiceDirector.EventType.FORCE_START, p1Label)
+                },
+                "Maybe Later",
+                { showNakhraOverlay = false; currentPose = VenomMoodPose.IDLE }
+            )
+        }
+        if (route == GamesHubRoute.PLAYING && hasInternet) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 14.dp, start = 16.dp, end = 16.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xD90E1624))
+                    .border(1.dp, GAMES_CYAN.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isLiveMicMuted) Color(0x33FFFFFF) else GAMES_CYAN.copy(alpha = 0.25f))
+                        .clickable {
+                            if (!isLiveConnected) onStartLiveVoice() else onToggleLiveMic()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = if (!isLiveConnected) "VOICE OFF" else if (isLiveMicMuted) "MIC MUTED" else "MIC LIVE",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (!isLiveMicMuted && isLiveConnected) GAMES_CYAN else VenomColors.TextPrimary
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (teasingTone) GAMES_VIOLET.copy(alpha = 0.28f) else Color(0x2200E676))
+                        .clickable { teasingTone = !teasingTone }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = if (teasingTone) "TONE: TEASING" else "TONE: FRIENDLY",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = VenomColors.TextPrimary
+                    )
+                }
+                if (settings.mode == GameMode.PLAYER_VS_PLAYER) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (pvpRefereeEnabled) GAMES_GOLD.copy(alpha = 0.26f) else Color(0x22FFFFFF))
+                            .clickable { pvpRefereeEnabled = !pvpRefereeEnabled }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = if (pvpRefereeEnabled) "REF: ON" else "REF: OFF",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (pvpRefereeEnabled) GAMES_GOLD else VenomColors.TextSecondary
+                        )
+                    }
+                }
+            }
+        }
         }
         if (showResetStatsConfirm) {
             GamesModalDialog("Reset Local Stats?", "Clear saved Wins, Losses, Draws, Streak & last 15 matches?", "Reset", { stats = VenomGamesStore.resetStats(context); showResetStatsConfirm = false; onShowMessage("Local stats reset.") }, "Cancel", { showResetStatsConfirm = false })
@@ -383,7 +527,7 @@ private fun GamesTopBar(title: String, onBack: () -> Unit, onSettings: (() -> Un
 
 @Composable
 private fun GamesLobbyView(stats: VenomGamesStats, remoteConfig: VenomGamesRemoteConfig, onBack: () -> Unit, onOpenTicTacToe: () -> Unit, onLockedGameTap: (String) -> Unit) {
-    val upcoming = listOf(Triple("connect_four", "Connect Four", "Strategic 4-in-a-row duel"), Triple("quiz_battle", "Quiz Battle", "Live trivia showdown"), Triple("chess_1v1", "Chess 1v1", "Classic tactical board"))
+    val upcoming = emptyList<Triple<String, String, String>>()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 28.dp)) {
         GamesTopBar("Venom Games", onBack)
         val ttt = remoteConfig.entryFor("tic_tac_toe")
