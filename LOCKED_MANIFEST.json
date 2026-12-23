@@ -1,0 +1,387 @@
+{
+  "schema_version": 1,
+  "policy": "ZERO_TAMPER_MAX_STRICT",
+  "updated_at_utc": "2026-12-23T01:46:09Z",
+  "app_version": {
+    "version_name": "1.0.411",
+    "version_code": 412
+  },
+  "unlock_tag_format": "[unlock:<zone_id>]",
+  "hard_locked_directories": [
+    "whatsapp/",
+    "whatsapp-bridge/",
+    "admin-panel-whatsapp/"
+  ],
+  "invariants": {
+    "venom_viewmodel_path": "app/src/main/java/com/venomai/free/viewmodel/VenomViewModel.kt",
+    "venom_viewmodel_max_lines": 4000,
+    "required_valid_json_files": [
+      "docs/rtdb_contract.json",
+      "LOCKED_MANIFEST.json"
+    ]
+  },
+  "summary": {
+    "zone_count": 11,
+    "locked_file_entries": 49
+  },
+  "zones": {
+    "firebase_rtdb": {
+      "status": "LOCKED",
+      "description": "Firebase Realtime Database schema, paths, repository, and remote tool policy gates",
+      "locked_version": "1.0.411",
+      "tests": [
+        "RealtimeAdminPhaseBTest",
+        "RealtimeAdminPhaseCTest"
+      ],
+      "files": {
+        "app/src/main/java/com/venomai/free/data/remote/FirebaseRtdbModels.kt": {
+          "sha256": "c36ea07f2217463c2deb8b6ab01012a79c5ec3e4a6dc7eaed958f9b5443e9001",
+          "bytes": 42706,
+          "lines": 953
+        },
+        "app/src/main/java/com/venomai/free/data/remote/FirebaseRtdbPaths.kt": {
+          "sha256": "ec34dd2b6b50539831dc8da79f5450f12e016c0c6eaec6c177f0b7755082fa95",
+          "bytes": 3854,
+          "lines": 78
+        },
+        "app/src/main/java/com/venomai/free/data/remote/FirebaseRtdbRepository.kt": {
+          "sha256": "5bd2596bfababd0c95eb7c3f60440dd0632244219988cfb51abc28b4613409ab",
+          "bytes": 40186,
+          "lines": 940
+        },
+        "app/src/main/java/com/venomai/free/data/tools/ToolPolicyManager.kt": {
+          "sha256": "3262d5dfd88615989616dbafce86f6d0fd335be921d1f56060c7502b0be85df2",
+          "bytes": 2578,
+          "lines": 74
+        },
+        "docs/rtdb_contract.json": {
+          "sha256": "41f6ebd99921e91d680a4b69606213ee74974be99145d4ff207242345305de12",
+          "bytes": 32440,
+          "lines": 674
+        }
+      }
+    },
+    "security_and_licensing": {
+      "status": "LOCKED",
+      "description": "Plan entitlements, license vault crypto, customer license models, and encrypted storage",
+      "locked_version": "1.0.411",
+      "tests": [
+        "PlanEntitlementEngineTest",
+        "MasterAdminAccessTest"
+      ],
+      "files": {
+        "app/src/main/java/com/venomai/free/data/model/CustomerLicenseModels.kt": {
+          "sha256": "f2e6426f5d38a21f36bb0044dcd0d38196ede301ed6902726a4af71f6efa0289",
+          "bytes": 20364,
+          "lines": 432
+        },
+        "app/src/main/java/com/venomai/free/data/model/PlanEntitlementEngine.kt": {
+          "sha256": "ed6074f618da70dd725ce1cba0c414e9986375505f1ed7fa691d2a1d1f458386",
+          "bytes": 16668,
+          "lines": 380
+        },
+        "app/src/main/java/com/venomai/free/data/storage/SecurePreferences.kt": {
+          "sha256": "cd09600298c04d4cb60ef767d944067ccdc5ca523f4a909526d3ea7c28a6da85",
+          "bytes": 51206,
+          "lines": 989
+        },
+        "app/src/main/java/com/venomai/free/security/EntitlementManager.kt": {
+          "sha256": "136d20b481b14396778f8e87a676655f37ed7e16f6d801d4d8d4f0fb510cef9e",
+          "bytes": 13134,
+          "lines": 327
+        },
+        "app/src/main/java/com/venomai/free/security/LicenseKeyCryptoVault.kt": {
+          "sha256": "0c23cdee8d932a0700b1c9bfce1e7d6b7af1d7811c24b8041a1e2f56a95c3b90",
+          "bytes": 5859,
+          "lines": 142
+        }
+      }
+    },
+    "voice_and_hinglish_lock": {
+      "status": "LOCKED",
+      "description": "14 female-only voices, 100% Hinglish default, 3-layer noise filter, and female self-pronouns",
+      "locked_version": "1.0.411",
+      "tests": [
+        "VoiceCatalogTest",
+        "NoiseTranscriptFilterTest",
+        "GirlfriendModeConfigTest"
+      ],
+      "files": {
+        "app/src/main/java/com/venomai/free/brain/SystemPromptEngine.kt": {
+          "sha256": "a349bf901edf56cf5547d00a6acf6918b343a1c4b649b2fb14eedaddc3cdef0a",
+          "bytes": 53421,
+          "lines": 474
+        },
+        "app/src/main/java/com/venomai/free/data/live/NoiseTranscriptFilter.kt": {
+          "sha256": "3553111fa22361e6358f2939228a43829f3cb795fc6b661bfca49eab25f9637c",
+          "bytes": 7755,
+          "lines": 186
+        },
+        "app/src/main/java/com/venomai/free/data/model/VoiceCatalog.kt": {
+          "sha256": "c0713b016ac7dbb3420b07dc56aff4fff7e3f22880cee8866d39bc951559b157",
+          "bytes": 3913,
+          "lines": 81
+        },
+        "app/src/main/java/com/venomai/free/mood/VenomMoodCatalog.kt": {
+          "sha256": "736c3538dc20566fd63e9e1cb59b72e1cda9ce586f2222fb008fc7699485da52",
+          "bytes": 13061,
+          "lines": 307
+        }
+      }
+    },
+    "exact_location": {
+      "status": "LOCKED",
+      "description": "Indoor NETWORK-first exact location resolver, 10m LastKnown fallback, and Bihar/Indian phonetic hints",
+      "locked_version": "1.0.411",
+      "tests": [],
+      "files": {
+        "app/src/main/java/com/venomai/free/data/tools/ExactLocationResolver.kt": {
+          "sha256": "39ff06e558b3f3ce89faa2c6e36eb5cd4a04061e5858f055578db0aa4acb30a7",
+          "bytes": 18677,
+          "lines": 438
+        },
+        "app/src/main/java/com/venomai/free/ui/chat/ExactLocationCard.kt": {
+          "sha256": "f4fa7ba42ec3eea5f50571c678853bed34aac9450d322fb96f9837ec9d636e50",
+          "bytes": 11204,
+          "lines": 266
+        }
+      }
+    },
+    "jarvis_hud_v5": {
+      "status": "LOCKED",
+      "description": "Strict 3-trigger JARVIS HUD V5 policy, renderer, live data engine, and dual-gate smart dismiss",
+      "locked_version": "1.0.411",
+      "tests": [
+        "JarvisHudV5PolicyTest",
+        "JarvisHudClassifierTest"
+      ],
+      "files": {
+        "app/src/main/java/com/venomai/free/jarvishud/JarvisHudLiveDataEngine.kt": {
+          "sha256": "222683d8016c99af1863ac3cb49f341c7d87b56cb619b511e3f90f94c5d31b1e",
+          "bytes": 43365,
+          "lines": 928
+        },
+        "app/src/main/java/com/venomai/free/jarvishud/JarvisHudModels.kt": {
+          "sha256": "8332c93ba1356da1435e2bdd8251a8ca4d868f6378861f48ba559f774f62e3e1",
+          "bytes": 30112,
+          "lines": 779
+        },
+        "app/src/main/java/com/venomai/free/jarvishud/JarvisHudOverlayController.kt": {
+          "sha256": "2c37ab3e64c9c3b813bcbc0cdc9791859c4a85af352ab9ad56eaf66045aa62fc",
+          "bytes": 52193,
+          "lines": 1184
+        },
+        "app/src/main/java/com/venomai/free/jarvishud/JarvisHudOverlayRenderer.kt": {
+          "sha256": "523d0be14959e455e0e93eecd0266b647454b23447664e261731405f185a6958",
+          "bytes": 116427,
+          "lines": 2414
+        },
+        "app/src/main/java/com/venomai/free/jarvishud/JarvisHudRepository.kt": {
+          "sha256": "ca17bf6feb17e02fa305f604058951da3ab8161820396a639f28a006675f29ba",
+          "bytes": 7191,
+          "lines": 181
+        },
+        "app/src/main/java/com/venomai/free/jarvishud/JarvisHudV5Policy.kt": {
+          "sha256": "58251c73fdef24ad173dd33c85fb215f3b40b3f53d698fb0d0689c7ea603603a",
+          "bytes": 6968,
+          "lines": 194
+        }
+      }
+    },
+    "deep_phone_scan": {
+      "status": "LOCKED",
+      "description": "Real-time deep phone storage, junk, duplicate SHA-256 scanner and glass card",
+      "locked_version": "1.0.411",
+      "tests": [
+        "HomeGuardianAndToolsTest"
+      ],
+      "files": {
+        "app/src/main/java/com/venomai/free/guardian/DeepPhoneScannerEngine.kt": {
+          "sha256": "11946bb491139fbafbfd7a1e7c0dd4340c3e0a7c35488e380fd396c551eae68f",
+          "bytes": 47462,
+          "lines": 1108
+        },
+        "app/src/main/java/com/venomai/free/guardian/DeepScanGlassCard.kt": {
+          "sha256": "3085ecddaa33e74fc209533352e4327a77983f63162b78cd91b388c1d2463a51",
+          "bytes": 50743,
+          "lines": 1011
+        }
+      }
+    },
+    "accessibility_control": {
+      "status": "LOCKED",
+      "description": "Human-like AccessibilityService, Live Eyes sight, curved gestures, and 4 safety guardrails",
+      "locked_version": "1.0.411",
+      "tests": [
+        "AccessibilityControlPolicyTest",
+        "ScreenVisionPrivacyGuardTest"
+      ],
+      "files": {
+        "app/src/main/java/com/venomai/free/automation/AccessibilityControlPolicy.kt": {
+          "sha256": "fb5b9ea441ab5d1bd099743d3883b919fe3bd17199a4bea663f5a3b78fade77d",
+          "bytes": 16484,
+          "lines": 417
+        },
+        "app/src/main/java/com/venomai/free/automation/HumanAccessibilityControlSection.kt": {
+          "sha256": "cb28871b69fec364ff020d97c1880c9d80bd4d98e53dd171ae2fd3a1a33a306b",
+          "bytes": 29400,
+          "lines": 610
+        },
+        "app/src/main/java/com/venomai/free/automation/HumanAccessibilityControlStore.kt": {
+          "sha256": "2d2d54ea7c2a09faeb9758b7d9d50a81146bf9821bcedb8c27f07a05799ab56b",
+          "bytes": 8382,
+          "lines": 210
+        },
+        "app/src/main/java/com/venomai/free/automation/ScreenVisionPrivacyGuard.kt": {
+          "sha256": "e9a628b373720c8154beba3b53499ddd896522bffc6abaad4c0949648855f353",
+          "bytes": 7199,
+          "lines": 167
+        },
+        "app/src/main/java/com/venomai/free/data/tools/ScreenVisionManager.kt": {
+          "sha256": "847ee086435e11ba91f804ed7af93ead5ed5012844e93c108a27526b4fda8425",
+          "bytes": 34411,
+          "lines": 751
+        },
+        "app/src/main/java/com/venomai/free/data/tools/VenomAccessibilityService.kt": {
+          "sha256": "c984b10a35472e2333cfc52d45ac32708ab3a5ddb02e8228475817163db0ad46",
+          "bytes": 72442,
+          "lines": 1610
+        }
+      }
+    },
+    "wakeword_engine": {
+      "status": "LOCKED",
+      "description": "Wake Word Foreground Service, overlay controller, Vosk engine, sleep/wake matchers, and mic policy",
+      "locked_version": "1.0.411",
+      "tests": [
+        "SleepWakeWordMatcherTest"
+      ],
+      "files": {
+        "app/src/main/java/com/venomai/free/brain/SleepWakeWordMatcher.kt": {
+          "sha256": "579d11665a08961835adadb9bb8d25a65dbd52140868b43c96e042437a9d1ca4",
+          "bytes": 2503,
+          "lines": 63
+        },
+        "app/src/main/java/com/venomai/free/data/wakeword/MicrophoneCoexistencePolicy.kt": {
+          "sha256": "81581018867075aa7964c6dcca62d01ddcfb0fa660917e8c7914f4cb6dec2f76",
+          "bytes": 2235,
+          "lines": 65
+        },
+        "app/src/main/java/com/venomai/free/data/wakeword/VenomOverlayController.kt": {
+          "sha256": "435d1f32361c17f443b9ca95cc49b448604304d316bd2224541b6fbe7efc3eeb",
+          "bytes": 35414,
+          "lines": 853
+        },
+        "app/src/main/java/com/venomai/free/data/wakeword/VoskWakeWordEngine.kt": {
+          "sha256": "f1fbe23252e606af5d72c505bf7fb99f24becf9fcc4fbb8ce74e2929ad54c4f6",
+          "bytes": 18521,
+          "lines": 461
+        },
+        "app/src/main/java/com/venomai/free/data/wakeword/WakeWordForegroundService.kt": {
+          "sha256": "6cf4bb169a229775c8e8f14f8341e8c7d0ec943d581e2e23509b9df73db4d073",
+          "bytes": 107696,
+          "lines": 2114
+        },
+        "app/src/main/java/com/venomai/free/data/wakeword/WakeWordMatcher.kt": {
+          "sha256": "09f86128f6917dbb512d74b43bdeb514f5223635ffa4542244b58ea00cd27f21",
+          "bytes": 20221,
+          "lines": 507
+        }
+      }
+    },
+    "device_tools_core": {
+      "status": "LOCKED",
+      "description": "Core device tool executor, dynamic tool gateway/catalog, Gemini Live client, and ViewModel bridges",
+      "locked_version": "1.0.411",
+      "tests": [
+        "AllToolsBaselineRegistryTest",
+        "HonestCommandExecutionTest"
+      ],
+      "files": {
+        "app/src/main/java/com/venomai/free/data/live/GeminiLiveClient.kt": {
+          "sha256": "442ceca121574e4619ef7de6dbfecbc8efdda8c03c44dbf1f9a8eb3a789b9127",
+          "bytes": 159161,
+          "lines": 2478
+        },
+        "app/src/main/java/com/venomai/free/data/tools/DeviceToolsExecutor.kt": {
+          "sha256": "bf0aae9f9815305907fc4ce5746ee27b6b16f4c4fa480fb3bfae63f9d1369ed2",
+          "bytes": 189147,
+          "lines": 3593
+        },
+        "app/src/main/java/com/venomai/free/data/tools/DynamicToolCatalog.kt": {
+          "sha256": "137fa9b651e15e31a8380a74b3813baeb45f1200f0692d2417024258ba65ad31",
+          "bytes": 40570,
+          "lines": 316
+        },
+        "app/src/main/java/com/venomai/free/data/tools/DynamicToolGateway.kt": {
+          "sha256": "cddb2bba9bcf0e7b7651da8ff9cda41510eff5337e2bddcc68240aa5d40c012d",
+          "bytes": 9794,
+          "lines": 229
+        },
+        "app/src/main/java/com/venomai/free/viewmodel/VenomViewModel.kt": {
+          "sha256": "470618c7aeb00e97992ef026352b5b8d0f961b1acd2bfec3d7e3a3dc9e1ae042",
+          "bytes": 222457,
+          "lines": 3986
+        },
+        "app/src/main/java/com/venomai/free/viewmodel/VenomViewModelStudiosAndTools.kt": {
+          "sha256": "c9197c8987add411fc57cb91a685e74ed0c2ea96fe5ead86b2bdb23306276e7c",
+          "bytes": 163385,
+          "lines": 3654
+        },
+        "app/src/main/java/com/venomai/free/viewmodel/VenomViewModelVoiceAndChat.kt": {
+          "sha256": "ebbad89587c7e4eee0169eefcacb37253b7b3af9b37b943415b79d0023bf48a3",
+          "bytes": 172158,
+          "lines": 3834
+        }
+      }
+    },
+    "thermal_cooling_ui": {
+      "status": "LOCKED",
+      "description": "Adaptive Orb FPS, hardware radial glow, cached Clay blur, and 39C auto-thermal throttle",
+      "locked_version": "1.0.411",
+      "tests": [
+        "ThermalOrbFpsPolicyTest"
+      ],
+      "files": {
+        "app/src/main/java/com/venomai/free/ui/components/ClayComponents.kt": {
+          "sha256": "97adf66c16072ed667e8e5c3d40c13110abf172ee266ab8268194043c09d58c4",
+          "bytes": 12482,
+          "lines": 328
+        },
+        "app/src/main/java/com/venomai/free/ui/components/ThermalOrbFpsPolicy.kt": {
+          "sha256": "45c2ff4f69575c38aab606957843175cd314760cc6429c28a23548805407231b",
+          "bytes": 1447,
+          "lines": 36
+        },
+        "app/src/main/java/com/venomai/free/ui/components/VenomBottomBar.kt": {
+          "sha256": "aeb7ee61ba4d005f196e3d0e34c3dff6a7955b7affe60ab7799ab31dc269bc0d",
+          "bytes": 8920,
+          "lines": 243
+        },
+        "app/src/main/java/com/venomai/free/ui/components/VenomOrb.kt": {
+          "sha256": "a2479a175da8a03d6b9c64ab7b33b9cec56b0c991f6dcad1c74f44f96c71cf14",
+          "bytes": 23792,
+          "lines": 647
+        }
+      }
+    },
+    "docs_and_contracts": {
+      "status": "LOCKED",
+      "description": "Tool catalog documentation and Firebase RTDB schema contract",
+      "locked_version": "1.0.411",
+      "tests": [],
+      "files": {
+        "docs/TOOLS.md": {
+          "sha256": "7ced6b0b386f303b745dc892857d33885c4592bcbc9ea068534c7b9d662dd1cf",
+          "bytes": 18351,
+          "lines": 115
+        },
+        "docs/rtdb_contract.json": {
+          "sha256": "41f6ebd99921e91d680a4b69606213ee74974be99145d4ff207242345305de12",
+          "bytes": 32440,
+          "lines": 674
+        }
+      }
+    }
+  }
+}

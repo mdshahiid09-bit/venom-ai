@@ -1,0 +1,4 @@
+#!/usr/bin/env sh
+set -e
+echo "[Venom Lock Guard] Running pre-push SHA-256 integrity check..."
+python3 scripts/check_locked_manifest.py --strict
