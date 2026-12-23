@@ -158,6 +158,25 @@ fun VenomGamesHubScreen(
     var pvpRefereeEnabled by remember { mutableStateOf(false) }
     var showNakhraOverlay by remember { mutableStateOf(false) }
 
+    var isLoadingConfig by remember { mutableStateOf(true) }
+    var remoteConfig by remember { mutableStateOf(VenomGamesRemoteConfig()) }
+    var settings by remember { mutableStateOf(VenomGamesStore.loadSettings(context)) }
+    var stats by remember { mutableStateOf(VenomGamesStore.loadStats(context)) }
+    var hasInternet by remember { mutableStateOf(isInternetAvailable(context)) }
+
+    var board by remember { mutableStateOf(TicTacToeEngine.emptyBoard()) }
+    var winningLine by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var currentTurnIsP1 by remember { mutableStateOf(true) }
+    var isVenomThinking by remember { mutableStateOf(false) }
+    var roundOutcome by remember { mutableStateOf(MatchOutcome.ONGOING) }
+    var roundP1Wins by remember { mutableIntStateOf(0) }
+    var roundP2Wins by remember { mutableIntStateOf(0) }
+    var roundDraws by remember { mutableIntStateOf(0) }
+    var currentPose by remember { mutableStateOf(VenomMoodPose.IDLE) }
+    var statusPillText by remember { mutableStateOf("") }
+    var showExitConfirm by remember { mutableStateOf(false) }
+    var showResetStatsConfirm by remember { mutableStateOf(false) }
+
     fun emitLiveEvent(
         event: VenomGamesVoiceDirector.EventType,
         actorName: String = "Player",
@@ -179,24 +198,6 @@ fun VenomGamesHubScreen(
         )
         onSendLivePrompt(prompt)
     }
-    var isLoadingConfig by remember { mutableStateOf(true) }
-    var remoteConfig by remember { mutableStateOf(VenomGamesRemoteConfig()) }
-    var settings by remember { mutableStateOf(VenomGamesStore.loadSettings(context)) }
-    var stats by remember { mutableStateOf(VenomGamesStore.loadStats(context)) }
-    var hasInternet by remember { mutableStateOf(isInternetAvailable(context)) }
-
-    var board by remember { mutableStateOf(TicTacToeEngine.emptyBoard()) }
-    var winningLine by remember { mutableStateOf<List<Int>>(emptyList()) }
-    var currentTurnIsP1 by remember { mutableStateOf(true) }
-    var isVenomThinking by remember { mutableStateOf(false) }
-    var roundOutcome by remember { mutableStateOf(MatchOutcome.ONGOING) }
-    var roundP1Wins by remember { mutableIntStateOf(0) }
-    var roundP2Wins by remember { mutableIntStateOf(0) }
-    var roundDraws by remember { mutableIntStateOf(0) }
-    var currentPose by remember { mutableStateOf(VenomMoodPose.IDLE) }
-    var statusPillText by remember { mutableStateOf("") }
-    var showExitConfirm by remember { mutableStateOf(false) }
-    var showResetStatsConfirm by remember { mutableStateOf(false) }
 
     val p1Mark = settings.playerSymbol
     val p2Mark = settings.playerSymbol.opposite()
@@ -250,15 +251,15 @@ fun VenomGamesHubScreen(
         if (settings.mode == GameMode.PLAYER_VS_VENOM) {
             stats = VenomGamesStore.recordMatchResult(context, settings.mode, settings.difficulty, outcome, "$roundP1Wins - $roundP2Wins")
             when (outcome) {
-                MatchOutcome.VENOM_WIN -> emitLiveEvent(VenomGamesVoiceDirector.EventType.VENOM_WIN, p1Label)
-                MatchOutcome.USER_WIN -> emitLiveEvent(VenomGamesVoiceDirector.EventType.USER_WIN, p1Label)
+                MatchOutcome.PLAYER_2_OR_VENOM_WIN -> emitLiveEvent(VenomGamesVoiceDirector.EventType.VENOM_WIN, p1Label)
+                MatchOutcome.PLAYER_1_WIN -> emitLiveEvent(VenomGamesVoiceDirector.EventType.USER_WIN, p1Label)
                 MatchOutcome.DRAW -> emitLiveEvent(VenomGamesVoiceDirector.EventType.DRAW, p1Label)
                 else -> Unit
             }
         } else {
             when (outcome) {
-                MatchOutcome.USER_WIN -> emitLiveEvent(VenomGamesVoiceDirector.EventType.PVP_REFEREE_WIN, p1Label)
-                MatchOutcome.VENOM_WIN -> emitLiveEvent(VenomGamesVoiceDirector.EventType.PVP_REFEREE_WIN, p2Label)
+                MatchOutcome.PLAYER_1_WIN -> emitLiveEvent(VenomGamesVoiceDirector.EventType.PVP_REFEREE_WIN, p1Label)
+                MatchOutcome.PLAYER_2_OR_VENOM_WIN -> emitLiveEvent(VenomGamesVoiceDirector.EventType.PVP_REFEREE_WIN, p2Label)
                 MatchOutcome.DRAW -> emitLiveEvent(VenomGamesVoiceDirector.EventType.PVP_REFEREE_DRAW, p1Label)
                 else -> Unit
             }
