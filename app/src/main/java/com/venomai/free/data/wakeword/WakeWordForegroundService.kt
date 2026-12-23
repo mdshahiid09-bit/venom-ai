@@ -1396,6 +1396,18 @@ class WakeWordForegroundService : Service() {
             }
         })
         liveClient = client
+        // Auto-activate Screen Vision + 4-side neon edge glow on every Hey Venom wake word (respects privacy guard)
+        if (!com.venomai.free.automation.ScreenVisionPrivacyGuard.isScreenVisionBlocked()) {
+            wakeVisionActive.set(true)
+            wakeScreenVisionJob?.cancel()
+            wakeScreenVisionJob = com.venomai.free.data.tools.ScreenVisionSessionBridge.startWakeWordCaptureLoop(
+                context = this@WakeWordForegroundService,
+                scope = serviceScope,
+                getLiveClient = { liveClient },
+                isVisionWanted = { wakeVisionActive.get() && sessionInProgress.get() },
+                onLog = { msg -> WakeWordDebugTracker.log("VISION", msg) }
+            )
+        }
 
         // Start mic immediately for full-awake low-latency command capture
         audioEngine.start(
@@ -1920,6 +1932,15 @@ class WakeWordForegroundService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        wakeVisionActive.set(false)
+        wakeScreenVisionJob?.cancel()
+        wakeScreenVisionJob = null
+        try {
+            com.venomai.free.data.tools.ScreenVisionSessionBridge.autoPauseForPrivacyOrLock(liveClient)
+        } catch (_: Throwable) {}
+        try {
+            com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
+        } catch (_: Throwable) {}
         super.onTaskRemoved(rootIntent)
         val settings = try { SecurePreferences(this).loadSettings() } catch (_: Throwable) { null }
         if (!isExplicitStop && settings?.wakeWordEnabled == true && settings.wakeWordBackgroundEnabled) {
