@@ -71,6 +71,10 @@ class HumanVocalActingEngineTest {
             HumanVocalActingEngine.detectEmotionalContextCue("Pata hai aaj kya hua office mein")
         )
         assertEquals(
+            HumanVocalActingEngine.EmotionalContextCue.SURPRISE,
+            HumanVocalActingEngine.detectEmotionalContextCue("पता है आज क्या हुआ, मुझे एक बहुत बड़ा surprise मिला!")
+        )
+        assertEquals(
             HumanVocalActingEngine.EmotionalContextCue.SADNESS,
             HumanVocalActingEngine.detectEmotionalContextCue("Aaj mera din kharab gaya bahut udaas hu")
         )
@@ -85,6 +89,10 @@ class HumanVocalActingEngineTest {
         assertEquals(
             HumanVocalActingEngine.EmotionalContextCue.THINKING,
             HumanVocalActingEngine.detectEmotionalContextCue("Ek baat soch ke batao kya karna chahiye")
+        )
+        assertEquals(
+            HumanVocalActingEngine.EmotionalContextCue.THINKING,
+            HumanVocalActingEngine.detectEmotionalContextCue("एक बात सोच के बताओ, मुझे कौन सा option चुनना चाहिए?")
         )
 
         // Utility/tool commands must NEVER trigger emotional vocal cues

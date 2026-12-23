@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "policy": "ZERO_TAMPER_MAX_STRICT",
-  "updated_at_utc": "2026-12-23T03:24:25Z",
+  "updated_at_utc": "2026-12-23T03:34:30Z",
   "app_version": {
     "version_name": "1.0.414",
     "version_code": 415
@@ -108,9 +108,9 @@
       ],
       "files": {
         "app/src/main/java/com/venomai/free/brain/HumanVocalActingEngine.kt": {
-          "sha256": "06a43908026195f8fed74b5302192607f64df7d967b4e2d048940fdc987607af",
-          "bytes": 16018,
-          "lines": 269
+          "sha256": "45e77abc7a9fbb4ec0abc4869d19dc4bf8e4b8fa728596a5734c34cb14ea4ce1",
+          "bytes": 16675,
+          "lines": 271
         },
         "app/src/main/java/com/venomai/free/brain/SystemPromptEngine.kt": {
           "sha256": "c7294bd2486dbc6072faef82e1760d73c5a391583c423f6494b0b4e524519e6f",
@@ -304,9 +304,9 @@
       ],
       "files": {
         "app/src/main/java/com/venomai/free/data/live/GeminiLiveClient.kt": {
-          "sha256": "d23681a37eb02d197fdbc98529f735993416dae2ea43040b1333a58dc5ca3c94",
-          "bytes": 160081,
-          "lines": 2492
+          "sha256": "1fe708eade79df6968f2a11c6feacef9f1388cfe162ba448ddb9bcd1aa38d521",
+          "bytes": 160954,
+          "lines": 2506
         },
         "app/src/main/java/com/venomai/free/data/tools/DeviceToolsExecutor.kt": {
           "sha256": "bf0aae9f9815305907fc4ce5746ee27b6b16f4c4fa480fb3bfae63f9d1369ed2",

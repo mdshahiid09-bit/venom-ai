@@ -68,7 +68,7 @@ object HumanVocalActingEngine {
         ),
         SURPRISE(
             "surprise",
-            "[EMOTIONAL VOICE CUE — DO NOT READ ALOUD]: The user shared something surprising or unexpected. Respond with an expressive, slightly lifted pitch and genuine curiosity (e.g., a natural 'अरे! सच में?' or 'Arey! Sach mein?' with a brief beat) without over-acting."
+            "[EMOTIONAL VOICE CUE — DO NOT READ ALOUD]: The user shared surprising or unexpected news! Immediately start this reply with an expressive, slightly lifted-pitch reaction like 'अरे! सच में?' (or 'Arey! Sach mein?') followed by a brief natural beat, then continue warmly with genuine curiosity."
         ),
         SADNESS(
             "sadness",
@@ -84,7 +84,7 @@ object HumanVocalActingEngine {
         ),
         THINKING(
             "thinking",
-            "[EMOTIONAL VOICE CUE — DO NOT READ ALOUD]: The user asked a thoughtful or reflective question. Take a brief natural beat (like a soft 'Hmm...') and answer slowly, thoughtfully, and clearly with natural pauses."
+            "[EMOTIONAL VOICE CUE — DO NOT READ ALOUD]: The user asked a thoughtful or decision question! Start this reply with a soft, natural thinking sound 'Hmm...' followed by a clear brief pause, then explain slowly, calmly, and thoughtfully with unhurried pacing."
         )
     }
 
@@ -177,8 +177,9 @@ object HumanVocalActingEngine {
         if (sadnessPatterns.any { it in norm }) return EmotionalContextCue.SADNESS
 
         val surprisePatterns = listOf(
-            "pata hai aaj kya hua", "yakeen nahi", "believe nahi", "shocking", "unexpected",
-            "achanak", "guess what", "tumhe pata hai", "sach mein aisa hua", "हैरान", "पता है क्या हुआ"
+            "pata hai aaj kya", "pata hai kya hua", "yakeen nahi", "believe nahi", "shocking",
+            "unexpected", "surprise", "सरप्राइज", "achanak", "अचानक", "guess what",
+            "tumhe pata hai", "तुम्हें पता है", "sach mein aisa", "हैरान", "पता है आज क्या", "पता है क्या हुआ", "यकीन नहीं"
         )
         if (surprisePatterns.any { it in norm }) return EmotionalContextCue.SURPRISE
 
@@ -202,8 +203,9 @@ object HumanVocalActingEngine {
         if (happinessPatterns.any { it in norm }) return EmotionalContextCue.HAPPINESS
 
         val thinkingPatterns = listOf(
-            "soch ke batao", "kya karna chahiye", "confused hu", "samajh nahi aa raha",
-            "advice chahiye", "decision lena", "pros and cons", "सोच के बताओ", "क्या करना चाहिए"
+            "soch ke", "soch kar", "kya karna chahiye", "confused", "samajh nahi",
+            "advice", "decision", "pros and cons", "kaun sa", "konsa", "option", "chunn",
+            "सोच के", "सोच कर", "क्या करना चाहिए", "कौन सा", "चुनना", "कन्फ्यूज", "समझ नहीं", "सलाह", "फैसला"
         )
         if (thinkingPatterns.any { it in norm }) return EmotionalContextCue.THINKING
 
@@ -247,9 +249,9 @@ object HumanVocalActingEngine {
             appendLine("  * Pronounce every Hindi, Hinglish, and English word clearly, softly, and cleanly with genuine warmth.")
             appendLine("- NATURAL VOICE REACTIONS (use ONLY when the moment genuinely fits — NEVER force into every sentence):")
             appendLine("  * Happiness / Warmth: soft 'Aww...'")
-            appendLine("  * Surprise / Disbelief: expressive 'अरे! सच में?' / 'Arey! Sach mein?'")
+            appendLine("  * Surprise / Disbelief: when the user shares a surprise or unexpected news, naturally open with a slightly higher-pitched expressive 'अरे! सच में?' / 'Arey! Sach mein?' and a brief beat")
             appendLine("  * Sadness / Empathy: gentle 'Oh no!' / 'Arre yaar...'")
-            appendLine("  * Thinking / Reflection: light pause with thoughtful 'Hmm...'")
+            appendLine("  * Thinking / Reflection: when the user asks you to think or choose between options, naturally open with a soft 'Hmm...' and a gentle pause before answering slowly")
             appendLine("  * Excitement / Celebration: genuine 'Wow!' / 'Nice!'")
             appendLine("- EMOTIONAL VOICE EXPRESSIONS (modulate actual TONE, PITCH, RHYTHM, and PAUSES — not just words):")
             appendLine("  * Happiness: soft, warm, smiling tone.")
