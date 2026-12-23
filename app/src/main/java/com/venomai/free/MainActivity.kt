@@ -837,7 +837,9 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     isLiveMicMuted = uiState.isMuted,
                     onStartLiveVoice = { viewModel.startLiveSession() },
                     onToggleLiveMic = { viewModel.toggleMute() },
-                    onSendLivePrompt = { viewModel.sendLiveText(it) }
+                    onSendLivePrompt = { viewModel.sendLiveText(it) },
+                    liveOutputPreview = uiState.liveOutputPreview,
+                    isVenomSpeaking = uiState.outputAmplitude > 0.04f
                 )
 
                 AppScreen.JarvisHudStudioSection -> com.venomai.free.jarvishud.JarvisHudStudioScreen(

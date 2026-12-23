@@ -146,7 +146,9 @@ fun VenomGamesHubScreen(
     isLiveMicMuted: Boolean = true,
     onStartLiveVoice: () -> Unit = {},
     onToggleLiveMic: () -> Unit = {},
-    onSendLivePrompt: (String) -> Unit = {}
+    onSendLivePrompt: (String) -> Unit = {},
+    liveOutputPreview: String = "",
+    isVenomSpeaking: Boolean = false
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -157,6 +159,22 @@ fun VenomGamesHubScreen(
     var teasingTone by remember { mutableStateOf(true) }
     var pvpRefereeEnabled by remember { mutableStateOf(false) }
     var showNakhraOverlay by remember { mutableStateOf(false) }
+    var pendingLivePrompt by remember { mutableStateOf<String?>(null) }
+    var lastPromptSentAtMs by remember { mutableStateOf(0L) }
+    LaunchedEffect(isLiveConnected, pendingLivePrompt) {
+        val queued = pendingLivePrompt
+        if (isLiveConnected && !queued.isNullOrBlank()) {
+            delay(350)
+            onSendLivePrompt(queued)
+            lastPromptSentAtMs = System.currentTimeMillis()
+            pendingLivePrompt = null
+        }
+    }
+    LaunchedEffect(route, settings.mode, hasInternet) {
+        if (route == GamesHubRoute.PLAYING && settings.mode == GameMode.PLAYER_VS_VENOM && hasInternet && !isLiveConnected) {
+            onStartLiveVoice()
+        }
+    }
 
     var isLoadingConfig by remember { mutableStateOf(true) }
     var remoteConfig by remember { mutableStateOf(VenomGamesRemoteConfig()) }
@@ -185,7 +203,25 @@ fun VenomGamesHubScreen(
         val online = isInternetAvailable(context)
         if (!online) return
         if (settings.mode == GameMode.PLAYER_VS_PLAYER && !pvpRefereeEnabled) return
-        if (!isLiveConnected) onStartLiveVoice()
+        val now = System.currentTimeMillis()
+        if (now - lastPromptSentAtMs < 900L && event != VenomGamesVoiceDirector.EventType.VENOM_WIN && event != VenomGamesVoiceDirector.EventType.USER_WIN && event != VenomGamesVoiceDirector.EventType.FORCE_START) {
+            return
+        }
+        if (!isLiveConnected) {
+            pendingLivePrompt = VenomGamesVoiceDirector.buildPrompt(
+                event = event,
+                teasingMode = teasingTone,
+                difficultyLabel = settings.difficulty.label,
+                actorName = actorName,
+                moveCellOneBased = moveCellOneBased,
+                userScore = roundP1Wins,
+                venomScore = roundP2Wins,
+                streak = stats.currentStreak
+            )
+            onStartLiveVoice()
+            return
+        }
+        lastPromptSentAtMs = now
         val prompt = VenomGamesVoiceDirector.buildPrompt(
             event = event,
             teasingMode = teasingTone,
@@ -337,7 +373,7 @@ fun VenomGamesHubScreen(
                     if (settings.mode == GameMode.PLAYER_VS_VENOM && !hasInternet) onShowMessage("No internet — switch to 1v1 Offline or connect to play Venom Live.")
                     else {
                         if (settings.mode == GameMode.PLAYER_VS_VENOM &&
-                            VenomGamesVoiceDirector.shouldTriggerPlayfulNakhra(isOnline = hasInternet)
+                            VenomGamesVoiceDirector.shouldTriggerPlayfulNakhra(isOnline = hasInternet, enabled = true)
                         ) {
                             currentPose = VenomMoodPose.NAKHRA
                             showNakhraOverlay = true
@@ -356,7 +392,7 @@ fun VenomGamesHubScreen(
             )
             route == GamesHubRoute.PLAYING -> TicTacToePlayView(
                 settings, board, winningLine, p1Label, p2Label, roundP1Wins, roundP2Wins, roundDraws,
-                currentTurnIsP1, isVenomThinking, roundOutcome, currentPose, statusPillText,
+                currentTurnIsP1, isVenomThinking, roundOutcome, currentPose, if (liveOutputPreview.isNotBlank() && isLiveConnected) liveOutputPreview.trim() else statusPillText,
                 { if (roundOutcome == MatchOutcome.ONGOING && board.any { it != GameMark.NONE }) showExitConfirm = true else route = GamesHubRoute.SETUP },
                 { settingsReturnRoute = route; route = GamesHubRoute.SETTINGS },
                 { idx ->
@@ -431,7 +467,7 @@ fun VenomGamesHubScreen(
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = if (!isLiveConnected) "VOICE OFF" else if (isLiveMicMuted) "MIC MUTED" else "MIC LIVE",
+                        text = if (!isLiveConnected) "CONNECT" else if (isVenomSpeaking) "SPEAKING..." else if (isLiveMicMuted) "MIC MUTED" else "MIC LIVE",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (!isLiveMicMuted && isLiveConnected) GAMES_CYAN else VenomColors.TextPrimary
@@ -626,7 +662,7 @@ private fun TicTacToePlayView(
     onBack: () -> Unit, onOpenSettings: () -> Unit, onCellTap: (Int) -> Unit,
     onNextRound: () -> Unit, onBackToLobby: () -> Unit
 ) {
-    val topLabel = if (settings.mode == GameMode.PLAYER_VS_VENOM) "vs Venom" else "1v1 Pass & Play • Offline"
+    val topLabel = if (settings.mode == GameMode.PLAYER_VS_VENOM) "Venom" else "1v1 Pass & Play • Offline"
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             GamesTopBar(topLabel, onBack, onOpenSettings)
