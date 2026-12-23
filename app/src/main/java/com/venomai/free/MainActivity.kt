@@ -805,6 +805,72 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onBack = { viewModel.navigateBack() }
                 )
 
+                AppScreen.ShortcutsHubSection -> com.venomai.free.ui.screens.ShortcutsHubScreen(
+                    onOpenSection = { key ->
+                        when (key) {
+                            "tab_chat" -> {
+                                viewModel.selectTab(MainTab.CHAT)
+                                viewModel.navigateTo(AppScreen.Main)
+                            }
+                            "tab_memories" -> {
+                                viewModel.selectTab(MainTab.MEMORIES)
+                                viewModel.navigateTo(AppScreen.Main)
+                            }
+                            "tab_modules" -> {
+                                viewModel.selectTab(MainTab.MODULES)
+                                viewModel.navigateTo(AppScreen.Main)
+                            }
+                            else -> {
+                                val targetScreen: AppScreen = when (key) {
+                                    "voice_studio" -> AppScreen.VoiceStudioSection
+                                    "girlfriend_mode" -> AppScreen.GirlfriendModeSection
+                                    "venom_lab" -> AppScreen.VenomLabSection
+                                    "venom_notes" -> AppScreen.VenomNotesSection
+                                    "models" -> AppScreen.ModelsSection
+                                    "mode_voices" -> AppScreen.ModeVoicesSection
+                                    "interrupt_barge_in" -> AppScreen.InterruptBargeInSection
+                                    "venom_mood" -> AppScreen.VenomMoodSection
+                                    "thermal_cooling" -> AppScreen.ThermalCoolingSection
+                                    "ultra_battery_saver" -> AppScreen.UltraBatterySaverSection
+                                    "my_skills" -> AppScreen.MySkillsSection
+                                    "venom_keyboard" -> AppScreen.VenomKeyboardStudioSection
+                                    "advance_brain" -> AppScreen.AdvanceBrainSection
+                                    "personal_info" -> AppScreen.PersonalInfoSection
+                                    "custom_instructions" -> AppScreen.CustomInstructionsSection
+                                    "venom_rules" -> AppScreen.VenomRulesSection
+                                    "voice_macros" -> AppScreen.VoiceMacrosSection
+                                    "screen_vision_control" -> AppScreen.ScreenVisionControlSection
+                                    "screen_vision_glow" -> AppScreen.ScreenVisionGlowStudioSection
+                                    "jarvis_hud" -> AppScreen.JarvisHudStudioSection
+                                    "customization" -> AppScreen.CustomizationSection
+                                    "ui_design_studio" -> AppScreen.UiDesignStudioSection
+                                    "owner_voice_id" -> AppScreen.OwnerVoiceIdSection
+                                    "owner_face_lock" -> AppScreen.OwnerFaceLockSection
+                                    "app_lock_privacy" -> AppScreen.AppLockPrivacySection
+                                    "caller_id_shield" -> AppScreen.CallerIdShieldSection
+                                    "permissions" -> AppScreen.PermissionsSection
+                                    "plans_license" -> AppScreen.PlansLicenseSection
+                                    "favorite_contacts" -> AppScreen.FavoriteContactsSection
+                                    "image_generate" -> AppScreen.ImageGenerateSection
+                                    "chat_history" -> AppScreen.ChatHistorySection
+                                    "backup_restore" -> AppScreen.BackupRestoreSection
+                                    "settings_hub" -> AppScreen.SettingsHub
+                                    else -> AppScreen.SettingsHub
+                                }
+                                viewModel.navigateTo(targetScreen)
+                            }
+                        }
+                    },
+                    onRunVoiceCommand = { label, command ->
+                        viewModel.selectTab(MainTab.HOME)
+                        viewModel.navigateTo(AppScreen.Main)
+                        viewModel.sendLiveText(command)
+                        viewModel.showSnackbar("Running shortcut: $label")
+                    },
+                    onShowMessage = { viewModel.showSnackbar(it) },
+                    onBack = { viewModel.navigateBack() }
+                )
+
                 AppScreen.AdminGitHubOpsSection -> com.venomai.free.githubops.AdminGitHubOpsScreen(
                     isAdmin = viewModel.hasAdminUnlimitedAccess(),
                     onSpeakSummary = { summary -> viewModel.speakGitHubOpsSummary(summary) },
@@ -1291,6 +1357,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                                     uiState = uiState,
                                     onOpenMenu = { viewModel.selectTab(MainTab.MODULES) },
                                     onOpenSettings = { viewModel.navigateTo(AppScreen.SettingsHub) },
+                                    onOpenShortcuts = { viewModel.navigateTo(AppScreen.ShortcutsHubSection) },
                                     onOpenOwnerVoiceId = { viewModel.navigateTo(AppScreen.OwnerVoiceIdSection) },
                                     onOrbTap = { requestMicAndToggle() },
                                     onToggleMute = { viewModel.toggleMute() },

@@ -562,6 +562,7 @@ sealed interface AppScreen {
     data object TranscriptChatModelSection : AppScreen
     data object WhatsAppAutomationSection : AppScreen
     data object JarvisHudStudioSection : AppScreen
+    data object ShortcutsHubSection : AppScreen
 }
 
 data class VenomUiState(
