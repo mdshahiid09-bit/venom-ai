@@ -366,7 +366,7 @@ fun VenomAlarmStudioScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Tap Add Alarm above or tell Venom: "Set an alarm for 7:00 AM"",
+                        text = "Tap Add Alarm above or tell Venom: 'Set an alarm for 7:00 AM'",
                         style = MaterialTheme.typography.bodySmall,
                         color = VenomColors.TextSecondary
                     )
