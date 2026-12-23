@@ -88,6 +88,8 @@ class GeminiLiveClient(
     @Volatile private var activeSelectedLanguage: String = NoiseTranscriptFilter.DEFAULT_LANGUAGE
     @Volatile private var activeModelId: String = DEFAULT_STABLE_LIVE_MODEL
     @Volatile private var lastInteractionStatus: String? = null
+    @Volatile private var lastVocalCueIdForTurn: String? = null
+    @Volatile private var lastVocalCueTurnId: Long = -1L
     private val interruptGuard = LiveInterruptGuard()
     private var connectStartMs: Long = 0L
 
@@ -753,6 +755,16 @@ class GeminiLiveClient(
                         pendingLocalInterruptRotation = false
                     }
                     listener.onInputTranscription(txt)
+                    com.venomai.free.brain.HumanVocalActingEngine
+                        .resolveLiveVocalDirective(txt)
+                        ?.let { (cueId, directive) ->
+                            val turnNow = currentTurnId.get()
+                            if (lastVocalCueTurnId != turnNow || lastVocalCueIdForTurn != cueId) {
+                                lastVocalCueTurnId = turnNow
+                                lastVocalCueIdForTurn = cueId
+                                injectSilentContext(directive)
+                            }
+                        }
                     if (wasInterruptedTurn &&
                         LiveInterruptGuard.isStandaloneStopUtterance(combinedUtterance) &&
                         interruptGuard.claimStopAckTurn(nowMs)
