@@ -526,7 +526,7 @@ fun MenuHubScreen(
                             iconRes = R.drawable.ic_shield,
                             accent = Color(0xFFF59E0B),
                             title = "Admin Command Center",
-                            subtitle = "Creator Master Dashboard • Health Score, Plan Preview, Experimental Lab, Logs & Roadmap.",
+                            subtitle = "Master Dashboard • Health, Plans, Lab & Logs.",
                             badge = "ADMIN",
                             onClick = { onNavigateSection(AppScreen.AdminCommandCenterSection) }
                         )
@@ -570,7 +570,7 @@ fun MenuHubScreen(
                     SectionNavCard(
                         iconRes = R.drawable.ic_update,
                         accent = VenomColors.AmberAccent,
-                        title = "Software Update Center",
+                        title = "Software Updates",
                         subtitle = "Check GitHub Releases for Venom Ai upgrades beyond v${BuildConfig.VERSION_NAME}.",
                         badge = "v${BuildConfig.VERSION_NAME}",
                         onClick = { onNavigateSection(AppScreen.UpdatesSection) }

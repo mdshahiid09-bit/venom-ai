@@ -122,13 +122,17 @@ fun SectionScaffold(
     val scope = rememberCoroutineScope()
     var autoScrollJob by remember { mutableStateOf<Job?>(null) }
 
-    LaunchedEffect(smoothReturnToTop) {
+    val latestSmoothHandled = androidx.compose.runtime.rememberUpdatedState(onSmoothReturnHandled)
+    LaunchedEffect(smoothReturnToTop, scrollKey) {
         if (smoothReturnToTop) {
-            onSmoothReturnHandled()
+            // Wait 2 layout frames so scrollState.maxValue is measured accurately
             androidx.compose.runtime.withFrameNanos { }
-            if (SmoothReturnScrollPolicy.shouldAutoScrollToTop(scrollState.value, scrollState.maxValue)) {
+            androidx.compose.runtime.withFrameNanos { }
+            val currentVal = scrollState.value
+            val maxVal = scrollState.maxValue
+            if (SmoothReturnScrollPolicy.shouldAutoScrollToTop(currentVal, maxVal)) {
                 autoScrollJob?.cancel()
-                autoScrollJob = scope.launch {
+                val job = scope.launch {
                     scrollState.animateScrollTo(
                         value = 0,
                         animationSpec = tween(
@@ -137,7 +141,10 @@ fun SectionScaffold(
                         )
                     )
                 }
+                autoScrollJob = job
             }
+            // Clear flag AFTER launching animation so LaunchedEffect does NOT cancel itself!
+            latestSmoothHandled.value()
         }
     }
 
