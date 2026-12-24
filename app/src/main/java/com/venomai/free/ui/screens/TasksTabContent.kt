@@ -62,7 +62,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.aspectRatio
@@ -254,6 +257,8 @@ private class TasksTabUiHolder(
     var cliUpdateBusy by mutableStateOf(false)
     var cliUpdateStatusText by mutableStateOf<String?>(null)
     var cliUpdateRolledBack by mutableStateOf(false)
+    var hasMirroredAuthHint by mutableStateOf(false)
+    var authCheckBootDone by mutableStateOf(false)
 
     fun appendTerminalOutput(block: String) {
         logRingBuffer.appendBlock(block)
@@ -317,7 +322,11 @@ fun TasksTabBody(
         }
     }
     LaunchedEffect(Unit) {
+        ui.hasMirroredAuthHint = withContext(Dispatchers.IO) {
+            com.venomai.free.taskagent.AgyAuthPersistenceMirror.hasMirroredAuth(context)
+        }
         com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.silentRestoreAndRefreshAgyAuth()
+        ui.authCheckBootDone = true
     }
     // Silent 1x/day CLI update check (disables silent background auto-update!)
     LaunchedEffect(taskState.agyBridgeStatus.bridgeOnline, taskState.agyBridgeStatus.cliVersion) {
@@ -364,7 +373,8 @@ fun TasksTabBody(
             linuxEnvRoot.status == com.venomai.free.terminal.LinuxEnvStatus.ERROR
         )
     val showGoogleAuthGate = isAgyProvider && ui.rootfsInstalledRoot && !showLinuxSetupGate &&
-        !taskState.isSilentReconnecting && (
+        !taskState.isSilentReconnecting &&
+        !(ui.hasMirroredAuthHint && !ui.authCheckBootDone) && (
         !taskState.agyBridgeStatus.authenticated ||
             ui.showAuthCardOverride ||
             ui.authCardState.phase == com.venomai.free.taskagent.AgyAuthCardPhase.SUCCESS
@@ -474,9 +484,35 @@ private fun TasksTabEffectsHost(
             VenomLinuxSandbox.inspectBigWorkspace(context)
         }
     }
-    LaunchedEffect(taskState.messages.size, taskState.isRunning, taskState.liveWorkSteps.size) {
+    val isNearBottom by remember {
+        derivedStateOf {
+            val total = listState.layoutInfo.totalItemsCount
+            if (total <= 1) true
+            else {
+                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                lastVisible >= total - 3
+            }
+        }
+    }
+    val lastMsg = taskState.messages.lastOrNull()
+    val lastMsgLen = lastMsg?.text?.length ?: 0
+    val streamLen = taskState.streamingPreviewText.length
+    val density = LocalDensity.current
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    LaunchedEffect(
+        taskState.messages.size,
+        lastMsg?.id,
+        lastMsgLen,
+        taskState.isRunning,
+        taskState.liveWorkSteps.size,
+        streamLen,
+        ui.queuedMessages.size,
+        imeBottomPx > 0
+    ) {
         val total = listState.layoutInfo.totalItemsCount
-        if (total > 0) {
+        if (total <= 0) return@LaunchedEffect
+        val userJustSent = lastMsg?.role == TaskMessageRole.USER
+        if (isNearBottom || userJustSent || ui.queuedMessages.isNotEmpty()) {
             listState.animateScrollToItem(total - 1)
         }
     }
@@ -1558,7 +1594,7 @@ private fun TasksTabMessagesSection(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp)
+                contentPadding = PaddingValues(top = 8.dp, bottom = 36.dp)
             ) {
                 items(displayEntries, key = { it.key }) { entry ->
                     when (entry) {
@@ -1568,6 +1604,7 @@ private fun TasksTabMessagesSection(
                                 msg = msg,
                                 availableModels = taskState.agyBridgeStatus.models,
                                 activeModel = taskState.config.primaryModel,
+                                webSearchEnabled = taskState.config.webSearchMode != com.venomai.free.taskagent.AgyWebSearchMode.OFF,
                                 onSelectModel = { newModel ->
                                     com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateConfig { cfg ->
                                         cfg.withSavedModelFor(cfg.primaryProvider, newModel, clearValidationFlag = true)
@@ -1732,15 +1769,16 @@ private fun TasksTabMessagesSection(
                                         .background(Color(0xFF10B981))
                                 )
                                 Text(
-                                    text = "LIVE OUTPUT • ${taskState.config.primaryModel.ifBlank { "ANTIGRAVITY CLI" }.uppercase()}",
+                                    text = "LIVE OUTPUT • ${shortAgyModelName(taskState.config.primaryModel)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ClayColors.AccentBlue,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
-                            PremiumMarkdownText(
+                            com.venomai.free.ui.components.RichAgyMarkdownRenderer(
                                 markdown = taskState.streamingPreviewText,
-                                textColor = ClayColors.TextDark
+                                webSearchEnabled = taskState.config.webSearchMode != com.venomai.free.taskagent.AgyWebSearchMode.OFF,
+                                onFeedback = onFeedback
                             )
                         }
                     }
@@ -2433,6 +2471,7 @@ private fun TaskMessageItem(
     onFeedback: (String) -> Unit = {},
     availableModels: List<String> = emptyList(),
     activeModel: String = "",
+    webSearchEnabled: Boolean = false,
     onSelectModel: (String) -> Unit = {},
     onRetryOrRegenerate: () -> Unit = {},
     onFork: () -> Unit = {},
@@ -2588,6 +2627,7 @@ private fun TaskMessageItem(
                         AgyAdaptiveRichMarkdown(
                             markdown = msg.text,
                             citations = msg.citations,
+                            webSearchEnabled = webSearchEnabled,
                             onRunCode = onRunCode,
                             onApplyDiff = onApplyDiff,
                             onFeedback = onFeedback

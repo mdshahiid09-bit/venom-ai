@@ -430,11 +430,8 @@ fun AgyAssistantOrbBadge(modifier: Modifier = Modifier) {
     }
 }
 
-fun shortAgyModelName(raw: String?): String {
-    val clean = raw.orEmpty().removePrefix("models/").trim()
-    if (clean.isBlank()) return "auto"
-    return clean.removePrefix("gemini-").take(26)
-}
+fun shortAgyModelName(raw: String?): String =
+    com.venomai.free.ui.components.cleanShortAgyModelBadge(raw)
 
 @Composable
 fun AgyModelSwitcherHeader(
@@ -467,6 +464,7 @@ fun AgyModelSwitcherHeader(
                 color = VenomColors.TextPrimary,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
             Box(
@@ -717,222 +715,21 @@ fun parseAgyRichBlocks(raw: String): List<AgyRichBlock> {
 fun AgyAdaptiveRichMarkdown(
     markdown: String,
     citations: List<AgySourceCitation> = emptyList(),
+    webSearchEnabled: Boolean = false,
     onRunCode: ((String) -> Unit)? = null,
     onApplyDiff: ((String) -> Unit)? = null,
     onFeedback: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val blocks = remember(markdown) { parseAgyRichBlocks(markdown) }
-    val isLongStructured = markdown.length > 260 || blocks.any { it is AgyRichBlock.Heading || it is AgyRichBlock.Code || it is AgyRichBlock.Metrics }
-    val clipboard = LocalClipboardManager.current
-    val context = LocalContext.current
-    val tabColor = VenomColors.MidnightSurface.toArgb()
-
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        blocks.forEachIndexed { idx, block ->
-            when (block) {
-                is AgyRichBlock.Heading -> {
-                    val fontSize = when {
-                        !isLongStructured -> 15.sp
-                        block.level == 1 -> 20.sp
-                        block.level == 2 -> 17.sp
-                        else -> 15.5.sp
-                    }
-                    Text(
-                        text = block.text,
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = fontSize, lineHeight = fontSize * 1.32f),
-                        color = VenomColors.TextPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                is AgyRichBlock.Paragraph -> {
-                    val annotated = remember(block.text, citations) {
-                        buildAnnotatedString {
-                            val citRegex = Regex("\\[(\\d+)]")
-                            var cursor = 0
-                            citRegex.findAll(block.text).forEach { m ->
-                                append(block.text.substring(cursor, m.range.first))
-                                val num = m.groupValues[1].toIntOrNull()
-                                val hasCit = citations.any { it.index == num }
-                                if (hasCit) {
-                                    withStyle(
-                                        SpanStyle(
-                                            color = VenomColors.CyanAccent,
-                                            fontWeight = FontWeight.Bold,
-                                            textDecoration = TextDecoration.None
-                                        )
-                                    ) {
-                                        append(" [${m.groupValues[1]}] ")
-                                    }
-                                } else {
-                                    append(m.value)
-                                }
-                                cursor = m.range.last + 1
-                            }
-                            if (cursor < block.text.length) append(block.text.substring(cursor))
-                        }
-                    }
-                    val bodySize = if (isLongStructured) 15.sp else 14.5.sp
-                    Text(
-                        text = annotated,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = bodySize, lineHeight = bodySize * 1.48f),
-                        color = VenomColors.TextPrimary
-                    )
-                }
-                is AgyRichBlock.Code -> {
-                    val isDiff = block.language.equals("diff", true) || block.content.contains("diff --git")
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(ClayColors.SurfaceWhite)
-                            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(16.dp))
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = block.language.uppercase(),
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp),
-                                color = VenomColors.CyanAccent,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(VenomColors.CyanAccent.copy(alpha = 0.14f))
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "Copy",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = VenomColors.TextSecondary,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.clickable {
-                                        clipboard.setText(AnnotatedString(block.content))
-                                        onFeedback("Code copied.")
-                                    }
-                                )
-                                if (onRunCode != null && !isDiff) {
-                                    Text(
-                                        text = "Run",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = VenomColors.EmeraldAccent,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.clickable { onRunCode(block.content) }
-                                    )
-                                }
-                                if (onApplyDiff != null && isDiff) {
-                                    Text(
-                                        text = "Apply diff",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = VenomColors.VioletAccent,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.clickable { onApplyDiff(block.content) }
-                                    )
-                                }
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(ClayColors.SurfaceSoft)
-                                .padding(10.dp)
-                                .horizontalScroll(rememberScrollState())
-                        ) {
-                            Text(
-                                text = block.content,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, lineHeight = 16.sp),
-                                color = if (isDiff) VenomColors.EmeraldAccent else VenomColors.TextPrimary
-                            )
-                        }
-                    }
-                }
-                is AgyRichBlock.Metrics -> {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        block.pairs.take(6).forEach { (k, v) ->
-                            Column(
-                                modifier = Modifier
-                                    .widthIn(min = 104.dp, max = 160.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(ClayColors.SurfaceWhite)
-                                    .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(14.dp))
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(text = k, style = MaterialTheme.typography.labelSmall, color = VenomColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(text = v, style = MaterialTheme.typography.titleSmall, color = VenomColors.CyanAccent, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-                is AgyRichBlock.Checklist -> {
-                    val checkedState = remember(idx, block.items) {
-                        mutableStateListOf<Boolean>().apply { block.items.forEach { add(it.first) } }
-                    }
-                    GlassCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
-                        block.items.forEachIndexed { itemIdx, (_, label) ->
-                            val isDone = checkedState.getOrElse(itemIdx) { false }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        if (itemIdx in checkedState.indices) checkedState[itemIdx] = !isDone
-                                    }
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .background(if (isDone) VenomColors.EmeraldAccent else Color.Transparent)
-                                        .border(1.5.dp, if (isDone) VenomColors.EmeraldAccent else VenomColors.GlassBorder, CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isDone) {
-                                        Icon(
-                                            painter = painterResource(id = R.drawable.ic_check),
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(11.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None
-                                    ),
-                                    color = if (isDone) VenomColors.TextMuted else VenomColors.TextPrimary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if (citations.isNotEmpty()) {
-            AgySourceCarousel(
-                citations = citations,
-                onCopyLink = { url ->
-                    clipboard.setText(AnnotatedString(url))
-                    onFeedback("Source link copied.")
-                },
-                onFeedback = onFeedback
-            )
-        }
-    }
+    com.venomai.free.ui.components.RichAgyMarkdownRenderer(
+        markdown = markdown,
+        citations = citations,
+        webSearchEnabled = webSearchEnabled,
+        onRunCode = onRunCode,
+        onApplyDiff = onApplyDiff,
+        onFeedback = onFeedback,
+        modifier = modifier
+    )
 }
 
 // ---------------------------------------------------------------------------

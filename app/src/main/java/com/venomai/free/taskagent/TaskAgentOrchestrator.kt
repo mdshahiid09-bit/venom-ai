@@ -433,6 +433,7 @@ class TaskAgentOrchestrator(
     fun logoutAgyBridge(onDone: (String) -> Unit = {}) {
         val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
         scope.launch {
+            AgyAuthPersistenceMirror.clearMirror(appContext)
             val res = providerClient.logoutAgyBridge(url)
             val msg = res.getOrElse { "Logout failed: ${it.message}" }
             refreshAgyBridgeStatus()
@@ -783,14 +784,21 @@ class TaskAgentOrchestrator(
     fun silentRestoreAndRefreshAgyAuth() {
         val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
         scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            // Silently restore PRoot vault tokens from dual-layer mirror (EncryptedSharedPreferences + filesDir)
+            // BEFORE checking vault or showing any Sign-In UI (survives APK versionCode updates!)
+            val restoredFromMirror = AgyAuthPersistenceMirror.restoreIfMissingOrStale(appContext)
             val vaultDir = com.venomai.free.terminal.VenomLinuxEnvManager.getAuthVaultDir(appContext)
-            val hasCachedTokens = runCatching {
+            val hasCachedTokens = restoredFromMirror || runCatching {
                 vaultDir.exists() && (vaultDir.walkTopDown().maxDepth(4).any { it.isFile && it.length() > 16L })
             }.getOrDefault(false)
             if (hasCachedTokens && !_uiState.value.agyBridgeStatus.authenticated) {
                 _uiState.update { it.copy(isSilentReconnecting = true) }
             }
             val st = providerClient.fetchAgyBridgeStatus(url)
+            if (st.authenticated) {
+                // Keep dual-layer mirror fresh on every verified session
+                AgyAuthPersistenceMirror.persistFromVault(appContext, st)
+            }
             var updatedCfg = _uiState.value.config
             if (st.authenticated && st.models.isNotEmpty()) {
                 val now = System.currentTimeMillis()
