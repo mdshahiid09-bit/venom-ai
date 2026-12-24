@@ -122,6 +122,7 @@ class DeviceToolsExecutor(
             "set_volume" -> executeSetVolume(args)
             "play_youtube" -> executePlayYouTube(args)
             "send_whatsapp_message" -> executeSendWhatsApp(args)
+            "send_whatsapp_ai_voice_note" -> executeSendWhatsAppAiVoiceNote(args)
             "remember" -> executeRemember(args)
             "forget" -> executeForget(args)
             "list_memories" -> executeListMemories(args)
@@ -3609,5 +3610,41 @@ class DeviceToolsExecutor(
                 )
             }
         }
+    }
+
+    private suspend fun executeSendWhatsAppAiVoiceNote(args: JSONObject): ToolExecutionResult {
+        val recipient = args.optString("recipient").trim()
+        val script = args.optString("spoken_script").trim()
+        val tone = args.optString("tone", "Auto Active").trim()
+        val directSend = args.optBoolean("direct_send", false)
+        if (recipient.isEmpty() || script.isEmpty()) {
+            return ToolExecutionResult(false, "Missing recipient or spoken_script for WhatsApp AI voice note.")
+        }
+        val safety = com.venomai.free.wavoice.WhatsAppVoiceNoteController.checkLiveSafety(
+            context = context,
+            isPaidOrAdmin = true
+        )
+        if (!safety.allowed) {
+            return ToolExecutionResult(false, safety.userMessage)
+        }
+        if (!directSend && !com.venomai.free.wavoice.WhatsAppVoiceNoteEngine.shouldDirectSend(script, true)) {
+            return ToolExecutionResult(
+                true,
+                "AI voice note ready for $recipient ($tone): \"$script\". Say 'turant bhej do' or confirm to hold mic and send."
+            )
+        }
+        val result = com.venomai.free.wavoice.WhatsAppVoiceNoteController.executeHoldSpeakAndSend(
+            context = context,
+            contactName = recipient,
+            spokenScript = script,
+            toneLabel = tone,
+            isPaidOrAdmin = true,
+            speakAction = { text ->
+                // Triggered ONLY when an active Gemini Live audio speaker hook is attached;
+                // never fakes a sent voice note or uses robotic local TTS.
+                com.venomai.free.wavoice.WhatsAppVoiceNoteController.activeSpeakHook?.invoke(text) ?: false
+            }
+        )
+        return ToolExecutionResult(result.success, result.message)
     }
 }

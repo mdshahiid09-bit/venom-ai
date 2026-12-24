@@ -21,6 +21,7 @@ data class VoiceNoteExecutionResult(
  */
 object WhatsAppVoiceNoteController {
     private val activeCancel = AtomicBoolean(false)
+    @Volatile var activeSpeakHook: (suspend (String) -> Boolean)? = null
 
     fun cancelActive() {
         activeCancel.set(true)
