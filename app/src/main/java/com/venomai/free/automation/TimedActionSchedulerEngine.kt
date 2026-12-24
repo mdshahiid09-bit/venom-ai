@@ -347,7 +347,7 @@ object TimedActionSchedulerEngine {
                     append("Give ONE crisp, natural, 100% honest spoken summary of what completed and mention any failed step clearly.")
                 }
                 val fallbackSpeech = if (failed.isEmpty()) {
-                    "Saare ${succeeded.size} steps complete ho gaye: ${succeeded.joinToString(", ")}."
+                    if (succeeded.size == 2 && succeeded.any { it.contains("torch", ignoreCase = true) }) "Maine torch off kar di hai." else "Saare ${succeeded.size} steps complete ho gaye: ${succeeded.joinToString(", ")}."
                 } else {
                     "${succeeded.size} steps complete hue, lekin ${failed.size} fail hue: ${failed.joinToString(", ")}."
                 }
@@ -370,10 +370,10 @@ object TimedActionSchedulerEngine {
         val firstDelaySec = ((steps.getOrNull(1)?.delayBeforeMs ?: 0L) / 1000L).toInt()
         val timingHint = if (firstDelaySec > 0) " Scheduled follow-up in ${formatDuration(firstDelaySec)}." else ""
         return ToolExecutionResult(
-            responseText = "CHAIN_STARTED: '$chainTitle' ($total steps) is now running with live countdown monitoring.$timingHint " +
-                "Stay SILENT or say at most 1 short word (like 'Done') — the runner speaks the exact verified Hinglish confirmation immediately after hardware executes each step. " +
-                "(e.g. 'Torch on kar di hai — ${if (firstDelaySec > 0) formatDuration(firstDelaySec) + " baad" else "time pe"} off kar dungi.'). " +
-                "NEVER say 'main kar rahi hoon' for a torch that is already ON, and do NOT call set_torch again.",
+            responseText = "CHAIN_STARTED: '$chainTitle' ($total steps) is running with live automatic execution$timingHint. " +
+                "Say EXACTLY ONE short natural Hinglish sentence right now: " +
+                "if step 1 is torch ON, say 'Maine torch on kar di hai${if (firstDelaySec > 0) " — ${formatDuration(firstDelaySec)} baad off kar dungi." else "."}' " +
+                "NEVER say 'main kar rahi hoon', NEVER say 'yaad dila dungi' (this is automatic execution, NOT a reminder), and do NOT call set_torch again.",
             chatNotice = "Monitoring $total steps..."
         )
     }
