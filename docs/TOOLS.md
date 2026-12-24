@@ -113,3 +113,10 @@
 | 98 | `dynamic_tool_gateway` | Dynamic Router | `DYNAMIC_GATEWAY` | Target-tool-dependent | Compact Live | Search and execute any Venom AI tool not listed directly in the compact Live tool set (supports action='search' or action='run'). |
 
 > **Internal Router (Not Exposed to Gemini Live):** `queue_step_router` (`data/queue/QueueStepRouter.kt`) maps queued step types strictly to real read-only tools (`get_battery`, `get_device_info`, `get_storage_info`, `get_network_info`, `smart_thermal_cooling_guard`). Risky types (`DELETE`, `SEND`, `INSTALL`, `MOVE`) are blocked with `BLOCKED_PENDING_CONFIRM`.
+
+## Direct Live Voice Phase 3 Tools
+- `set_alarm` — Set a real alarm in Venom Clock Studio (`hour`, `minute`, `label`).
+- `set_timer` — Start a real countdown timer in Venom Clock Studio (`seconds`, `minutes`, `label`).
+- `add_note` — Save a real note inside Venom Notes (`title`, `content`, `tags`).
+- `search_notes` — Search saved notes in Venom Notes (`query`).
+- `list_notes` — List all recent saved notes from Venom Notes.

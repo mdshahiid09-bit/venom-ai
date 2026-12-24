@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "policy": "ZERO_TAMPER_MAX_STRICT",
-  "updated_at_utc": "2026-12-24T10:06:57Z",
+  "updated_at_utc": "2026-12-24T10:12:46Z",
   "app_version": {
     "version_name": "1.0.448",
     "version_code": 449
@@ -314,8 +314,8 @@
           "lines": 3613
         },
         "app/src/main/java/com/venomai/free/data/tools/DynamicToolCatalog.kt": {
-          "sha256": "54094180c75e6f59fa25a0954a32b1b34ed0e3fade685088fd024001bd2c1e6c",
-          "bytes": 42170,
+          "sha256": "d6d0cf984510218ab8fb68b2dd368839b15a6dcf913ee88d0c96b131f33d3798",
+          "bytes": 42175,
           "lines": 321
         },
         "app/src/main/java/com/venomai/free/data/tools/DynamicToolGateway.kt": {
@@ -377,9 +377,9 @@
       "tests": [],
       "files": {
         "docs/TOOLS.md": {
-          "sha256": "7ced6b0b386f303b745dc892857d33885c4592bcbc9ea068534c7b9d662dd1cf",
-          "bytes": 18351,
-          "lines": 115
+          "sha256": "9b4f6e8ea721a135f1827435017b092deff6c9fbc50063de6393a061e80d5eb2",
+          "bytes": 18789,
+          "lines": 122
         },
         "docs/rtdb_contract.json": {
           "sha256": "41f6ebd99921e91d680a4b69606213ee74974be99145d4ff207242345305de12",
