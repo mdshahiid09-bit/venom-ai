@@ -323,6 +323,16 @@ class TaskAgentOrchestrator(
         _uiState.update { it.copy(isCheckingAgyBridge = true) }
         scope.launch {
             val st = providerClient.fetchAgyBridgeStatus(url)
+            val hasSavedSession = AgyAuthPersistenceMirror.hasMirroredAuth(appContext)
+            if (st.authenticated) {
+                AgyAuthPersistenceMirror.persistFromVault(appContext, st)
+            }
+            val nextAuthState = AgyAuthPersistenceMirror.resolveSessionAuthState(
+                hasSavedSession = hasSavedSession || st.authenticated,
+                bridgeOnline = st.bridgeOnline,
+                authenticated = st.authenticated,
+                errorMessage = st.errorMessage
+            )
             var updatedCfg = _uiState.value.config
             if (st.authenticated && st.models.isNotEmpty()) {
                 val now = System.currentTimeMillis()
@@ -340,8 +350,11 @@ class TaskAgentOrchestrator(
                     config = updatedCfg,
                     agyBridgeStatus = st,
                     isCheckingAgyBridge = false,
+                    isSilentReconnecting = nextAuthState == AgySessionAuthState.BOOTING_WITH_SAVED_SESSION,
+                    sessionAuthState = nextAuthState,
                     fetchedModels = if (updatedCfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI && st.models.isNotEmpty()) st.models else state.fetchedModels,
                     connectionStatusMessage = when {
+                        nextAuthState == AgySessionAuthState.BOOTING_WITH_SAVED_SESSION -> "Engine starting — restoring saved session..."
                         !st.bridgeOnline -> st.errorMessage ?: "Antigravity CLI bridge offline."
                         !st.authenticated -> "Bridge online (agy ${st.cliVersion}) — Official Google sign-in required."
                         else -> "Connected: Antigravity CLI ${st.cliVersion} (${st.models.size} models synced)"
@@ -399,6 +412,15 @@ class TaskAgentOrchestrator(
             val res = providerClient.submitAgyAuthCode(url, code)
             res.fold(
                 onSuccess = { (st, msg) ->
+                    if (st.authenticated) {
+                        AgyAuthPersistenceMirror.persistFromVault(appContext, st)
+                    }
+                    val nextAuthState = AgyAuthPersistenceMirror.resolveSessionAuthState(
+                        hasSavedSession = st.authenticated || AgyAuthPersistenceMirror.hasMirroredAuth(appContext),
+                        bridgeOnline = st.bridgeOnline,
+                        authenticated = st.authenticated,
+                        errorMessage = st.errorMessage
+                    )
                     var updatedCfg = _uiState.value.config
                     if (st.authenticated && st.models.isNotEmpty()) {
                         val now = System.currentTimeMillis()
@@ -415,6 +437,8 @@ class TaskAgentOrchestrator(
                             config = updatedCfg,
                             agyBridgeStatus = st,
                             isCheckingAgyBridge = false,
+                            isSilentReconnecting = false,
+                            sessionAuthState = nextAuthState,
                             fetchedModels = if (updatedCfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI && st.models.isNotEmpty()) st.models else state.fetchedModels,
                             connectionStatusMessage = msg
                         )
@@ -434,6 +458,7 @@ class TaskAgentOrchestrator(
         val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
         scope.launch {
             AgyAuthPersistenceMirror.clearMirror(appContext)
+            _uiState.update { it.copy(sessionAuthState = AgySessionAuthState.UNAUTHENTICATED, isSilentReconnecting = false) }
             val res = providerClient.logoutAgyBridge(url)
             val msg = res.getOrElse { "Logout failed: ${it.message}" }
             refreshAgyBridgeStatus()
@@ -784,21 +809,35 @@ class TaskAgentOrchestrator(
     fun silentRestoreAndRefreshAgyAuth() {
         val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
         scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            // Silently restore PRoot vault tokens from dual-layer mirror (EncryptedSharedPreferences + filesDir)
-            // BEFORE checking vault or showing any Sign-In UI (survives APK versionCode updates!)
+            // 1. Silently restore PRoot vault + /root/.gemini + /root/.local from filesDir/agy_auth_vault + EncryptedSharedPreferences
             val restoredFromMirror = AgyAuthPersistenceMirror.restoreIfMissingOrStale(appContext)
             val vaultDir = com.venomai.free.terminal.VenomLinuxEnvManager.getAuthVaultDir(appContext)
-            val hasCachedTokens = restoredFromMirror || runCatching {
+            val hasSavedSession = restoredFromMirror || AgyAuthPersistenceMirror.hasMirroredAuth(appContext) || runCatching {
                 vaultDir.exists() && (vaultDir.walkTopDown().maxDepth(4).any { it.isFile && it.length() > 16L })
             }.getOrDefault(false)
-            if (hasCachedTokens && !_uiState.value.agyBridgeStatus.authenticated) {
-                _uiState.update { it.copy(isSilentReconnecting = true) }
+
+            // 2. Enter BOOTING_WITH_SAVED_SESSION on frame 0 when saved session exists (NEVER flash Sign-In card!)
+            if (hasSavedSession && !_uiState.value.agyBridgeStatus.authenticated) {
+                _uiState.update {
+                    it.copy(
+                        isSilentReconnecting = true,
+                        sessionAuthState = AgySessionAuthState.BOOTING_WITH_SAVED_SESSION
+                    )
+                }
             }
+
             val st = providerClient.fetchAgyBridgeStatus(url)
             if (st.authenticated) {
-                // Keep dual-layer mirror fresh on every verified session
+                // Keep dual-layer mirror fresh whenever agy confirms authenticated
                 AgyAuthPersistenceMirror.persistFromVault(appContext, st)
             }
+            val nextAuthState = AgyAuthPersistenceMirror.resolveSessionAuthState(
+                hasSavedSession = hasSavedSession || st.authenticated,
+                bridgeOnline = st.bridgeOnline,
+                authenticated = st.authenticated,
+                errorMessage = st.errorMessage
+            )
+
             var updatedCfg = _uiState.value.config
             if (st.authenticated && st.models.isNotEmpty()) {
                 val now = System.currentTimeMillis()
@@ -814,7 +853,8 @@ class TaskAgentOrchestrator(
                 state.copy(
                     config = updatedCfg,
                     agyBridgeStatus = st,
-                    isSilentReconnecting = false,
+                    isSilentReconnecting = nextAuthState == AgySessionAuthState.BOOTING_WITH_SAVED_SESSION,
+                    sessionAuthState = nextAuthState,
                     isCheckingAgyBridge = false,
                     lastErrorLog = if (!st.bridgeOnline && !st.errorMessage.isNullOrBlank()) st.errorMessage else state.lastErrorLog,
                     fetchedModels = if (updatedCfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI && st.models.isNotEmpty()) st.models else state.fetchedModels

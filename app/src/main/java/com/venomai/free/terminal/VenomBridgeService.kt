@@ -237,6 +237,11 @@ class VenomBridgeService : Service() {
                 }
                 restarts++
                 VenomLinuxEnvManager.migrateLegacyAuthToVault(applicationContext)
+                // Restore mirrored Agy auth tokens from filesDir/agy_auth_vault + EncryptedSharedPreferences
+                // BEFORE launching the :8787 PRoot bridge (survives APK versionCode upgrades seamlessly!).
+                runCatching {
+                    com.venomai.free.taskagent.AgyAuthPersistenceMirror.restoreIfMissingOrStale(applicationContext)
+                }
                 val authVaultDir = VenomLinuxEnvManager.ensureAuthVaultDirs(applicationContext)
                 VenomLinuxEnvManager.ensureNetworkConfig(rootfsDir)
                 val launchMsg = "Launching Built-In Linux Engine (attempt #$restarts)..."

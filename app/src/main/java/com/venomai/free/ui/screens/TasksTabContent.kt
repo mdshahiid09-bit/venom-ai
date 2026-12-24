@@ -372,12 +372,14 @@ fun TasksTabBody(
             linuxEnvRoot.status == com.venomai.free.terminal.LinuxEnvStatus.EXTRACTING ||
             linuxEnvRoot.status == com.venomai.free.terminal.LinuxEnvStatus.ERROR
         )
-    val showGoogleAuthGate = isAgyProvider && ui.rootfsInstalledRoot && !showLinuxSetupGate &&
-        !taskState.isSilentReconnecting &&
-        !(ui.hasMirroredAuthHint && !ui.authCheckBootDone) && (
-        !taskState.agyBridgeStatus.authenticated ||
-            ui.showAuthCardOverride ||
-            ui.authCardState.phase == com.venomai.free.taskagent.AgyAuthCardPhase.SUCCESS
+    val showGoogleAuthGate = isAgyProvider && ui.rootfsInstalledRoot && !showLinuxSetupGate && (
+        ui.showAuthCardOverride ||
+            ui.authCardState.phase == com.venomai.free.taskagent.AgyAuthCardPhase.SUCCESS ||
+            (
+                ui.authCheckBootDone &&
+                    !taskState.isSilentReconnecting &&
+                    com.venomai.free.taskagent.AgyAuthPersistenceMirror.shouldShowGoogleSignInCard(taskState.sessionAuthState)
+                )
         )
 
     TasksTabBackHandler(ui, taskState.isRunning, onFeedback, onNavigateBackToTranscript)
