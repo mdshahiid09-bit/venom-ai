@@ -93,8 +93,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -126,7 +127,11 @@ import androidx.core.content.FileProvider
 import com.venomai.free.R
 import com.venomai.free.ui.screens.imagestudio.*
 import com.venomai.free.data.chat.ChatAttachment
+import com.venomai.free.taskagent.AgyDiffPreviewUtils
 import com.venomai.free.taskagent.AgyErrorUtils
+import com.venomai.free.taskagent.BoundedLogRingBuffer
+import com.venomai.free.taskagent.LogLineEntry
+import com.venomai.free.taskagent.TruncatedPreview
 import com.venomai.free.taskagent.TaskAgentUiState
 import com.venomai.free.taskagent.TaskChatMessage
 import com.venomai.free.taskagent.TaskInputMode
@@ -270,23 +275,50 @@ fun TasksTabBody(
     var folderDraftText by remember { mutableStateOf("") }
     var modelTargetSession by remember { mutableStateOf<com.venomai.free.taskagent.AgySessionRecord?>(null) }
     var sessionClockNowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(taskState.runningSessionIds.isNotEmpty()) {
-        while (taskState.runningSessionIds.isNotEmpty()) {
+    LaunchedEffect(showHistoryDrawer && taskState.runningSessionIds.isNotEmpty()) {
+        while (showHistoryDrawer && taskState.runningSessionIds.isNotEmpty()) {
             sessionClockNowMs = System.currentTimeMillis()
             kotlinx.coroutines.delay(1000L)
         }
     }
+    DisposableEffect(Unit) {
+        onDispose {
+            authVerifyJob?.cancel()
+            authVerifyJob = null
+        }
+    }
     var showTerminalDrawer by remember { mutableStateOf(false) }
     var terminalCmdInput by remember { mutableStateOf("") }
-    var terminalOutputLog by remember { mutableStateOf("") }
+    val logRingBuffer = remember { BoundedLogRingBuffer(maxLines = BoundedLogRingBuffer.DEFAULT_MAX_LINES) }
+    var terminalLogLines by remember { mutableStateOf<List<LogLineEntry>>(emptyList()) }
+    val appendTerminalOutput: (String) -> Unit = remember {
+        { block ->
+            logRingBuffer.appendBlock(block)
+            terminalLogLines = logRingBuffer.snapshot()
+        }
+    }
     var isRunningTerminalCmd by remember { mutableStateOf(false) }
     var codePreviewPath by remember { mutableStateOf<String?>(null) }
     var codePreviewResult by remember { mutableStateOf<com.venomai.free.taskagent.TaskProviderClient.FileCodeDiffResult?>(null) }
+    var codePreviewTruncated by remember { mutableStateOf<TruncatedPreview?>(null) }
     var codePreviewLoading by remember { mutableStateOf(false) }
     var codePreviewTab by remember { mutableStateOf("CODE") }
     var workspaceRefreshTick by remember { mutableStateOf(0) }
-    val workspaceSummary = remember(workspaceRefreshTick, taskState.messages.size, taskState.isRunning) {
-        VenomLinuxSandbox.inspectBigWorkspace(context)
+    var workspaceSummary by remember {
+        mutableStateOf(
+            VenomLinuxSandbox.BigWorkspaceSummary(
+                rootPath = "",
+                isExternalStorage = false,
+                totalFiles = 0,
+                totalFolders = 0,
+                usedBytes = 0L
+            )
+        )
+    }
+    LaunchedEffect(workspaceRefreshTick, taskState.isRunning) {
+        workspaceSummary = withContext(Dispatchers.IO) {
+            VenomLinuxSandbox.inspectBigWorkspace(context)
+        }
     }
 
     BackHandler(enabled = true) {
@@ -367,6 +399,21 @@ fun TasksTabBody(
                             Text("Git Diff", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
+                    LaunchedEffect(codePreviewResult, codePreviewTab) {
+                        val preview = codePreviewResult
+                        codePreviewTruncated = if (preview == null) {
+                            null
+                        } else {
+                            val rawText = if (codePreviewTab == "DIFF") {
+                                preview.diff.ifBlank { "No uncommitted git diff for this file." }
+                            } else {
+                                preview.content.ifBlank { "(Empty file)" }
+                            }
+                            withContext(Dispatchers.IO) {
+                                AgyDiffPreviewUtils.truncateForPreview(rawText)
+                            }
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -375,21 +422,39 @@ fun TasksTabBody(
                             .background(ClayColors.SurfaceSoft)
                             .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(12.dp))
                             .padding(10.dp)
-                            .verticalScroll(rememberScrollState())
                     ) {
-                        val preview = codePreviewResult
-                        val bodyText = when {
-                            codePreviewLoading -> "Loading file..."
-                            preview == null -> "Could not read file."
-                            codePreviewTab == "DIFF" -> preview.diff.ifBlank { "No uncommitted git diff for this file." }
-                            else -> preview.content.ifBlank { "(Empty file)" }
+                        val parsed = codePreviewTruncated
+                        when {
+                            codePreviewLoading -> {
+                                Text("Loading file...", style = MaterialTheme.typography.bodySmall, color = VenomColors.TextSecondary, fontFamily = FontFamily.Monospace)
+                            }
+                            codePreviewResult == null || parsed == null -> {
+                                Text("Could not read file.", style = MaterialTheme.typography.bodySmall, color = VenomColors.TextSecondary, fontFamily = FontFamily.Monospace)
+                            }
+                            else -> {
+                                LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                                    items(parsed.entries, key = { it.id }) { line ->
+                                        Text(
+                                            text = line.text,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (codePreviewTab == "DIFF") VenomColors.EmeraldAccent else VenomColors.TextPrimary,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
+                                    if (parsed.truncated) {
+                                        item(key = "truncation_notice") {
+                                            Text(
+                                                text = parsed.notice,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = VenomColors.AmberAccent,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(top = 8.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        Text(
-                            text = bodyText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (codePreviewTab == "DIFF") Color(0xFF34D399) else Color(0xFFE2E8F0),
-                            fontFamily = FontFamily.Monospace
-                        )
                     }
                 }
             },
@@ -413,30 +478,40 @@ fun TasksTabBody(
     }
 
     if (showTerminalDrawer) {
-        val bridgeLogsState by com.venomai.free.terminal.VenomBridgeService.state.collectAsState()
-        val combinedConsole = buildString {
-            if (terminalOutputLog.isNotBlank()) {
-                append(terminalOutputLog.trim())
-                append("\n\n")
-            }
-            if (taskState.liveWorkSteps.isNotEmpty()) {
-                append("── Live Agy Steps ──\n")
-                taskState.liveWorkSteps.takeLast(12).forEach { s ->
-                    append("• ${s.title}")
-                    if (s.detail.isNotBlank()) append(": ${s.detail}")
-                    append("\n")
+        val bridgeLogsState by com.venomai.free.terminal.VenomBridgeService.state.collectAsStateWithLifecycle()
+        val consoleEntries by remember(terminalLogLines, taskState.liveWorkSteps, bridgeLogsState.engineLogs) {
+            derivedStateOf {
+                val combined = ArrayList<LogLineEntry>(minOf(terminalLogLines.size + 40, 560))
+                combined.addAll(terminalLogLines)
+                if (taskState.liveWorkSteps.isNotEmpty()) {
+                    combined.add(LogLineEntry(-1L, "── Live Agy Steps ──"))
+                    taskState.liveWorkSteps.takeLast(12).forEachIndexed { idx, s ->
+                        val line = "• ${s.title}" + if (s.detail.isNotBlank()) ": ${s.detail}" else ""
+                        combined.add(LogLineEntry(-100L - idx, line))
+                    }
                 }
-                append("\n")
+                if (bridgeLogsState.engineLogs.isNotEmpty()) {
+                    combined.add(LogLineEntry(-2L, "── Engine Logs ──"))
+                    bridgeLogsState.engineLogs.takeLast(12).forEachIndexed { idx, log ->
+                        combined.add(LogLineEntry(-200L - idx, log))
+                    }
+                }
+                if (combined.isEmpty()) {
+                    listOf(LogLineEntry(-999L, "Terminal ready. Enter any shell or agy command below."))
+                } else {
+                    combined
+                }
             }
-            if (bridgeLogsState.engineLogs.isNotEmpty()) {
-                append("── Engine Logs ──\n")
-                bridgeLogsState.engineLogs.takeLast(12).forEach { append("$it\n") }
+        }
+        val hasConsoleError by remember(terminalLogLines) {
+            derivedStateOf {
+                terminalLogLines.takeLast(40).any {
+                    it.text.contains("error", ignoreCase = true) ||
+                        it.text.contains("failed", ignoreCase = true) ||
+                        it.text.contains("exception", ignoreCase = true)
+                }
             }
-        }.ifBlank { "Terminal ready. Enter any shell or agy command below." }
-
-        val hasConsoleError = terminalOutputLog.contains("error", ignoreCase = true) ||
-            terminalOutputLog.contains("failed", ignoreCase = true) ||
-            terminalOutputLog.contains("exception", ignoreCase = true)
+        }
 
         AlertDialog(
             onDismissRequest = { showTerminalDrawer = false },
@@ -456,7 +531,7 @@ fun TasksTabBody(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
+                    LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 160.dp, max = 280.dp)
@@ -464,14 +539,15 @@ fun TasksTabBody(
                             .background(ClayColors.SurfaceSoft)
                             .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(12.dp))
                             .padding(10.dp)
-                            .verticalScroll(rememberScrollState())
                     ) {
-                        Text(
-                            text = combinedConsole,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF34D399),
-                            fontFamily = FontFamily.Monospace
-                        )
+                        items(consoleEntries, key = { it.id }) { entry ->
+                            Text(
+                                text = entry.text,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = VenomColors.EmeraldAccent,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -497,13 +573,13 @@ fun TasksTabBody(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (isRunningTerminalCmd) Color(0xFF334155) else Color(0xFF2563EB))
+                                .background(if (isRunningTerminalCmd) VenomColors.GlassFillStrong else VenomColors.VioletAccent)
                                 .clickable(enabled = !isRunningTerminalCmd && terminalCmdInput.isNotBlank()) {
                                     val cmd = terminalCmdInput.trim()
                                     terminalCmdInput = ""
                                     isRunningTerminalCmd = true
                                     com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.runAgyCliCommand(cmd) { out ->
-                                        terminalOutputLog = "$ $cmd\n$out\n\n" + terminalOutputLog.take(2500)
+                                        appendTerminalOutput("$ $cmd\n$out")
                                         isRunningTerminalCmd = false
                                     }
                                 }
@@ -517,17 +593,17 @@ fun TasksTabBody(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0x33F59E0B))
-                                .border(1.dp, Color(0xFFF59E0B), RoundedCornerShape(10.dp))
+                                .background(VenomColors.AmberAccent.copy(alpha = 0.16f))
+                                .border(1.dp, VenomColors.AmberAccent, RoundedCornerShape(10.dp))
                                 .clickable {
-                                    val errSnippet = terminalOutputLog.take(1200)
+                                    val errSnippet = terminalLogLines.takeLast(40).joinToString("\n") { it.text }.take(1200)
                                     showTerminalDrawer = false
                                     onSubmitTask("Fix this exact terminal/build error in the workspace and verify:\n\n$errSnippet", emptyList())
                                 }
                                 .padding(vertical = 9.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("Fix with Agy", style = MaterialTheme.typography.labelMedium, color = Color(0xFFFBBF24), fontWeight = FontWeight.Bold)
+                            Text("Fix with Agy", style = MaterialTheme.typography.labelMedium, color = VenomColors.AmberAccent, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -953,11 +1029,16 @@ fun TasksTabBody(
     }
 
     val agyRoot = taskState.agyBridgeStatus
-    val bridgeSvcRoot by com.venomai.free.terminal.VenomBridgeService.state.collectAsState()
-    val linuxEnvRoot by com.venomai.free.terminal.VenomLinuxEnvManager.state.collectAsState()
-    val agyOnlineRoot = agyRoot.bridgeOnline || bridgeSvcRoot.bridgeReachable
-    val rootfsInstalledRoot = remember(linuxEnvRoot.status) {
-        com.venomai.free.terminal.VenomLinuxEnvManager.isInstalled(context)
+    val bridgeSvcRoot by com.venomai.free.terminal.VenomBridgeService.state.collectAsStateWithLifecycle()
+    val linuxEnvRoot by com.venomai.free.terminal.VenomLinuxEnvManager.state.collectAsStateWithLifecycle()
+    val agyOnlineRoot by remember(agyRoot.bridgeOnline, bridgeSvcRoot.bridgeReachable) {
+        derivedStateOf { agyRoot.bridgeOnline || bridgeSvcRoot.bridgeReachable }
+    }
+    var rootfsInstalledRoot by remember { mutableStateOf(true) }
+    LaunchedEffect(linuxEnvRoot.status) {
+        rootfsInstalledRoot = withContext(Dispatchers.IO) {
+            com.venomai.free.terminal.VenomLinuxEnvManager.isInstalled(context)
+        }
     }
     val isAgyProvider = taskState.config.primaryProvider == com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI
     val showLinuxSetupGate = isAgyProvider && !linuxSetupDismissed && (
@@ -1127,34 +1208,33 @@ fun TasksTabBody(
             }
         }
 
-        // Sleek collapsible Terminal Logs chip/card (COLLAPSED by default!)
-        val compactLogsPreview = buildString {
-            if (terminalOutputLog.isNotBlank()) {
-                append(terminalOutputLog.trim().take(800))
-                append("\n")
-            }
-            if (taskState.liveWorkSteps.isNotEmpty()) {
-                taskState.liveWorkSteps.takeLast(6).forEach { s ->
-                    append("• ${s.title}")
-                    if (s.detail.isNotBlank()) append(": ${s.detail}")
-                    append("\n")
+        // Sleek collapsible Terminal Logs chip/card (COLLAPSED by default, ring-buffer bounded!)
+        val compactLogEntries by remember(terminalLogLines, taskState.liveWorkSteps, bridgeSvcRoot.engineLogs) {
+            derivedStateOf {
+                val list = ArrayList<LogLineEntry>(32)
+                terminalLogLines.takeLast(20).forEach { list.add(it) }
+                taskState.liveWorkSteps.takeLast(6).forEachIndexed { idx, s ->
+                    list.add(LogLineEntry(-100L - idx, "• ${s.title}" + if (s.detail.isNotBlank()) ": ${s.detail}" else ""))
                 }
+                bridgeSvcRoot.engineLogs.takeLast(6).forEachIndexed { idx, line ->
+                    list.add(LogLineEntry(-200L - idx, line))
+                }
+                list
             }
-            if (bridgeSvcRoot.engineLogs.isNotEmpty()) {
-                bridgeSvcRoot.engineLogs.takeLast(6).forEach { append("$it\n") }
-            }
-        }.trim()
+        }
         AgyCollapsibleTerminalCard(
             expanded = showInlineLogsExpanded,
             onToggleExpanded = { showInlineLogsExpanded = !showInlineLogsExpanded },
             isRunning = taskState.isRunning,
             statusLabel = taskState.subtleTerminalChip ?: taskState.activeStepLabel,
-            terminalOutput = compactLogsPreview,
+            terminalOutput = "",
+            logLines = compactLogEntries,
             liveStepsCount = taskState.liveWorkSteps.size,
             onOpenFullConsole = { showTerminalDrawer = true },
             onCopyLogs = {
-                if (compactLogsPreview.isNotBlank()) {
-                    clipboard.setText(AnnotatedString(compactLogsPreview))
+                val txt = compactLogEntries.joinToString("\n") { it.text }.trim()
+                if (txt.isNotBlank()) {
+                    clipboard.setText(AnnotatedString(txt))
                     onFeedback("Logs copied.")
                 } else {
                     onFeedback("No logs to copy yet.")
@@ -1877,7 +1957,7 @@ fun TasksTabBody(
             showInlineLogsExpanded = true
             isRunningTerminalCmd = true
             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.runAgyCliCommand("git diff --stat") { out ->
-                terminalOutputLog = "$ git diff --stat\n$out\n\n" + terminalOutputLog.take(2500)
+                appendTerminalOutput("$ git diff --stat\n$out")
                 isRunningTerminalCmd = false
             }
         },
@@ -1885,7 +1965,7 @@ fun TasksTabBody(
             showInlineLogsExpanded = true
             isRunningTerminalCmd = true
             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.runAgyCliCommand("git status -sb") { out ->
-                terminalOutputLog = "$ git status -sb\n$out\n\n" + terminalOutputLog.take(2500)
+                appendTerminalOutput("$ git status -sb\n$out")
                 isRunningTerminalCmd = false
             }
         },

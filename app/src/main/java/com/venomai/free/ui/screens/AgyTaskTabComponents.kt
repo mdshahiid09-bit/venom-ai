@@ -73,6 +73,7 @@ import com.venomai.free.R
 import com.venomai.free.taskagent.AgyAuthCardPhase
 import com.venomai.free.taskagent.AgyAuthCardState
 import com.venomai.free.taskagent.AgySessionRecord
+import com.venomai.free.taskagent.LogLineEntry
 import com.venomai.free.taskagent.TaskAgentUiState
 import com.venomai.free.terminal.LinuxEnvState
 import com.venomai.free.terminal.LinuxEnvStatus
@@ -786,6 +787,7 @@ fun AgyCollapsibleTerminalCard(
     isRunning: Boolean,
     statusLabel: String?,
     terminalOutput: String,
+    logLines: List<LogLineEntry> = emptyList(),
     liveStepsCount: Int,
     onOpenFullConsole: () -> Unit,
     onCopyLogs: () -> Unit,
@@ -865,16 +867,30 @@ fun AgyCollapsibleTerminalCard(
                         .background(ClayColors.SurfaceSoft)
                         .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(12.dp))
                         .padding(10.dp)
-                        .verticalScroll(rememberScrollState())
                 ) {
-                    Text(
-                        text = terminalOutput.ifBlank { "No live terminal output yet. Run a task or open Console." },
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp
-                        ),
-                        color = VenomColors.TextSecondary
-                    )
+                    if (logLines.isNotEmpty()) {
+                        LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                            items(logLines, key = { it.id }) { line ->
+                                Text(
+                                    text = line.text,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp
+                                    ),
+                                    color = VenomColors.TextSecondary
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = terminalOutput.ifBlank { "No live terminal output yet. Run a task or open Console." },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp
+                            ),
+                            color = VenomColors.TextSecondary
+                        )
+                    }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
