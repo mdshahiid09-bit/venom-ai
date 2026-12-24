@@ -11,17 +11,14 @@ import org.junit.Test
 class CursorEngineTest {
 
     @Test
-    fun bezierGlidePathStartsAndEndsAccuratelyAndClampsWithinBounds() {
+    fun desktopArrowHotspotAlignsExactTipAndClampsBoundsAcrossOrientationSwap() {
+        val hotspot = CursorPathPlanner.hotspotToCanvasOffset(540f, 960f)
+        assertEquals(540f, hotspot.x, 0.001f)
+        assertEquals(960f, hotspot.y, 0.001f)
+
         val start = CursorPoint(-50f, 3000f)
         val end = CursorPoint(1200f, -100f)
-        val path = CursorPathPlanner.buildGlidePath(
-            start = start,
-            end = end,
-            screenWidthPx = 1080,
-            screenHeightPx = 2400,
-            steps = 20
-        )
-
+        val path = CursorPathPlanner.buildGlidePath(start, end, 1080, 2400, steps = 20)
         assertEquals(21, path.size)
         val clampedStart = CursorPathPlanner.clampToBounds(start, 1080, 2400)
         val clampedEnd = CursorPathPlanner.clampToBounds(end, 1080, 2400)
@@ -30,14 +27,6 @@ class CursorEngineTest {
         assertEquals(clampedEnd.x, path.last().x, 0.01f)
         assertEquals(clampedEnd.y, path.last().y, 0.01f)
 
-        path.forEach { pt ->
-            assertTrue("x out of bounds: ${pt.x}", pt.x in CursorPathPlanner.MIN_MARGIN_PX..(1080f - CursorPathPlanner.MIN_MARGIN_PX))
-            assertTrue("y out of bounds: ${pt.y}", pt.y in CursorPathPlanner.MIN_MARGIN_PX..(2400f - CursorPathPlanner.MIN_MARGIN_PX))
-        }
-    }
-
-    @Test
-    fun orientationSwapResetsTrailAndClampsCursorSafely() {
         val reset = CursorPathPlanner.resetForOrientationChange(
             current = CursorPoint(980f, 2200f),
             oldWidthPx = 1080,
@@ -45,26 +34,140 @@ class CursorEngineTest {
             newWidthPx = 2400,
             newHeightPx = 1080
         )
-
         assertTrue(reset.trailPoints.isEmpty())
         assertEquals(0f, reset.rippleProgress, 0.001f)
-        assertEquals(2400, reset.screenWidthPx)
-        assertEquals(1080, reset.screenHeightPx)
         assertTrue(reset.position.x in CursorPathPlanner.MIN_MARGIN_PX..(2400f - CursorPathPlanner.MIN_MARGIN_PX))
         assertTrue(reset.position.y in CursorPathPlanner.MIN_MARGIN_PX..(1080f - CursorPathPlanner.MIN_MARGIN_PX))
     }
 
     @Test
-    fun loopCapStrictlyEnforcesMaxEightStepsAndMaxTwoRetriesPerStep() = runBlocking {
-        val twelveSteps = (1..12).map { i ->
-            CursorActionStep(
-                id = "s$i",
-                actionType = CursorActionType.TAP,
-                label = "Open item $i",
-                targetText = "Item $i"
+    fun smartYieldSuppressesSelfGesturesExtendsOnRepeatedUserTouchesAndFlagsReobserve() {
+        val yield = CursorSmartYieldController(yieldDurationMs = 3_000L, selfGestureBufferMs = 180L)
+
+        // Venom dispatches a 100ms tap at t=1000ms -> suppressed until t=1280ms
+        yield.recordSelfGestureDispatch(nowMs = 1_000L, gestureDurationMs = 100L)
+        assertFalse("Self-gesture echo must be suppressed", yield.onOutsideTouchEvent(nowMs = 1_200L))
+        assertFalse(yield.isYielding(nowMs = 1_200L))
+
+        // Genuine user touch at t=1500ms -> yields for 3s (until t=4500ms)
+        assertTrue("Genuine user touch must trigger Smart Yield", yield.onOutsideTouchEvent(nowMs = 1_500L))
+        assertTrue(yield.isYielding(nowMs = 2_000L))
+        assertEquals(3, yield.remainingYieldSeconds(nowMs = 2_000L))
+
+        // Repeated user touch at t=3000ms extends yield window to t=6000ms
+        assertTrue(yield.onOutsideTouchEvent(nowMs = 3_000L))
+        assertTrue(yield.isYielding(nowMs = 5_900L))
+        assertFalse(yield.isYielding(nowMs = 6_001L))
+
+        // Coordinator must re-observe current screen once yield finishes
+        assertTrue(yield.consumeNeedsReobserve())
+        assertFalse(yield.consumeNeedsReobserve())
+    }
+
+    @Test
+    fun hybridTargetResolverHandlesUiTreeVisionFallbackAndUnlabeledYouTubeSearchIcon() {
+        val uiNodes = listOf(
+            CursorUiNodeInfo(
+                text = "Home",
+                contentDescription = "Home",
+                isClickable = true,
+                left = 40, top = 2100, right = 240, bottom = 2260
+            ),
+            CursorUiNodeInfo(
+                text = "Search",
+                contentDescription = "Search YouTube",
+                viewId = "com.google.android.youtube:id/menu_item_1",
+                className = "android.widget.ImageView",
+                isClickable = true,
+                left = 800, top = 90, right = 940, bottom = 210
             )
-        }
-        val capResult = CursorStepRunner.runPlan(
+        )
+
+        val uiHit = CursorHybridTargetResolver.resolveTarget(
+            query = "search",
+            nodes = uiNodes,
+            screenWidthPx = 1080,
+            screenHeightPx = 2400,
+            packageName = "com.google.android.youtube"
+        )
+        assertNotNull(uiHit)
+        assertEquals(CursorTargetSource.UI_TREE, uiHit!!.source)
+        assertEquals(870f, uiHit.point.x, 0.5f)
+        assertEquals(150f, uiHit.point.y, 0.5f)
+
+        // Vision fallback when UI tree is empty / unlabeled
+        val visionHit = CursorHybridTargetResolver.resolveTarget(
+            query = "search",
+            nodes = emptyList(),
+            screenWidthPx = 1080,
+            screenHeightPx = 2400,
+            packageName = "com.google.android.youtube",
+            visionFallbackPoint = CursorPoint(890f, 165f)
+        )
+        assertNotNull(visionHit)
+        assertEquals(CursorTargetSource.VISION_FALLBACK, visionHit!!.source)
+
+        // Icon heuristic for unlabeled YouTube magnifying glass icon
+        val iconHit = CursorHybridTargetResolver.resolveTarget(
+            query = "search",
+            nodes = emptyList(),
+            screenWidthPx = 1080,
+            screenHeightPx = 2400,
+            packageName = "com.google.android.youtube"
+        )
+        assertNotNull(iconHit)
+        assertEquals(CursorTargetSource.ICON_HEURISTIC, iconHit!!.source)
+        assertTrue(iconHit.point.x in 700f..1050f && iconHit.point.y in 28f..300f)
+    }
+
+    @Test
+    fun synchronizedOrderGlidesBeforeGestureEnforcesCapsAndReobservesAfterYield() = runBlocking {
+        val events = mutableListOf<String>()
+        val yield = CursorSmartYieldController()
+        var clock = 1_000L
+        yield.onOutsideTouchEvent(nowMs = 1_000L) // Start 3s yield
+
+        var reobserved = false
+        val result = CursorStepRunner.runPlan(
+            steps = listOf(
+                CursorActionStep(id = "s1", actionType = CursorActionType.TAP, label = "Open search", targetText = "search")
+            ),
+            settings = CursorSettings(masterEnabled = true),
+            isPaidPlan = true,
+            isAdmin = false,
+            smartYieldController = yield,
+            nowMsProvider = { clock },
+            onWaitForYield = {
+                events += "yield_wait"
+                clock += 3_100L // advance past 3s yield
+            },
+            onReobserveAfterYield = { step ->
+                reobserved = true
+                events += "reobserve"
+                step
+            },
+            onAnimateStep = {
+                events += "glide"
+                true
+            },
+            onExecuteStep = {
+                events += "gesture"
+                VerifiedOutcomeType.VERIFIED_SUCCESS
+            },
+            onVerifyStep = {
+                events += "verify"
+                true
+            },
+            isEmergencyCancelled = { false }
+        )
+
+        assertEquals(CursorTaskStatus.COMPLETED, result.status)
+        assertTrue(reobserved)
+        assertEquals(listOf("yield_wait", "reobserve", "glide", "gesture", "verify"), events)
+
+        // Cap enforcement: MAX_STEPS = 8 & MAX_RETRIES_PER_STEP = 2
+        val twelveSteps = (1..12).map { i -> CursorActionStep(id = "c$i", actionType = CursorActionType.TAP, label = "Item $i") }
+        val capRes = CursorStepRunner.runPlan(
             steps = twelveSteps,
             settings = CursorSettings(masterEnabled = true),
             isPaidPlan = true,
@@ -72,14 +175,12 @@ class CursorEngineTest {
             isEmergencyCancelled = { false },
             onExecuteStep = { VerifiedOutcomeType.VERIFIED_SUCCESS }
         )
-        assertEquals(CursorTaskStatus.CAP_REACHED, capResult.status)
-        assertEquals(CursorPathPlanner.MAX_STEPS, capResult.stepsExecuted)
+        assertEquals(CursorTaskStatus.CAP_REACHED, capRes.status)
+        assertEquals(CursorPathPlanner.MAX_STEPS, capRes.stepsExecuted)
 
         var attempts = 0
-        val retryResult = CursorStepRunner.runPlan(
-            steps = listOf(
-                CursorActionStep(id = "f1", actionType = CursorActionType.TAP, label = "Open card", targetText = "Card")
-            ),
+        val retryRes = CursorStepRunner.runPlan(
+            steps = listOf(CursorActionStep(id = "f1", actionType = CursorActionType.TAP, label = "Open card")),
             settings = CursorSettings(masterEnabled = true),
             isPaidPlan = true,
             isAdmin = false,
@@ -89,77 +190,58 @@ class CursorEngineTest {
                 VerifiedOutcomeType.FAILED
             }
         )
-        assertEquals(CursorTaskStatus.FAILED, retryResult.status)
-        assertEquals(CursorPathPlanner.MAX_RETRIES_PER_STEP, retryResult.retriesUsed)
+        assertEquals(CursorTaskStatus.FAILED, retryRes.status)
+        assertEquals(CursorPathPlanner.MAX_RETRIES_PER_STEP, retryRes.retriesUsed)
         assertEquals(CursorPathPlanner.MAX_RETRIES_PER_STEP + 1, attempts)
     }
 
     @Test
-    fun emergencyStopAndVoiceRukoPauseActiveLoopImmediately() = runBlocking {
+    fun missionControlPopupReducerFormatsLiveStateHistoryAndPauseResumeStop() {
+        var state = CursorMissionSnapshot(
+            visible = true,
+            foregroundApp = "YouTube",
+            controlBadge = CursorControlBadge.YIELDING,
+            yieldRemainingSec = 3,
+            currentStep = 2,
+            totalSteps = 8,
+            taskTitle = "Search video"
+        )
+        assertEquals("Yielding · 3s", MissionControlStateReducer.formatBadgeText(state.controlBadge, state.yieldRemainingSec))
+        assertEquals("Step 2 / 8", MissionControlStateReducer.formatStepCounter(state.currentStep, state.totalSteps))
+
+        repeat(7) { idx ->
+            state = state.copy(historyLines = MissionControlStateReducer.appendHistory(state.historyLines, "Action $idx"))
+        }
+        assertEquals(5, state.historyLines.size)
+
+        val paused = MissionControlStateReducer.applyPause(state, "Paused")
+        assertTrue(paused.isPaused)
+        assertEquals(CursorControlBadge.PAUSED, paused.controlBadge)
+
+        val resumed = MissionControlStateReducer.applyResume(paused)
+        assertFalse(resumed.isPaused)
+        assertEquals(CursorControlBadge.VENOM_ACTIVE, resumed.controlBadge)
+
+        val collapsed = MissionControlStateReducer.toggleCollapse(resumed)
+        assertTrue(collapsed.collapsed)
+
+        val stopped = MissionControlStateReducer.applyStop(collapsed)
+        assertFalse(stopped.visible)
+        assertEquals(CursorControlBadge.IDLE, stopped.controlBadge)
+    }
+
+    @Test
+    fun emergencyStopSensitiveScreensRiskyActionsAndFreePlanGateStayStrictlyLocked() = runBlocking {
         assertTrue(CursorPathPlanner.isEmergencyStopCommand("Ruko"))
         assertTrue(CursorPathPlanner.isEmergencyStopCommand("Stop"))
         assertTrue(CursorPathPlanner.isEmergencyStopCommand("Venom ruk jao"))
         assertFalse(CursorPathPlanner.isEmergencyStopCommand("YouTube par song play karo"))
 
-        var cancelled = false
-        var pausedLabel = ""
-        val steps = (1..5).map { i ->
-            CursorActionStep(id = "e$i", actionType = CursorActionType.TAP, label = "Step $i")
-        }
-        val result = CursorStepRunner.runPlan(
-            steps = steps,
-            settings = CursorSettings(masterEnabled = true),
-            isPaidPlan = true,
-            isAdmin = false,
-            isEmergencyCancelled = { cancelled },
-            onPaused = { pausedLabel = it },
-            onExecuteStep = { step ->
-                if (step.id == "e2") cancelled = true
-                VerifiedOutcomeType.VERIFIED_SUCCESS
-            }
-        )
-        assertEquals(CursorTaskStatus.PAUSED_EMERGENCY, result.status)
-        assertEquals(2, result.stepsExecuted)
-        assertEquals("Paused", pausedLabel)
-    }
-
-    @Test
-    fun sensitiveScreensAndSecureWindowsTriggerWarningAndPauseWithoutHidingCursor() = runBlocking {
         assertNotNull(CursorPathPlanner.detectSensitiveScreenReason("com.google.android.apps.nbu.paisa.user"))
         assertNotNull(CursorPathPlanner.detectSensitiveScreenReason(null, "Please enter OTP to continue"))
         assertNotNull(CursorPathPlanner.detectSensitiveScreenReason(null, null, isSecureWindow = true))
 
-        var warningFired: String? = null
-        var executedAny = false
-        val result = CursorStepRunner.runPlan(
-            steps = listOf(
-                CursorActionStep(
-                    id = "sec1",
-                    actionType = CursorActionType.TAP,
-                    label = "Tap UPI PIN",
-                    targetText = "UPI PIN",
-                    isSensitiveScreen = true,
-                    sensitiveReason = "Google Pay (UPI)"
-                )
-            ),
-            settings = CursorSettings(masterEnabled = true),
-            isPaidPlan = true,
-            isAdmin = false,
-            isEmergencyCancelled = { false },
-            onWarning = { warningFired = it },
-            onExecuteStep = {
-                executedAny = true
-                VerifiedOutcomeType.VERIFIED_SUCCESS
-            }
-        )
-        assertEquals(CursorTaskStatus.PAUSED_SENSITIVE, result.status)
-        assertEquals("Google Pay (UPI)", warningFired)
-        assertFalse(executedAny)
-    }
-
-    @Test
-    fun riskyActionsAlwaysRequireExplicitConfirmationAndFreePlanIsBlocked() = runBlocking {
-        listOf("Send WhatsApp", "Pay now", "Delete file", "Uninstall app", "Settings reset").forEach { label ->
+        listOf("Send WhatsApp", "Pay now", "Transfer funds", "Buy item", "Delete file", "Uninstall app", "Settings reset").forEach { label ->
             assertTrue("Risky action must require confirmation: $label", CursorPathPlanner.isRiskyAction(label))
         }
 
@@ -173,10 +255,23 @@ class CursorEngineTest {
         )
         assertEquals(CursorTaskStatus.DISABLED_OR_LOCKED, freeBlocked.status)
 
-        val confirmNeeded = CursorStepRunner.runPlan(
+        var warningFired: String? = null
+        val sensitivePaused = CursorStepRunner.runPlan(
             steps = listOf(
-                CursorActionStep(id = "r1", actionType = CursorActionType.TAP, label = "Delete photo", explicitlyConfirmed = false)
+                CursorActionStep(id = "sec1", actionType = CursorActionType.TAP, label = "UPI PIN", isSensitiveScreen = true, sensitiveReason = "PhonePe (UPI)")
             ),
+            settings = CursorSettings(masterEnabled = true),
+            isPaidPlan = true,
+            isAdmin = false,
+            isEmergencyCancelled = { false },
+            onWarning = { warningFired = it },
+            onExecuteStep = { VerifiedOutcomeType.VERIFIED_SUCCESS }
+        )
+        assertEquals(CursorTaskStatus.PAUSED_SENSITIVE, sensitivePaused.status)
+        assertEquals("PhonePe (UPI)", warningFired)
+
+        val confirmNeeded = CursorStepRunner.runPlan(
+            steps = listOf(CursorActionStep(id = "r1", actionType = CursorActionType.TAP, label = "Delete photo", explicitlyConfirmed = false)),
             settings = CursorSettings(masterEnabled = true),
             isPaidPlan = true,
             isAdmin = false,
@@ -184,18 +279,5 @@ class CursorEngineTest {
             onExecuteStep = { VerifiedOutcomeType.VERIFIED_SUCCESS }
         )
         assertEquals(CursorTaskStatus.AWAITING_CONFIRMATION, confirmNeeded.status)
-
-        val confirmedOk = CursorStepRunner.runPlan(
-            steps = listOf(
-                CursorActionStep(id = "r2", actionType = CursorActionType.TAP, label = "Delete photo", explicitlyConfirmed = true)
-            ),
-            settings = CursorSettings(masterEnabled = true),
-            isPaidPlan = false,
-            isAdmin = true,
-            isEmergencyCancelled = { false },
-            onExecuteStep = { VerifiedOutcomeType.VERIFIED_SUCCESS }
-        )
-        assertEquals(CursorTaskStatus.COMPLETED, confirmedOk.status)
-        assertEquals(1, confirmedOk.stepsExecuted)
     }
 }

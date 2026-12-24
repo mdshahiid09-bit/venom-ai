@@ -207,6 +207,50 @@ class VenomToolRegistry(context: Context) {
         val x = args["x"]?.jsonPrimitive?.intOrNull
         val y = args["y"]?.jsonPrimitive?.intOrNull
 
+        // Live Visual AI Cursor V2 fast-path (active ONLY when PRO/MAX/Admin + Master Toggle ON + Overlay granted)
+        val cursorCfg = com.venomai.free.cursor.CursorSettingsStore.init(appContext)
+        if (cursorCfg.masterEnabled && com.venomai.free.cursor.LiveCursorOverlayController.canDrawOverlay(appContext)) {
+            val lic = runCatching { com.venomai.free.data.storage.SecurePreferences(appContext).loadCustomerLicenseState() }.getOrNull()
+            val fbUser = runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser }.getOrNull()
+            val isAdmin = fbUser != null && com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(
+                com.venomai.free.auth.VenomAuthUser(
+                    uid = fbUser.uid,
+                    email = fbUser.email.orEmpty(),
+                    displayName = fbUser.displayName.orEmpty(),
+                    photoUrl = fbUser.photoUrl?.toString().orEmpty()
+                )
+            )
+            val isPaid = isAdmin || (lic != null && lic.isAdminLicense()) ||
+                (lic != null && lic.status == com.venomai.free.data.model.LicenseStatus.ACTIVE &&
+                    lic.planTier != com.venomai.free.data.model.PlanTier.FREE)
+            if (com.venomai.free.cursor.CursorPathPlanner.canAccessCursor(isPaid, isAdmin)) {
+                val cursorRes = com.venomai.free.cursor.CursorActionCoordinator.executeVoiceScreenAction(
+                    context = appContext,
+                    action = action,
+                    targetLabel = label,
+                    text = text,
+                    direction = direction,
+                    count = count,
+                    x = x,
+                    y = y,
+                    isPaidPlan = isPaid,
+                    isAdmin = isAdmin
+                )
+                if (cursorRes != null) {
+                    val ok = cursorRes.status == com.venomai.free.cursor.CursorTaskStatus.COMPLETED ||
+                        cursorRes.status == com.venomai.free.cursor.CursorTaskStatus.CAP_REACHED
+                    return ToolExecutionResult(
+                        responseText = cursorRes.message,
+                        chatNotice = if (ok) "Mouse: ${label?.ifBlank { action } ?: action}" else cursorRes.status.name,
+                        isError = !ok &&
+                            cursorRes.status != com.venomai.free.cursor.CursorTaskStatus.AWAITING_CONFIRMATION &&
+                            cursorRes.status != com.venomai.free.cursor.CursorTaskStatus.PAUSED_SENSITIVE &&
+                            cursorRes.status != com.venomai.free.cursor.CursorTaskStatus.PAUSED_EMERGENCY
+                    )
+                }
+            }
+        }
+
         val outcome = VenomAccessibilityService.performScreenActionDetailed(
             action = action,
             targetLabel = label,

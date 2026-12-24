@@ -20,9 +20,9 @@
 >    - Never force-push `main`.
 >    - Keep `VenomViewModel.kt` strictly under `4,000` lines.
 
-> **Live Visual AI Cursor (`v1.0.451`, Build `452` — `feat/live-visual-ai-cursor`)**
-> - **Isolated Module (`com.venomai.free.cursor`):** Click-through `TYPE_APPLICATION_OVERLAY` + `FLAG_NOT_TOUCHABLE` neon Bezier pointer (`CursorModels.kt`, `CursorSettingsStore.kt`, `CursorPathPlanner.kt`, `LiveCursorOverlayController.kt`, `CursorActionCoordinator.kt`, `LiveCursorSettingsScreen.kt`) with PRO/MAX + Admin Golden badge inside **Venom Lab → Live Visual AI Cursor**.
-> - **Locked Safety Guards:** Max `8` steps/task & `2` retries/step, voice `"Ruko"`/`"Stop"` & manual touch emergency pause, amber/red warning + pause on Banking/UPI/OTP/`FLAG_SECURE` screens (keeping cursor visible), mandatory confirm before `Send`/`Pay`/`Delete`/`Uninstall`/`Settings reset`, orientation reset & lifecycle cleanup.
+> **Live Visual AI Cursor V2 (`v1.0.452`, Build `453` — `feat/live-cursor-mouse-control`)**
+> - **Autonomous Visual Mouse Control (`com.venomai.free.cursor`):** Exact desktop-style neon arrow (`(0,0)` hotspot 1:1 with real click pixel), non-blocking `1x1` `FLAG_WATCH_OUTSIDE_TOUCH` Smart Yield (`3s`) sensor with self-gesture suppression (`CursorSmartYieldController.kt`), Hybrid UI-Tree + Vision fallback targeting (`CursorHybridTargetResolver.kt`), synchronized `Observe → Locate → Glide → Ripple → Gesture → Verify` mouse loop hooked into `VenomToolRegistry.executeScreenAction()`, and draggable/collapsible Floating Mission Control Popup (`LiveCursorMissionPopupController.kt`).
+> - **Locked Safety Guards:** Max `8` steps/task & `2` retries/step, `8s`/`60s` timeouts, voice `"Ruko"`/`"Stop"` & manual touch Smart Yield (`3s`) + re-observe, amber/red warning + pause on Banking/UPI/OTP/`FLAG_SECURE` screens (keeping cursor visible), mandatory confirm before `Send`/`Pay`/`Transfer`/`Buy`/`Delete`/`Uninstall`/`Settings reset`, orientation reset & full lifecycle teardown.
 
 > **Bento Split-Card Dashboard Home Header (`v1.0.421`, Build `422` — `ui/home-header-bento-split`)**
 > - **Style B Bento Split-Card Header (`VenomHomeHeroHeader.kt`, `HomeScreen.kt`):** Clean 1-line top bar (`Menu` · `VENOM AI` · compact `40dp` `Shortcuts`, `Live Camera`, `Settings`) plus 2 symmetrical Bento mini-cards (Left: live dot + status/timer + Active Model + Owner Lock/Barge-In; Right: Plan/Quota + animated horizontal gradient progress bar + compact `GF`, `Alarm`, `ADMIN` tags). Auto-adapts to System/App theme (Light Clay Pastel ↔ Dark Obsidian Glass).

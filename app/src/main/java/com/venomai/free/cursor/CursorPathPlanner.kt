@@ -12,6 +12,8 @@ object CursorPathPlanner {
 
     const val MAX_STEPS = 8
     const val MAX_RETRIES_PER_STEP = 2
+    const val STEP_TIMEOUT_MS = 8_000L
+    const val TASK_TIMEOUT_MS = 60_000L
     const val MIN_MARGIN_PX = 24f
 
     private val emergencyStopPhrases = listOf(
@@ -34,6 +36,7 @@ object CursorPathPlanner {
         "pay",
         "payment",
         "transfer",
+        "buy",
         "upi",
         "confirm pay",
         "delete",
@@ -60,6 +63,12 @@ object CursorPathPlanner {
         "biometric",
         "password"
     )
+
+    /**
+     * Exact desktop-style arrow hotspot mapping: tip `(0, 0)` aligns 1:1 with real click `(tx, ty)`.
+     */
+    fun hotspotToCanvasOffset(targetX: Float, targetY: Float): CursorPoint =
+        CursorPoint(targetX, targetY)
 
     /**
      * PRO / MAX + Verified Master Admin exclusive gate.
@@ -240,7 +249,7 @@ object CursorPathPlanner {
     }
 
     /**
-     * Always enforces confirmation before Send, Pay, Delete, Uninstall, or Settings Reset.
+     * Always enforces confirmation before Send, Pay, Transfer, Buy, Delete, Uninstall, or Settings Reset.
      */
     fun isRiskyAction(actionLabel: String?, targetText: String? = null): Boolean {
         val combined = "${actionLabel.orEmpty()} ${targetText.orEmpty()}".trim().lowercase()

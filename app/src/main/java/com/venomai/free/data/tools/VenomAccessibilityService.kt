@@ -1606,5 +1606,94 @@ class VenomAccessibilityService : AccessibilityService() {
                     it.endsWith("/.data.tools.VenomAccessibilityService", ignoreCase = true)
             }
         }
+
+        // --- Live Visual AI Cursor V2 additive-only helpers ---
+
+        fun isActiveWindowPasswordOrSecure(): Boolean {
+            val svc = instance ?: return false
+            return runCatching {
+                val root = svc.rootInActiveWindow ?: return@runCatching false
+                val focused = root.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)
+                val isPwd = focused?.isPassword == true
+                if (isPwd) return@runCatching true
+                false
+            }.getOrDefault(false)
+        }
+
+        fun snapshotUiNodesForCursor(maxNodes: Int = 120): List<com.venomai.free.cursor.CursorUiNodeInfo> {
+            val svc = instance ?: return emptyList()
+            val root = runCatching { svc.rootInActiveWindow }.getOrNull() ?: return emptyList()
+            val out = mutableListOf<com.venomai.free.cursor.CursorUiNodeInfo>()
+            val queue = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+            queue.add(root)
+            val rect = android.graphics.Rect()
+            while (queue.isNotEmpty() && out.size < maxNodes) {
+                val node = queue.removeFirst()
+                runCatching {
+                    node.getBoundsInScreen(rect)
+                    val txt = node.text?.toString().orEmpty().trim()
+                    val desc = node.contentDescription?.toString().orEmpty().trim()
+                    val viewId = node.viewIdResourceName.orEmpty().trim()
+                    val cls = node.className?.toString().orEmpty()
+                    if (rect.width() > 0 && rect.height() > 0 &&
+                        (txt.isNotEmpty() || desc.isNotEmpty() || viewId.isNotEmpty() || node.isClickable || node.isEditable)
+                    ) {
+                        out.add(
+                            com.venomai.free.cursor.CursorUiNodeInfo(
+                                text = txt,
+                                contentDescription = desc,
+                                viewId = viewId,
+                                className = cls,
+                                isClickable = node.isClickable,
+                                isEditable = node.isEditable,
+                                left = rect.left,
+                                top = rect.top,
+                                right = rect.right,
+                                bottom = rect.bottom
+                            )
+                        )
+                    }
+                    for (i in 0 until node.childCount) {
+                        node.getChild(i)?.let { queue.add(it) }
+                    }
+                }
+            }
+            return out
+        }
+
+        fun dispatchCursorTapGesture(x: Float, y: Float, durationMs: Long = 95L): Boolean {
+            val svc = instance ?: return false
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
+            val safeDur = durationMs.coerceIn(50L, 900L)
+            com.venomai.free.cursor.LiveCursorOverlayController.suppressOutsideTouchFor(safeDur)
+            return runCatching {
+                val path = android.graphics.Path().apply { moveTo(x, y) }
+                val stroke = android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, safeDur)
+                val gesture = android.accessibilityservice.GestureDescription.Builder().addStroke(stroke).build()
+                svc.dispatchGesture(gesture, null, null)
+            }.getOrDefault(false)
+        }
+
+        fun dispatchCursorSwipeGesture(
+            startX: Float,
+            startY: Float,
+            endX: Float,
+            endY: Float,
+            durationMs: Long = 340L
+        ): Boolean {
+            val svc = instance ?: return false
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
+            val safeDur = durationMs.coerceIn(180L, 900L)
+            com.venomai.free.cursor.LiveCursorOverlayController.suppressOutsideTouchFor(safeDur)
+            return runCatching {
+                val path = android.graphics.Path().apply {
+                    moveTo(startX, startY)
+                    lineTo(endX, endY)
+                }
+                val stroke = android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, safeDur)
+                val gesture = android.accessibilityservice.GestureDescription.Builder().addStroke(stroke).build()
+                svc.dispatchGesture(gesture, null, null)
+            }.getOrDefault(false)
+        }
     }
 }

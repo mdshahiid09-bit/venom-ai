@@ -1943,6 +1943,7 @@ class WakeWordForegroundService : Service() {
         } catch (_: Throwable) {}
         try {
             com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
+            com.venomai.free.cursor.LiveCursorMissionPopupController.release()
             com.venomai.free.cursor.LiveCursorOverlayController.release()
         } catch (_: Throwable) {}
         super.onTaskRemoved(rootIntent)
@@ -1962,6 +1963,7 @@ class WakeWordForegroundService : Service() {
         setPersistentWakeLock(false, refreshNotif = false)
         teardownLiveSession()
         com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
+        com.venomai.free.cursor.LiveCursorMissionPopupController.release()
         com.venomai.free.cursor.LiveCursorOverlayController.release()
         VenomOverlayController.dismiss("service_destroy")
         VenomAssistantBridge.sessionActiveFlag.set(false)

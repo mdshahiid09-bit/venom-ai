@@ -10,6 +10,8 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -66,9 +68,11 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 /**
- * 100% click-through Android WindowManager overlay for the Live Visual AI Cursor.
- * Uses TYPE_APPLICATION_OVERLAY + FLAG_NOT_FOCUSABLE + FLAG_NOT_TOUCHABLE + FLAG_LAYOUT_IN_SCREEN
- * so normal user touches ALWAYS pass cleanly through to underlying apps.
+ * 100% click-through Android WindowManager overlay for the Live Visual AI Cursor V2.
+ * - Main overlay: TYPE_APPLICATION_OVERLAY | FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE | FLAG_LAYOUT_IN_SCREEN
+ *   with crisp desktop-style neon arrow whose tip hotspot (0, 0) maps 1:1 to exact click pixel (tx, ty).
+ * - Outside-touch sensor: tiny 1x1 transparent FLAG_NOT_TOUCHABLE | FLAG_NOT_FOCUSABLE | FLAG_WATCH_OUTSIDE_TOUCH
+ *   view attached ONLY while a cursor task is actively running, driving Smart Yield (3s) with self-gesture suppression.
  */
 object LiveCursorOverlayController {
 
@@ -78,13 +82,16 @@ object LiveCursorOverlayController {
 
     private var windowManager: WindowManager? = null
     private var cursorView: ComposeView? = null
+    private var sensorView: View? = null
     private var lifecycleOwner: OverlayLifecycleOwner? = null
     private var appContextRef: Context? = null
     private var configCallbacks: ComponentCallbacks? = null
     private var animationJob: Job? = null
+    private var yieldTickerJob: Job? = null
 
     private val runToken = AtomicLong(0L)
     private val emergencyPaused = AtomicBoolean(false)
+    val smartYieldController = CursorSmartYieldController()
 
     private val _snapshotFlow = MutableStateFlow(CursorUiSnapshot())
     val snapshotFlow: StateFlow<CursorUiSnapshot> = _snapshotFlow.asStateFlow()
@@ -104,8 +111,137 @@ object LiveCursorOverlayController {
     }
 
     /**
+     * Suppresses self-generated AccessibilityService.dispatchGesture() touches from triggering Smart Yield.
+     */
+    fun suppressOutsideTouchFor(gestureDurationMs: Long) {
+        smartYieldController.recordSelfGestureDispatch(System.currentTimeMillis(), gestureDurationMs)
+    }
+
+    /**
+     * Attaches the non-blocking 1x1 outside-touch sensor ONLY while a cursor task is actively running.
+     */
+    fun setActiveTaskRunning(context: Context, running: Boolean) {
+        val appCtx = context.applicationContext
+        val cfg = CursorSettingsStore.init(appCtx)
+        mainHandler.post {
+            if (running && cfg.manualTouchAutoPause && canDrawOverlay(appCtx)) {
+                attachOutsideTouchSensorOnMain(appCtx)
+            } else {
+                detachOutsideTouchSensorOnMain()
+            }
+        }
+    }
+
+    private fun attachOutsideTouchSensorOnMain(appCtx: Context) {
+        if (sensorView?.isAttachedToWindow == true) return
+        detachOutsideTouchSensorOnMain()
+        val wm = windowManager ?: (appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager) ?: return
+        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        val params = WindowManager.LayoutParams(
+            1,
+            1,
+            overlayType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+        }
+        val v = View(appCtx).apply {
+            setOnTouchListener { _, event ->
+                if (event.action == MotionEvent.ACTION_OUTSIDE) {
+                    val genuineUserTouch = smartYieldController.onOutsideTouchEvent(System.currentTimeMillis())
+                    if (genuineUserTouch) {
+                        onUserSmartYieldTriggered(appCtx)
+                    }
+                }
+                false
+            }
+        }
+        runCatching {
+            wm.addView(v, params)
+            sensorView = v
+            windowManager = wm
+        }
+    }
+
+    private fun detachOutsideTouchSensorOnMain() {
+        val sv = sensorView ?: return
+        sensorView = null
+        val wm = windowManager
+        runCatching { wm?.removeViewImmediate(sv) }
+            .onFailure { runCatching { wm?.removeView(sv) } }
+    }
+
+    private fun onUserSmartYieldTriggered(appCtx: Context) {
+        runToken.incrementAndGet()
+        animationJob?.cancel()
+        val remSec = smartYieldController.remainingYieldSeconds(System.currentTimeMillis()).coerceAtLeast(1)
+        _snapshotFlow.value = _snapshotFlow.value.copy(
+            state = CursorState.YIELDING,
+            controlBadge = CursorControlBadge.YIELDING,
+            yieldRemainingSec = remSec,
+            statusText = "Yielding to you · ${remSec}s",
+            trailPoints = emptyList(),
+            isDimMini = false,
+            isWarningAlert = false
+        )
+        LiveCursorMissionPopupController.updateState(appCtx) {
+            it.copy(
+                controlBadge = CursorControlBadge.YIELDING,
+                yieldRemainingSec = remSec,
+                currentAction = "Yielding · ${remSec}s"
+            )
+        }
+        if (yieldTickerJob?.isActive != true) {
+            yieldTickerJob = scope.launch {
+                while (smartYieldController.isYielding(System.currentTimeMillis())) {
+                    val sec = smartYieldController.remainingYieldSeconds(System.currentTimeMillis())
+                    _snapshotFlow.value = _snapshotFlow.value.copy(
+                        state = CursorState.YIELDING,
+                        controlBadge = CursorControlBadge.YIELDING,
+                        yieldRemainingSec = sec,
+                        statusText = "Yielding to you · ${sec}s"
+                    )
+                    LiveCursorMissionPopupController.updateState(appCtx) {
+                        it.copy(
+                            controlBadge = CursorControlBadge.YIELDING,
+                            yieldRemainingSec = sec,
+                            currentAction = "Yielding · ${sec}s"
+                        )
+                    }
+                    delay(250L)
+                }
+                if (!emergencyPaused.get()) {
+                    _snapshotFlow.value = _snapshotFlow.value.copy(
+                        state = CursorState.THINKING,
+                        controlBadge = CursorControlBadge.VENOM_ACTIVE,
+                        yieldRemainingSec = 0,
+                        statusText = "Re-checking screen"
+                    )
+                    LiveCursorMissionPopupController.updateState(appCtx) {
+                        it.copy(
+                            controlBadge = CursorControlBadge.VENOM_ACTIVE,
+                            yieldRemainingSec = 0,
+                            currentAction = "Re-observing"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * Auto-syncs cursor overlay visibility with Screen Vision + Cursor Master Toggle.
-     * Shows dim/mini when idle (or hides when idle if user chose HIDE_WHEN_IDLE).
      */
     fun syncWithScreenVision(context: Context, isScreenVisionActive: Boolean) {
         val appCtx = context.applicationContext
@@ -223,6 +359,7 @@ object LiveCursorOverlayController {
                         _snapshotFlow.value = reset.copy(
                             visible = cur.visible,
                             state = if (cur.state == CursorState.MOVING) CursorState.IDLE else cur.state,
+                            controlBadge = cur.controlBadge,
                             statusText = cur.statusText,
                             isDimMini = cur.isDimMini,
                             isWarningAlert = cur.isWarningAlert
@@ -253,9 +390,6 @@ object LiveCursorOverlayController {
         return true
     }
 
-    /**
-     * Updates the compact status pill immediately (e.g. Thinking / Scrolling / Paused).
-     */
     fun setStatus(context: Context, state: CursorState, statusText: String = state.pillLabel) {
         val appCtx = context.applicationContext
         val cfg = CursorSettingsStore.init(appCtx)
@@ -263,9 +397,17 @@ object LiveCursorOverlayController {
         ensureAttached(appCtx)
         val (w, h) = readDisplaySize(appCtx)
         val cur = _snapshotFlow.value
+        val badge = when (state) {
+            CursorState.IDLE -> CursorControlBadge.IDLE
+            CursorState.PAUSED -> CursorControlBadge.PAUSED
+            CursorState.WARNING -> CursorControlBadge.SENSITIVE
+            CursorState.YIELDING -> CursorControlBadge.YIELDING
+            else -> CursorControlBadge.VENOM_ACTIVE
+        }
         _snapshotFlow.value = cur.copy(
             visible = true,
             state = state,
+            controlBadge = badge,
             statusText = statusText.take(28),
             isDimMini = state == CursorState.IDLE && cfg.idleVisibility == CursorIdleVisibility.DIM_MINI,
             isWarningAlert = state == CursorState.WARNING,
@@ -273,6 +415,7 @@ object LiveCursorOverlayController {
             screenWidthPx = w,
             screenHeightPx = h
         )
+        LiveCursorMissionPopupController.updateCursorCoords(cur.position.x, cur.position.y, statusText)
     }
 
     /**
@@ -290,6 +433,7 @@ object LiveCursorOverlayController {
         _snapshotFlow.value = cur.copy(
             visible = true,
             state = CursorState.WARNING,
+            controlBadge = CursorControlBadge.SENSITIVE,
             statusText = reason.ifBlank { "Sensitive Screen" }.take(28),
             trailPoints = emptyList(),
             rippleProgress = 0f,
@@ -300,10 +444,17 @@ object LiveCursorOverlayController {
             screenWidthPx = w,
             screenHeightPx = h
         )
+        LiveCursorMissionPopupController.updateState(appCtx) {
+            it.copy(
+                controlBadge = CursorControlBadge.SENSITIVE,
+                currentAction = "Blocked (Safe)",
+                historyLines = MissionControlStateReducer.appendHistory(it.historyLines, "Warning: $reason")
+            )
+        }
     }
 
     /**
-     * Emergency cancel triggered by voice ("Ruko" / "Stop") or manual user touch.
+     * Emergency cancel triggered by voice ("Ruko" / "Stop") or Popup Stop/Pause.
      */
     fun pauseFromEmergencyStop(reason: String = "Paused") {
         emergencyPaused.set(true)
@@ -314,6 +465,7 @@ object LiveCursorOverlayController {
         if (cur.visible) {
             _snapshotFlow.value = cur.copy(
                 state = CursorState.PAUSED,
+                controlBadge = CursorControlBadge.PAUSED,
                 statusText = reason.ifBlank { "Paused" }.take(24),
                 trailPoints = emptyList(),
                 rippleProgress = 0f,
@@ -325,7 +477,7 @@ object LiveCursorOverlayController {
     }
 
     /**
-     * Smoothly glides the cursor along a clamped cubic Bezier curve and optionally plays tap ripple.
+     * Smoothly glides the cursor arrow tip (0,0 hotspot) along a clamped cubic Bezier curve to exact [target].
      */
     suspend fun animateGlideTo(
         context: Context,
@@ -337,7 +489,7 @@ object LiveCursorOverlayController {
         val appCtx = context.applicationContext
         val cfg = CursorSettingsStore.init(appCtx)
         if (!cfg.masterEnabled || !canDrawOverlay(appCtx)) return false
-        if (emergencyPaused.get()) return false
+        if (emergencyPaused.get() || smartYieldController.isYielding(System.currentTimeMillis())) return false
 
         ensureAttached(appCtx)
         val myToken = runToken.incrementAndGet()
@@ -350,15 +502,19 @@ object LiveCursorOverlayController {
         val trail = ArrayDeque<CursorPoint>()
 
         for (pt in points) {
-            if (runToken.get() != myToken || emergencyPaused.get()) return false
+            if (runToken.get() != myToken || emergencyPaused.get() || smartYieldController.isYielding(System.currentTimeMillis())) {
+                return false
+            }
             if (cfg.motionTrailEnabled) {
                 trail.addLast(pt)
                 while (trail.size > TRAIL_MAX_POINTS) trail.removeFirst()
             }
+            val hotspot = CursorPathPlanner.hotspotToCanvasOffset(pt.x, pt.y)
             _snapshotFlow.value = _snapshotFlow.value.copy(
                 visible = true,
                 state = stateLabel,
-                position = pt,
+                controlBadge = CursorControlBadge.VENOM_ACTIVE,
+                position = hotspot,
                 trailPoints = if (cfg.motionTrailEnabled) trail.toList() else emptyList(),
                 statusText = statusText.take(28),
                 isDimMini = false,
@@ -366,23 +522,12 @@ object LiveCursorOverlayController {
                 screenWidthPx = w,
                 screenHeightPx = h
             )
+            LiveCursorMissionPopupController.updateCursorCoords(hotspot.x, hotspot.y, statusText)
             delay(frameDelayMs)
         }
 
         if (playRippleAtEnd && cfg.tapRippleEnabled && runToken.get() == myToken && !emergencyPaused.get()) {
-            _snapshotFlow.value = _snapshotFlow.value.copy(
-                state = CursorState.TAPPING,
-                statusText = "Tapping",
-                rippleCenter = end,
-                rippleProgress = 0.05f
-            )
-            for (i in 1..10) {
-                if (runToken.get() != myToken || emergencyPaused.get()) return false
-                _snapshotFlow.value = _snapshotFlow.value.copy(
-                    rippleProgress = (i / 10f).coerceIn(0f, 1f)
-                )
-                delay(26L)
-            }
+            playTapRipple(end, myToken)
         }
 
         if (runToken.get() == myToken) {
@@ -392,17 +537,32 @@ object LiveCursorOverlayController {
                 rippleCenter = null
             )
         }
-        return runToken.get() == myToken && !emergencyPaused.get()
+        return runToken.get() == myToken && !emergencyPaused.get() && !smartYieldController.isYielding(System.currentTimeMillis())
+    }
+
+    suspend fun playTapRipple(center: CursorPoint, expectedToken: Long = runToken.get()) {
+        _snapshotFlow.value = _snapshotFlow.value.copy(
+            state = CursorState.TAPPING,
+            statusText = "Clicking",
+            rippleCenter = center,
+            rippleProgress = 0.08f
+        )
+        for (i in 1..9) {
+            if (runToken.get() != expectedToken || emergencyPaused.get()) return
+            _snapshotFlow.value = _snapshotFlow.value.copy(rippleProgress = (i / 9f).coerceIn(0f, 1f))
+            delay(22L)
+        }
+        _snapshotFlow.value = _snapshotFlow.value.copy(rippleProgress = 0f, rippleCenter = null)
     }
 
     /**
      * 1-tap safe visual preview triggered from Venom Lab -> Live Visual AI Cursor.
-     * Does NOT automate or click any underlying app.
      */
     fun testGlide(context: Context): Boolean {
         val appCtx = context.applicationContext
         if (!canDrawOverlay(appCtx)) return false
         clearEmergencyPause()
+        smartYieldController.reset()
         val cfg = CursorSettingsStore.init(appCtx)
         ensureAttached(appCtx)
         animationJob?.cancel()
@@ -414,6 +574,7 @@ object LiveCursorOverlayController {
             visible = true,
             position = start,
             state = CursorState.THINKING,
+            controlBadge = CursorControlBadge.VENOM_ACTIVE,
             statusText = "Thinking",
             isDimMini = false,
             isWarningAlert = false,
@@ -426,16 +587,17 @@ object LiveCursorOverlayController {
                 CursorSettingsStore.update(appCtx) { it.copy(masterEnabled = true) }
             }
             try {
-                delay(260L)
+                delay(240L)
                 val ok1 = animateGlideTo(appCtx, center, CursorState.MOVING, "Moving", playRippleAtEnd = true)
                 if (!ok1) return@launch
-                delay(180L)
+                delay(160L)
                 val ok2 = animateGlideTo(appCtx, lower, CursorState.SCROLLING, "Scrolling", playRippleAtEnd = false)
                 if (!ok2) return@launch
-                delay(220L)
+                delay(200L)
                 animateGlideTo(appCtx, start, CursorState.IDLE, "Ready", playRippleAtEnd = false)
                 _snapshotFlow.value = _snapshotFlow.value.copy(
                     state = CursorState.IDLE,
+                    controlBadge = CursorControlBadge.IDLE,
                     statusText = "Ready",
                     isDimMini = cfg.idleVisibility == CursorIdleVisibility.DIM_MINI,
                     visible = lastScreenVisionActive && cfg.idleVisibility == CursorIdleVisibility.DIM_MINI
@@ -457,23 +619,33 @@ object LiveCursorOverlayController {
         runToken.incrementAndGet()
         animationJob?.cancel()
         animationJob = null
+        yieldTickerJob?.cancel()
+        yieldTickerJob = null
         _snapshotFlow.value = _snapshotFlow.value.copy(
             visible = false,
             state = CursorState.IDLE,
+            controlBadge = CursorControlBadge.IDLE,
             trailPoints = emptyList(),
             rippleProgress = 0f,
             rippleCenter = null,
+            yieldRemainingSec = 0,
             isWarningAlert = false
         )
-        mainHandler.post { detachOnMain() }
+        mainHandler.post {
+            detachOutsideTouchSensorOnMain()
+            detachOnMain()
+        }
     }
 
     /**
      * Full cleanup for Service onTaskRemoved() / onDestroy() / Master Toggle OFF.
+     * Removes main cursor overlay, 1x1 outside-touch sensor, AND Mission Control popup.
      */
     fun release() {
         lastScreenVisionActive = false
         emergencyPaused.set(false)
+        smartYieldController.reset()
+        LiveCursorMissionPopupController.release()
         hide()
     }
 
@@ -498,7 +670,7 @@ object LiveCursorOverlayController {
         }
     }
 
-    private fun readDisplaySize(context: Context): Pair<Int, Int> {
+    fun readDisplaySize(context: Context): Pair<Int, Int> {
         val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && wm != null) {
             val b = wm.currentWindowMetrics.bounds
@@ -526,15 +698,15 @@ private fun LiveCursorCanvas(
 
     val pointerColor = when {
         snapshot.isWarningAlert || snapshot.state == CursorState.WARNING -> crimson
+        snapshot.state == CursorState.YIELDING -> amber
         snapshot.state == CursorState.PAUSED -> amber
         snapshot.state == CursorState.TAPPING -> emerald
         else -> cyan
     }
-    val pointerAlpha = if (snapshot.isDimMini && snapshot.state == CursorState.IDLE) 0.48f else 0.96f
+    val pointerAlpha = if (snapshot.isDimMini && snapshot.state == CursorState.IDLE) 0.50f else 0.98f
     val pointerScale = if (snapshot.isDimMini && snapshot.state == CursorState.IDLE) 0.78f else 1.0f
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Motion trail + tap ripple + glowing vector pointer
         Canvas(modifier = Modifier.fillMaxSize()) {
             // Soft fading Bezier motion trail
             if (settings.motionTrailEnabled && snapshot.trailPoints.size > 1) {
@@ -547,54 +719,57 @@ private fun LiveCursorCanvas(
                         color = pointerColor.copy(alpha = frac * 0.42f),
                         start = Offset(p0.x, p0.y),
                         end = Offset(p1.x, p1.y),
-                        strokeWidth = (2.2f + frac * 5.2f) * density.density,
+                        strokeWidth = (2.0f + frac * 4.8f) * density.density,
                         cap = StrokeCap.Round
                     )
                 }
             }
 
-            // Neon tap ripple ring
+            // Neon tap ripple ring centered EXACTLY on click hotspot (rc.x, rc.y)
             val rc = snapshot.rippleCenter
             if (settings.tapRippleEnabled && rc != null && snapshot.rippleProgress > 0f) {
                 val p = snapshot.rippleProgress.coerceIn(0f, 1f)
-                val radius = (10f + p * 38f) * density.density
-                val ringAlpha = (1f - p).coerceIn(0f, 1f) * 0.85f
+                val radius = (8f + p * 34f) * density.density
+                val ringAlpha = (1f - p).coerceIn(0f, 1f) * 0.88f
                 drawCircle(
                     color = pointerColor.copy(alpha = ringAlpha * 0.22f),
-                    radius = radius * 0.75f,
+                    radius = radius * 0.72f,
                     center = Offset(rc.x, rc.y)
                 )
                 drawCircle(
                     color = pointerColor.copy(alpha = ringAlpha),
                     radius = radius,
                     center = Offset(rc.x, rc.y),
-                    style = Stroke(width = 2.6f * density.density)
+                    style = Stroke(width = 2.4f * density.density)
                 )
             }
 
-            // Glowing pointer tip & halo
+            // Exact desktop-style neon mouse arrow whose hotspot tip (0,0) aligns 1:1 with (tip.x, tip.y)
             val tip = Offset(snapshot.position.x, snapshot.position.y)
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(pointerColor.copy(alpha = 0.42f * pointerAlpha), Color.Transparent),
+                    colors = listOf(pointerColor.copy(alpha = 0.44f * pointerAlpha), Color.Transparent),
                     center = tip,
-                    radius = 22f * density.density * pointerScale
+                    radius = 20f * density.density * pointerScale
                 ),
-                radius = 22f * density.density * pointerScale,
+                radius = 20f * density.density * pointerScale,
                 center = tip
             )
 
-            val s = 17f * density.density * pointerScale
+            val s = 18f * density.density * pointerScale
             val arrow = Path().apply {
-                moveTo(tip.x, tip.y)
-                lineTo(tip.x + s * 0.12f, tip.y + s * 1.15f)
-                lineTo(tip.x + s * 0.46f, tip.y + s * 0.86f)
-                lineTo(tip.x + s * 0.94f, tip.y + s * 0.74f)
+                moveTo(tip.x, tip.y) // Exact (0,0) click hotspot tip
+                lineTo(tip.x, tip.y + s * 1.18f)
+                lineTo(tip.x + s * 0.30f, tip.y + s * 0.90f)
+                lineTo(tip.x + s * 0.50f, tip.y + s * 1.32f)
+                lineTo(tip.x + s * 0.68f, tip.y + s * 1.24f)
+                lineTo(tip.x + s * 0.48f, tip.y + s * 0.82f)
+                lineTo(tip.x + s * 0.88f, tip.y + s * 0.76f)
                 close()
             }
             drawPath(
                 path = arrow,
-                color = Color(0xCC0A0F1F).copy(alpha = pointerAlpha)
+                color = Color(0xE0070C18).copy(alpha = pointerAlpha)
             )
             drawPath(
                 path = arrow,
@@ -604,19 +779,19 @@ private fun LiveCursorCanvas(
                     end = Offset(tip.x + s, tip.y + s)
                 ),
                 style = Stroke(
-                    width = 2.2f * density.density,
+                    width = 1.9f * density.density,
                     cap = StrokeCap.Round,
                     join = StrokeJoin.Round
                 )
             )
             drawCircle(
                 color = Color.White.copy(alpha = pointerAlpha),
-                radius = 2.6f * density.density * pointerScale,
+                radius = 2.0f * density.density * pointerScale,
                 center = tip
             )
         }
 
-        // Compact translucent glass status / warning pill
+        // Compact translucent glass status / yield / warning pill
         val showPill = settings.statusPillEnabled &&
             !(snapshot.isDimMini && snapshot.state == CursorState.IDLE)
         AnimatedVisibility(
@@ -624,8 +799,8 @@ private fun LiveCursorCanvas(
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.offset {
-                val pillOffsetX = (snapshot.position.x + 18f * density.density)
-                    .coerceIn(12f * density.density, (snapshot.screenWidthPx - 140f * density.density).coerceAtLeast(12f * density.density))
+                val pillOffsetX = (snapshot.position.x + 16f * density.density)
+                    .coerceIn(12f * density.density, (snapshot.screenWidthPx - 160f * density.density).coerceAtLeast(12f * density.density))
                 val pillOffsetY = (snapshot.position.y + 18f * density.density)
                     .coerceIn(32f * density.density, (snapshot.screenHeightPx - 64f * density.density).coerceAtLeast(32f * density.density))
                 IntOffset(pillOffsetX.roundToInt(), pillOffsetY.roundToInt())
@@ -633,11 +808,11 @@ private fun LiveCursorCanvas(
         ) {
             val pillBorder = when {
                 snapshot.isWarningAlert || snapshot.state == CursorState.WARNING -> amber
-                snapshot.state == CursorState.PAUSED -> amber.copy(alpha = 0.85f)
-                else -> pointerColor.copy(alpha = 0.65f)
+                snapshot.state == CursorState.YIELDING || snapshot.state == CursorState.PAUSED -> amber.copy(alpha = 0.88f)
+                else -> pointerColor.copy(alpha = 0.68f)
             }
             val pillBg = when {
-                snapshot.isWarningAlert || snapshot.state == CursorState.WARNING -> Color(0xDD2A1108)
+                snapshot.isWarningAlert || snapshot.state == CursorState.WARNING -> Color(0xE02A1108)
                 else -> Color(0xCC0B1324)
             }
             Row(
@@ -657,7 +832,7 @@ private fun LiveCursorCanvas(
                 )
                 Text(
                     text = snapshot.statusText.ifBlank { snapshot.state.pillLabel },
-                    color = if (snapshot.isWarningAlert) Color(0xFFFFE082) else Color(0xFFEAF6FF),
+                    color = if (snapshot.isWarningAlert || snapshot.state == CursorState.YIELDING) Color(0xFFFFE082) else Color(0xFFEAF6FF),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,

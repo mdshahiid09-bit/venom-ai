@@ -7,10 +7,21 @@ enum class CursorState(val pillLabel: String) {
     IDLE("Ready"),
     THINKING("Thinking"),
     MOVING("Moving"),
-    TAPPING("Tapping"),
+    TAPPING("Clicking"),
     SCROLLING("Scrolling"),
+    TYPING("Typing"),
+    VERIFYING("Verifying"),
+    YIELDING("Yielding · 3s"),
     PAUSED("Paused"),
-    WARNING("Protected")
+    WARNING("Sensitive Screen")
+}
+
+enum class CursorControlBadge(val label: String) {
+    IDLE("Standby"),
+    VENOM_ACTIVE("Venom Active"),
+    YIELDING("Yielding · 3s"),
+    PAUSED("Paused"),
+    SENSITIVE("Sensitive Screen")
 }
 
 /**
@@ -61,14 +72,53 @@ data class CursorPoint(val x: Float, val y: Float)
 
 enum class CursorActionType {
     OBSERVE,
+    MOVE_TO,
     TAP,
+    LONG_PRESS,
     SCROLL_DOWN,
     SCROLL_UP,
+    SCROLL_LEFT,
+    SCROLL_RIGHT,
     TYPE_TEXT,
     BACK,
     HOME,
     WAIT
 }
+
+enum class CursorTargetSource(val label: String) {
+    UI_TREE("UI Tree"),
+    VISION_FALLBACK("Vision Fallback"),
+    EXPLICIT_COORDS("Coordinates"),
+    ICON_HEURISTIC("Icon Heuristic")
+}
+
+/**
+ * Pure-JVM snapshot of an AccessibilityNodeInfo element used by hybrid targeting.
+ */
+data class CursorUiNodeInfo(
+    val text: String = "",
+    val contentDescription: String = "",
+    val viewId: String = "",
+    val className: String = "",
+    val isClickable: Boolean = false,
+    val isEditable: Boolean = false,
+    val left: Int = 0,
+    val top: Int = 0,
+    val right: Int = 0,
+    val bottom: Int = 0
+) {
+    val width: Int get() = (right - left).coerceAtLeast(0)
+    val height: Int get() = (bottom - top).coerceAtLeast(0)
+    val center: CursorPoint get() = CursorPoint((left + right) / 2f, (top + bottom) / 2f)
+    val area: Int get() = width * height
+}
+
+data class CursorResolvedTarget(
+    val point: CursorPoint,
+    val source: CursorTargetSource,
+    val label: String,
+    val confidence: Float
+)
 
 data class CursorActionStep(
     val id: String,
@@ -76,11 +126,13 @@ data class CursorActionStep(
     val label: String,
     val targetText: String = "",
     val targetPoint: CursorPoint? = null,
+    val visionFallbackPoint: CursorPoint? = null,
     val usedVisionFallback: Boolean = false,
     val isSensitiveScreen: Boolean = false,
     val sensitiveReason: String = "",
     val isSecureWindow: Boolean = false,
-    val explicitlyConfirmed: Boolean = false
+    val explicitlyConfirmed: Boolean = false,
+    val scrollCount: Int = 1
 )
 
 enum class CursorTaskStatus {
@@ -89,6 +141,7 @@ enum class CursorTaskStatus {
     PAUSED_SENSITIVE,
     AWAITING_CONFIRMATION,
     CAP_REACHED,
+    TIMED_OUT,
     FAILED,
     DISABLED_OR_LOCKED
 }
@@ -104,13 +157,36 @@ data class CursorTaskResult(
 data class CursorUiSnapshot(
     val visible: Boolean = false,
     val state: CursorState = CursorState.IDLE,
+    val controlBadge: CursorControlBadge = CursorControlBadge.IDLE,
     val position: CursorPoint = CursorPoint(0f, 0f),
     val trailPoints: List<CursorPoint> = emptyList(),
     val rippleProgress: Float = 0f,
     val rippleCenter: CursorPoint? = null,
     val statusText: String = "Ready",
+    val yieldRemainingSec: Int = 0,
     val isDimMini: Boolean = true,
     val isWarningAlert: Boolean = false,
     val screenWidthPx: Int = 1080,
     val screenHeightPx: Int = 2400
+)
+
+/**
+ * Live state rendered by the draggable, collapsible Floating Mission Control Popup.
+ */
+data class CursorMissionSnapshot(
+    val visible: Boolean = false,
+    val collapsed: Boolean = false,
+    val foregroundApp: String = "Idle",
+    val controlBadge: CursorControlBadge = CursorControlBadge.IDLE,
+    val yieldRemainingSec: Int = 0,
+    val cursorX: Int = 0,
+    val cursorY: Int = 0,
+    val currentAction: String = "Ready",
+    val taskTitle: String = "No active task",
+    val currentStep: Int = 0,
+    val totalSteps: Int = CursorPathPlanner.MAX_STEPS,
+    val completedCount: Int = 0,
+    val pendingCount: Int = 0,
+    val isPaused: Boolean = false,
+    val historyLines: List<String> = emptyList()
 )
