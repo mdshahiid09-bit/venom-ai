@@ -368,5 +368,15 @@
                 android:name="android.view.im"
                 android:resource="@xml/venom_keyboard_method" />
         </service>
+            <receiver
+            android:name=".automation.ScheduledTaskAlarmReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="com.venomai.free.action.EXECUTE_SCHEDULED_TASK" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
