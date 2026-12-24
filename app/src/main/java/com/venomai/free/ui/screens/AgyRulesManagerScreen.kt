@@ -65,8 +65,8 @@ import java.nio.charset.StandardCharsets
 
 /**
  * Official Google Antigravity CLI Rules Manager (native paths):
- * - Global: ~/.gemini/AGENTS.md, ~/.gemini/GEMINI.md, ~/.gemini/config/rules/*.md
- * - Workspace: <project>/AGENTS.md, <project>/GEMINI.md, <project>/.agents/rules/*.md (flat scan)
+ * - Global: ~/.gemini/AGENTS.md, ~/.gemini/GEMINI.md, ~/.gemini/config/rules/ (flat .md scan)
+ * - Workspace: <project>/AGENTS.md, <project>/GEMINI.md, <project>/.agents/rules/ (flat .md scan)
  * Live 24,000-byte meter, YAML trigger validation, @reference awareness, Create/Edit/Toggle.
  */
 @Composable
