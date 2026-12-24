@@ -71,7 +71,7 @@ class LiveAudioEngine(
         preBufferFrames = 14,
         verifyWindowFrames = 14,
         maxUnvoicedToleranceFrames = 4,
-        utteranceHangoverFrames = 20,
+        utteranceHangoverFrames = 12,
         rejectCooldownMs = 80L,
         listeningOnsetFrames = vadConfig.listeningMinConsecutiveFrames,
         maxVerifyWindowFrames = 24

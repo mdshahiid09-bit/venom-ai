@@ -91,6 +91,7 @@ object LiveCursorOverlayController {
 
     private val runToken = AtomicLong(0L)
     private val emergencyPaused = AtomicBoolean(false)
+    private val activeTaskRunning = AtomicBoolean(false)
     val smartYieldController = CursorSmartYieldController()
 
     private val _snapshotFlow = MutableStateFlow(CursorUiSnapshot())
@@ -118,18 +119,25 @@ object LiveCursorOverlayController {
     }
 
     /**
-     * Attaches the non-blocking 1x1 outside-touch sensor ONLY while a cursor task is actively running.
+     * Passive, ZERO-overlay user interaction hook driven by VenomAccessibilityService.onAccessibilityEvent().
+     * Eliminates FLAG_WATCH_OUTSIDE_TOUCH window interception completely on Vivo Android 15.
+     */
+    fun onPassiveUserInteraction(context: Context) {
+        if (!activeTaskRunning.get()) return
+        val appCtx = context.applicationContext
+        if (!CursorSettingsStore.init(appCtx).manualTouchAutoPause) return
+        val genuine = smartYieldController.onOutsideTouchEvent(System.currentTimeMillis())
+        if (genuine) {
+            onUserSmartYieldTriggered(appCtx)
+        }
+    }
+
+    /**
+     * Tracks whether a cursor task is actively running (zero extra overlay windows attached!).
      */
     fun setActiveTaskRunning(context: Context, running: Boolean) {
-        val appCtx = context.applicationContext
-        val cfg = CursorSettingsStore.init(appCtx)
-        mainHandler.post {
-            if (running && cfg.manualTouchAutoPause && canDrawOverlay(appCtx)) {
-                attachOutsideTouchSensorOnMain(appCtx)
-            } else {
-                detachOutsideTouchSensorOnMain()
-            }
-        }
+        activeTaskRunning.set(running)
+        mainHandler.post { detachOutsideTouchSensorOnMain() }
     }
 
     private fun attachOutsideTouchSensorOnMain(appCtx: Context) {
@@ -147,6 +155,7 @@ object LiveCursorOverlayController {
             1,
             overlayType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -155,6 +164,7 @@ object LiveCursorOverlayController {
             gravity = Gravity.TOP or Gravity.START
             x = 0
             y = 0
+            alpha = 0f
         }
         val v = View(appCtx).apply {
             setOnTouchListener { _, event ->
@@ -299,6 +309,7 @@ object LiveCursorOverlayController {
                 overlayType,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT
@@ -306,6 +317,8 @@ object LiveCursorOverlayController {
                 gravity = Gravity.TOP or Gravity.START
                 x = 0
                 y = 0
+                // Android 12-15 MAXIMUM_OBSCURING_OPACITY_FOR_TOUCH (<= 0.8f) pass-through guarantee
+                alpha = CursorPathPlanner.OVERLAY_MAX_SAFE_ALPHA
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     fitInsetsTypes = 0
                     layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS

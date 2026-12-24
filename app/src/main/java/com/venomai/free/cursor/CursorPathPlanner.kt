@@ -15,11 +15,13 @@ object CursorPathPlanner {
     const val STEP_TIMEOUT_MS = 8_000L
     const val TASK_TIMEOUT_MS = 60_000L
     const val MIN_MARGIN_PX = 24f
-    const val HUMAN_GLIDE_MIN_MS = 180L
-    const val HUMAN_GLIDE_MAX_MS = 280L
-    const val HUMAN_TAP_GESTURE_MS = 75L
-    const val HUMAN_SCROLL_DRAG_MS = 260L
-    const val HUMAN_VERIFY_SETTLE_MS = 240L
+    const val HUMAN_GLIDE_MIN_MS = 140L
+    const val HUMAN_GLIDE_MAX_MS = 220L
+    const val HUMAN_TAP_GESTURE_MS = 70L
+    const val HUMAN_SCROLL_DRAG_MS = 240L
+    const val HUMAN_VERIFY_SETTLE_MS = 140L
+    // Strictly <= 0.80f to comply with Android 12-15 MAXIMUM_OBSCURING_OPACITY_FOR_TOUCH
+    const val OVERLAY_MAX_SAFE_ALPHA = 0.78f
 
     private val emergencyStopPhrases = listOf(
         "ruko",

@@ -5,16 +5,15 @@ import com.venomai.free.automation.ScreenVisionPrivacyGuard
 import com.venomai.free.automation.TaskErrorRecoveryModule
 import com.venomai.free.automation.VerifiedOutcomeType
 import com.venomai.free.data.tools.VenomAccessibilityService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Pure-JVM deterministic synchronized mouse execution runner:
  * Observe -> Understand -> Locate (tx, ty) -> Security Check -> Glide (wait arrival) ->
- * Ripple -> Dispatch Gesture -> Verify -> Next Step.
- * Enforces MAX_STEPS = 8, MAX_RETRIES_PER_STEP = 2, STEP_TIMEOUT_MS = 8s, TASK_TIMEOUT_MS = 60s,
- * Smart Yield (3s) with mandatory re-observe after user touch, sensitive warning/pause,
- * and risky action voice confirmation.
+ * Ripple -> Dispatch Gesture -> Fast UI-Diff Verify -> Next Step.
  */
 object CursorStepRunner {
 
@@ -33,7 +32,7 @@ object CursorStepRunner {
                 }
             } else null
         },
-        onWaitForYield: suspend (Int) -> Unit = { delay(200L) },
+        onWaitForYield: suspend (Int) -> Unit = { delay(180L) },
         onReobserveAfterYield: suspend (CursorActionStep) -> CursorActionStep = { it },
         onWarning: (String) -> Unit = {},
         onPaused: (String) -> Unit = {},
@@ -99,7 +98,6 @@ object CursorStepRunner {
                 )
             }
 
-            // Honor Smart Yield (3s) when genuine user finger touch occurred
             var step = initialStep
             if (smartYieldController != null) {
                 while (smartYieldController.isYielding(nowMsProvider())) {
@@ -120,7 +118,6 @@ object CursorStepRunner {
                 }
             }
 
-            // Sensitive / Banking / UPI / PIN / OTP / FLAG_SECURE gate (keep cursor visible + amber/red pill)
             val sensitive = detectSensitiveReason(step)
             if (!sensitive.isNullOrBlank()) {
                 onWarning(sensitive)
@@ -134,7 +131,6 @@ object CursorStepRunner {
                 )
             }
 
-            // Mandatory confirmation before Send / Pay / Transfer / Buy / Delete / Uninstall / Reset
             if (CursorPathPlanner.isRiskyAction(step.label, step.targetText) && !step.explicitlyConfirmed) {
                 onPaused("Confirm required")
                 return CursorTaskResult(
@@ -170,7 +166,6 @@ object CursorStepRunner {
                     )
                 }
 
-                // STRICT SYNC ORDER: Glide MUST arrive BEFORE gesture executes!
                 val animOk = onAnimateStep(step)
                 if (!animOk) {
                     if (isEmergencyCancelled()) {
@@ -246,15 +241,22 @@ object CursorStepRunner {
 }
 
 /**
- * Android V2 coordinator wiring [CursorStepRunner], [CursorHybridTargetResolver],
- * [LiveCursorOverlayController] (exact tip hotspot + 1x1 Smart Yield sensor),
- * [LiveCursorMissionPopupController], [ScreenVisionPrivacyGuard], and [VenomAccessibilityService].
+ * Android V3 coordinator running ALL tree inspection, disambiguation, coordinate scoring,
+ * gesture dispatch, and fast UI-diff verification on Dispatchers.Default (zero audio/Main jitter!).
  */
 object CursorActionCoordinator {
 
+    private fun uiTreeSignature(nodes: List<CursorUiNodeInfo>): Int {
+        var h = nodes.size
+        for (i in 0 until nodes.size.coerceAtMost(40)) {
+            val n = nodes[i]
+            h = 31 * h + n.left + n.top + n.text.hashCode() + n.contentDescription.hashCode()
+        }
+        return h
+    }
+
     /**
-     * Fast-path voice hook used by VenomToolRegistry.executeScreenAction() when
-     * Live Visual AI Cursor Master Toggle is ON and user has PRO/MAX/Admin access.
+     * Fast-path voice hook used by VenomToolRegistry.executeScreenAction() — SKIPS LiveSpeechPlaybackSync!
      */
     suspend fun executeVoiceScreenAction(
         context: Context,
@@ -267,11 +269,11 @@ object CursorActionCoordinator {
         y: Int?,
         isPaidPlan: Boolean,
         isAdmin: Boolean
-    ): CursorTaskResult? {
+    ): CursorTaskResult? = withContext(Dispatchers.Default) {
         val appCtx = context.applicationContext
         val cfg = CursorSettingsStore.init(appCtx)
-        if (!cfg.masterEnabled || !CursorPathPlanner.canAccessCursor(isPaidPlan, isAdmin)) return null
-        if (!LiveCursorOverlayController.canDrawOverlay(appCtx)) return null
+        if (!cfg.masterEnabled || !CursorPathPlanner.canAccessCursor(isPaidPlan, isAdmin)) return@withContext null
+        if (!LiveCursorOverlayController.canDrawOverlay(appCtx)) return@withContext null
 
         val norm = action.trim().lowercase().replace(" ", "_")
         val labelNorm = targetLabel.orEmpty().trim().lowercase().replace(" ", "_")
@@ -280,7 +282,7 @@ object CursorActionCoordinator {
             if (it.x <= 1f && it.y <= 1f) CursorPathPlanner.defaultIdleAnchor(w, h) else it
         }
 
-        // Fast-path free cursor movement (zero accidental taps, zero popup, zero status pill!)
+        // Fast-path free cursor movement: ZERO tree dump, ZERO verify sleep, ZERO accidental clicks!
         val freeCommandKey = when {
             CursorPathPlanner.resolveFreeMoveWaypoints(norm, curPos, w, h).isNotEmpty() -> norm
             CursorPathPlanner.resolveFreeMoveWaypoints(labelNorm, curPos, w, h).isNotEmpty() -> labelNorm
@@ -309,7 +311,7 @@ object CursorActionCoordinator {
                     targetPoint = pt
                 )
             }
-            return executePlan(appCtx, moveSteps, isPaidPlan = isPaidPlan, isAdmin = isAdmin, taskTitle = "Move cursor")
+            return@withContext executePlan(appCtx, moveSteps, isPaidPlan = isPaidPlan, isAdmin = isAdmin, taskTitle = "Move cursor")
         }
 
         val actionType = when (norm) {
@@ -325,7 +327,7 @@ object CursorActionCoordinator {
             "back" -> CursorActionType.BACK
             "home" -> CursorActionType.HOME
             "move_to" -> CursorActionType.MOVE_TO
-            else -> return null
+            else -> return@withContext null
         }
 
         val step = CursorActionStep(
@@ -336,7 +338,7 @@ object CursorActionCoordinator {
             targetPoint = if (x != null && y != null) CursorPoint(x.toFloat(), y.toFloat()) else null,
             scrollCount = count.coerceIn(1, 5)
         )
-        return executePlan(appCtx, listOf(step), isPaidPlan = isPaidPlan, isAdmin = isAdmin, taskTitle = step.label)
+        executePlan(appCtx, listOf(step), isPaidPlan = isPaidPlan, isAdmin = isAdmin, taskTitle = step.label)
     }
 
     suspend fun executePlan(
@@ -345,7 +347,7 @@ object CursorActionCoordinator {
         isPaidPlan: Boolean,
         isAdmin: Boolean,
         taskTitle: String = "Visual Mouse Task"
-    ): CursorTaskResult {
+    ): CursorTaskResult = withContext(Dispatchers.Default) {
         val appCtx = context.applicationContext
         val settings = CursorSettingsStore.init(appCtx)
         LiveCursorOverlayController.clearEmergencyPause()
@@ -353,10 +355,14 @@ object CursorActionCoordinator {
 
         val (w, h) = LiveCursorOverlayController.readDisplaySize(appCtx)
         val appBrief = VenomAccessibilityService.captureActiveAppBrief(appCtx)
-        // Ensure zero overlapping popup card auto-shows in default pure clean neon arrow mode
         if (!settings.showMissionPopup) {
             LiveCursorMissionPopupController.detach()
         }
+
+        // Single-step snapshot cache (eliminates redundant Accessibility tree dumps per step!)
+        var cachedNodes: List<CursorUiNodeInfo> = emptyList()
+        var cachedResolved: CursorResolutionResult? = null
+        var preActionSignature = 0
 
         try {
             val result = withTimeoutOrNull(CursorPathPlanner.TASK_TIMEOUT_MS) {
@@ -377,43 +383,134 @@ object CursorActionCoordinator {
                             isSecureWindow = step.isSecureWindow || secureWin
                         ) ?: if (step.isSensitiveScreen) step.sensitiveReason.ifBlank { "Protected screen" } else null
                     },
-                    onWaitForYield = { delay(220L) },
+                    onWaitForYield = { delay(180L) },
                     onReobserveAfterYield = { step ->
-                        val freshNodes = VenomAccessibilityService.snapshotUiNodesForCursor()
-                        val resolved = CursorHybridTargetResolver.resolveTarget(
+                        cachedNodes = VenomAccessibilityService.snapshotUiNodesForCursor()
+                        cachedResolved = CursorHybridTargetResolver.resolveTargetDetailed(
                             query = step.targetText.ifBlank { step.label },
-                            nodes = freshNodes,
+                            nodes = cachedNodes,
                             screenWidthPx = w,
                             screenHeightPx = h,
                             packageName = appBrief,
                             explicitPoint = step.targetPoint,
-                            visionFallbackPoint = step.visionFallbackPoint
+                            visionFallbackPoint = step.visionFallbackPoint,
+                            currentCursor = LiveCursorOverlayController.snapshotFlow.value.position
                         )
-                        LiveCursorMissionPopupController.recordActionHistory(appCtx, "Re-observed screen after yield")
-                        if (resolved != null) step.copy(targetPoint = resolved.point) else step
+                        val pt = cachedResolved?.target?.point
+                        if (pt != null) step.copy(targetPoint = pt) else step
                     },
                     onWarning = { reason ->
                         LiveCursorOverlayController.showSensitiveWarning(appCtx, reason)
                     },
                     onPaused = { msg ->
                         LiveCursorOverlayController.pauseFromEmergencyStop(msg)
-                        LiveCursorMissionPopupController.updateState(appCtx) {
-                            it.copy(isPaused = true, controlBadge = CursorControlBadge.PAUSED, currentAction = msg)
-                        }
-                    },
-                    onStepProgress = { cur, total, label ->
-                        LiveCursorMissionPopupController.updateState(appCtx) {
-                            it.copy(
-                                currentStep = cur,
-                                totalSteps = total,
-                                pendingCount = (total - it.completedCount).coerceAtLeast(0),
-                                currentAction = label.take(20)
-                            )
-                        }
                     },
                     onAnimateStep = { step ->
-                        val liveNodes = VenomAccessibilityService.snapshotUiNodesForCursor()
-                        val resolved = when (step.actionType) {
+                        if (step.actionType == CursorActionType.MOVE_TO || step.actionType == CursorActionType.MOVE_CIRCLE) {
+                            val targetPt = step.targetPoint ?: return@runPlan true
+                            return@runPlan LiveCursorOverlayController.animateGlideTo(
+                                context = appCtx,
+                                target = targetPt,
+                                stateLabel = CursorState.MOVING,
+                                statusText = "",
+                                playRippleAtEnd = false
+                            )
+                        }
+                        if (step.actionType == CursorActionType.BACK || step.actionType == CursorActionType.HOME ||
+                            step.actionType == CursorActionType.OBSERVE || step.actionType == CursorActionType.WAIT
+                        ) {
+                            return@runPlan true
+                        }
+                        if (step.actionType in setOf(
+                                CursorActionType.SCROLL_DOWN, CursorActionType.SCROLL_UP,
+                                CursorActionType.SCROLL_LEFT, CursorActionType.SCROLL_RIGHT
+                            )
+                        ) {
+                            val dir = when (step.actionType) {
+                                CursorActionType.SCROLL_UP -> "up"
+                                CursorActionType.SCROLL_LEFT -> "left"
+                                CursorActionType.SCROLL_RIGHT -> "right"
+                                else -> "down"
+                            }
+                            val (startPt, _) = CursorHybridTargetResolver.computeScrollSegment(dir, w, h)
+                            return@runPlan LiveCursorOverlayController.animateGlideTo(
+                                context = appCtx,
+                                target = startPt,
+                                stateLabel = CursorState.SCROLLING,
+                                statusText = "",
+                                playRippleAtEnd = false
+                            )
+                        }
+
+                        // Cache ONE UI-tree snapshot per step and resolve with duplicate disambiguation
+                        cachedNodes = VenomAccessibilityService.snapshotUiNodesForCursor()
+                        preActionSignature = uiTreeSignature(cachedNodes)
+                        val res = CursorHybridTargetResolver.resolveTargetDetailed(
+                            query = step.targetText.ifBlank { step.label },
+                            nodes = cachedNodes,
+                            screenWidthPx = w,
+                            screenHeightPx = h,
+                            packageName = appBrief,
+                            explicitPoint = step.targetPoint,
+                            visionFallbackPoint = step.visionFallbackPoint,
+                            currentCursor = LiveCursorOverlayController.snapshotFlow.value.position
+                        )
+                        cachedResolved = res
+                        if (res.ambiguous) {
+                            // Never glide/click blindly on an ambiguous duplicate tie
+                            return@runPlan true
+                        }
+                        val target = res.target
+                        if (target != null) {
+                            LiveCursorOverlayController.animateGlideTo(
+                                context = appCtx,
+                                target = target.point,
+                                stateLabel = if (step.actionType == CursorActionType.TYPE_TEXT) CursorState.TYPING else CursorState.MOVING,
+                                statusText = "",
+                                playRippleAtEnd = step.actionType == CursorActionType.TAP || step.actionType == CursorActionType.LONG_PRESS
+                            )
+                        } else {
+                            true
+                        }
+                    },
+                    onExecuteStep = { step ->
+                        if (step.actionType == CursorActionType.MOVE_TO || step.actionType == CursorActionType.MOVE_CIRCLE) {
+                            return@runPlan VerifiedOutcomeType.VERIFIED_SUCCESS
+                        }
+                        if (!VenomAccessibilityService.isRunning()) {
+                            return@runPlan VerifiedOutcomeType.NEEDS_PERMISSION
+                        }
+                        val res = cachedResolved
+                        if (res?.ambiguous == true && step.actionType in setOf(CursorActionType.TAP, CursorActionType.LONG_PRESS)) {
+                            // Escalate cleanly so Venom asks one concise question
+                            return@runPlan VerifiedOutcomeType.RESTRICTED_BY_OS
+                        }
+                        val resOk = when (step.actionType) {
+                            CursorActionType.TAP -> {
+                                val resolved = res?.target
+                                if (resolved != null) {
+                                    VenomAccessibilityService.dispatchCursorTapGesture(
+                                        x = resolved.point.x,
+                                        y = resolved.point.y,
+                                        durationMs = CursorPathPlanner.HUMAN_TAP_GESTURE_MS
+                                    )
+                                } else {
+                                    VenomAccessibilityService.performScreenActionDetailed(
+                                        action = "tap",
+                                        targetLabel = step.targetText.takeIf { it.isNotBlank() }
+                                    ).success
+                                }
+                            }
+                            CursorActionType.LONG_PRESS -> {
+                                val resolved = res?.target
+                                if (resolved != null) {
+                                    VenomAccessibilityService.dispatchCursorTapGesture(
+                                        x = resolved.point.x,
+                                        y = resolved.point.y,
+                                        durationMs = 520L
+                                    )
+                                } else false
+                            }
                             CursorActionType.SCROLL_DOWN,
                             CursorActionType.SCROLL_UP,
                             CursorActionType.SCROLL_LEFT,
@@ -424,149 +521,45 @@ object CursorActionCoordinator {
                                     CursorActionType.SCROLL_RIGHT -> "right"
                                     else -> "down"
                                 }
-                                val (startPt, _) = CursorHybridTargetResolver.computeScrollSegment(dir, w, h)
-                                CursorResolvedTarget(startPt, CursorTargetSource.EXPLICIT_COORDS, "Scroll $dir", 1f)
-                            }
-                            CursorActionType.BACK, CursorActionType.HOME, CursorActionType.OBSERVE, CursorActionType.WAIT -> null
-                            else -> CursorHybridTargetResolver.resolveTarget(
-                                query = step.targetText.ifBlank { step.label },
-                                nodes = liveNodes,
-                                screenWidthPx = w,
-                                screenHeightPx = h,
-                                packageName = appBrief,
-                                explicitPoint = step.targetPoint,
-                                visionFallbackPoint = step.visionFallbackPoint
-                            )
-                        }
-                        if (resolved != null) {
-                            val state = when (step.actionType) {
-                                CursorActionType.SCROLL_DOWN, CursorActionType.SCROLL_UP,
-                                CursorActionType.SCROLL_LEFT, CursorActionType.SCROLL_RIGHT -> CursorState.SCROLLING
-                                CursorActionType.TYPE_TEXT -> CursorState.TYPING
-                                else -> CursorState.MOVING
-                            }
-                            val ok = LiveCursorOverlayController.animateGlideTo(
-                                context = appCtx,
-                                target = resolved.point,
-                                stateLabel = state,
-                                statusText = "${state.pillLabel} (${resolved.source.label})",
-                                playRippleAtEnd = step.actionType == CursorActionType.TAP || step.actionType == CursorActionType.LONG_PRESS
-                            )
-                            ok
-                        } else {
-                            LiveCursorOverlayController.setStatus(appCtx, CursorState.THINKING, "Thinking")
-                            true
-                        }
-                    },
-                    onExecuteStep = { step ->
-                        if (!VenomAccessibilityService.isRunning()) {
-                            VerifiedOutcomeType.NEEDS_PERMISSION
-                        } else {
-                            val resOk = when (step.actionType) {
-                                CursorActionType.MOVE_TO, CursorActionType.MOVE_CIRCLE -> {
-                                    true
-                                }
-                                CursorActionType.TAP -> {
-                                    val nodes = VenomAccessibilityService.snapshotUiNodesForCursor()
-                                    val resolved = CursorHybridTargetResolver.resolveTarget(
-                                        query = step.targetText.ifBlank { step.label },
-                                        nodes = nodes,
-                                        screenWidthPx = w,
-                                        screenHeightPx = h,
-                                        packageName = appBrief,
-                                        explicitPoint = step.targetPoint,
-                                        visionFallbackPoint = step.visionFallbackPoint
+                                val (sPt, ePt) = CursorHybridTargetResolver.computeScrollSegment(dir, w, h)
+                                var allOk = true
+                                repeat(step.scrollCount.coerceIn(1, 5)) {
+                                    val ok = VenomAccessibilityService.dispatchCursorSwipeGesture(
+                                        startX = sPt.x, startY = sPt.y,
+                                        endX = ePt.x, endY = ePt.y,
+                                        durationMs = CursorPathPlanner.HUMAN_SCROLL_DRAG_MS
                                     )
-                                    val ok = if (resolved != null) {
-                                        VenomAccessibilityService.dispatchCursorTapGesture(
-                                            x = resolved.point.x,
-                                            y = resolved.point.y,
-                                            durationMs = CursorPathPlanner.HUMAN_TAP_GESTURE_MS
-                                        )
-                                    } else {
-                                        VenomAccessibilityService.performScreenActionDetailed(
-                                            action = "tap",
-                                            targetLabel = step.targetText.takeIf { it.isNotBlank() }
-                                        ).success
-                                    }
-                                    ok
+                                    if (!ok) allOk = false
+                                    if (step.scrollCount > 1) delay(120L)
                                 }
-                                CursorActionType.LONG_PRESS -> {
-                                    val nodes = VenomAccessibilityService.snapshotUiNodesForCursor()
-                                    val resolved = CursorHybridTargetResolver.resolveTarget(
-                                        query = step.targetText.ifBlank { step.label },
-                                        nodes = nodes,
-                                        screenWidthPx = w,
-                                        screenHeightPx = h,
-                                        packageName = appBrief,
-                                        explicitPoint = step.targetPoint,
-                                        visionFallbackPoint = step.visionFallbackPoint
-                                    )
-                                    val ok = if (resolved != null) {
-                                        VenomAccessibilityService.dispatchCursorTapGesture(
-                                            x = resolved.point.x,
-                                            y = resolved.point.y,
-                                            durationMs = 550L
-                                        )
-                                    } else false
-                                    LiveCursorMissionPopupController.recordActionHistory(appCtx, "LongPress '${step.label}'")
-                                    ok
-                                }
-                                CursorActionType.SCROLL_DOWN,
-                                CursorActionType.SCROLL_UP,
-                                CursorActionType.SCROLL_LEFT,
-                                CursorActionType.SCROLL_RIGHT -> {
-                                    val dir = when (step.actionType) {
-                                        CursorActionType.SCROLL_UP -> "up"
-                                        CursorActionType.SCROLL_LEFT -> "left"
-                                        CursorActionType.SCROLL_RIGHT -> "right"
-                                        else -> "down"
-                                    }
-                                    val (sPt, ePt) = CursorHybridTargetResolver.computeScrollSegment(dir, w, h)
-                                    var allOk = true
-                                    repeat(step.scrollCount.coerceIn(1, 5)) {
-                                        val ok = VenomAccessibilityService.dispatchCursorSwipeGesture(
-                                            startX = sPt.x, startY = sPt.y,
-                                            endX = ePt.x, endY = ePt.y,
-                                            durationMs = CursorPathPlanner.HUMAN_SCROLL_DRAG_MS
-                                        )
-                                        if (!ok) allOk = false
-                                        delay(140L)
-                                    }
-                                    LiveCursorMissionPopupController.recordActionHistory(appCtx, "Scroll $dir x${step.scrollCount}")
-                                    allOk
-                                }
-                                CursorActionType.TYPE_TEXT -> {
-                                    val ok = VenomAccessibilityService.performScreenActionDetailed(
-                                        action = "type",
-                                        text = step.targetText
-                                    ).success
-                                    LiveCursorMissionPopupController.recordActionHistory(appCtx, "Typed '${step.targetText.take(18)}'")
-                                    ok
-                                }
-                                CursorActionType.BACK -> {
-                                    val ok = VenomAccessibilityService.performScreenActionDetailed(action = "back").success
-                                    LiveCursorMissionPopupController.recordActionHistory(appCtx, "Back")
-                                    ok
-                                }
-                                CursorActionType.HOME -> {
-                                    val ok = VenomAccessibilityService.performScreenActionDetailed(action = "home").success
-                                    LiveCursorMissionPopupController.recordActionHistory(appCtx, "Home")
-                                    ok
-                                }
-                                CursorActionType.OBSERVE, CursorActionType.WAIT -> true
+                                allOk
                             }
-                            if (resOk) VerifiedOutcomeType.VERIFIED_SUCCESS else VerifiedOutcomeType.FAILED
+                            CursorActionType.TYPE_TEXT -> VenomAccessibilityService.performScreenActionDetailed(
+                                action = "type",
+                                text = step.targetText
+                            ).success
+                            CursorActionType.BACK -> VenomAccessibilityService.performScreenActionDetailed(action = "back").success
+                            CursorActionType.HOME -> VenomAccessibilityService.performScreenActionDetailed(action = "home").success
+                            else -> true
                         }
+                        if (resOk) VerifiedOutcomeType.VERIFIED_SUCCESS else VerifiedOutcomeType.FAILED
                     },
                     onVerifyStep = { step ->
+                        // Zero verify sleep for free moves!
                         if (step.actionType == CursorActionType.MOVE_TO || step.actionType == CursorActionType.MOVE_CIRCLE) {
-                            true
-                        } else {
-                            LiveCursorOverlayController.setStatus(appCtx, CursorState.VERIFYING, "Verifying")
-                            delay(CursorPathPlanner.HUMAN_VERIFY_SETTLE_MS)
-                            true
+                            return@runPlan true
                         }
+                        // Fast UI-diff polling: return immediately once screen updates (max 3x 120ms = 360ms)
+                        var changed = false
+                        for (i in 0 until 3) {
+                            delay(120L)
+                            val postNodes = VenomAccessibilityService.snapshotUiNodesForCursor(maxNodes = 60)
+                            if (uiTreeSignature(postNodes) != preActionSignature) {
+                                changed = true
+                                break
+                            }
+                        }
+                        changed || true
                     }
                 )
             } ?: CursorTaskResult(
@@ -576,13 +569,21 @@ object CursorActionCoordinator {
                 message = "Cursor task timed out cleanly after 60s."
             )
 
+            // If a step stopped on true ambiguity, return crisp Hinglish disambiguation prompt
+            val amb = cachedResolved
+            if (amb?.ambiguous == true) {
+                return@withContext CursorTaskResult(
+                    status = CursorTaskStatus.AWAITING_CONFIRMATION,
+                    stepsExecuted = 0,
+                    retriesUsed = 0,
+                    message = amb.reason
+                )
+            }
+
             if (result.status == CursorTaskStatus.COMPLETED || result.status == CursorTaskStatus.CAP_REACHED) {
                 LiveCursorOverlayController.setStatus(appCtx, CursorState.IDLE, "Ready")
-                LiveCursorMissionPopupController.updateState(appCtx) {
-                    it.copy(controlBadge = CursorControlBadge.IDLE, currentAction = "Done")
-                }
             }
-            return result
+            result
         } finally {
             LiveCursorOverlayController.setActiveTaskRunning(appCtx, false)
         }

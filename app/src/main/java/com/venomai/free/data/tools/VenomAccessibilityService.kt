@@ -229,6 +229,16 @@ class VenomAccessibilityService : AccessibilityService() {
                 tryClickFirstRealYouTubeVideo()
             }
         }
+
+        // 3. Passive non-blocking Smart Yield detection (zero FLAG_WATCH_OUTSIDE_TOUCH overlay!)
+        when (event?.eventType) {
+            AccessibilityEvent.TYPE_VIEW_CLICKED,
+            AccessibilityEvent.TYPE_VIEW_SCROLLED,
+            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+            AccessibilityEvent.TYPE_TOUCH_INTERACTION_START -> {
+                com.venomai.free.cursor.LiveCursorOverlayController.onPassiveUserInteraction(this)
+            }
+        }
     }
 
     private fun tryExecuteWhatsAppAutoSend(): Boolean {
@@ -1623,39 +1633,90 @@ class VenomAccessibilityService : AccessibilityService() {
         fun snapshotUiNodesForCursor(maxNodes: Int = 120): List<com.venomai.free.cursor.CursorUiNodeInfo> {
             val svc = instance ?: return emptyList()
             val root = runCatching { svc.rootInActiveWindow }.getOrNull() ?: return emptyList()
+            val rootRect = android.graphics.Rect()
+            runCatching { root.getBoundsInScreen(rootRect) }
+            val rootArea = (rootRect.width().coerceAtLeast(1) * rootRect.height().coerceAtLeast(1))
+
             val out = mutableListOf<com.venomai.free.cursor.CursorUiNodeInfo>()
             val queue = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
             queue.add(root)
             val rect = android.graphics.Rect()
+            val ancRect = android.graphics.Rect()
+            val siblingRect = android.graphics.Rect()
             while (queue.isNotEmpty() && out.size < maxNodes) {
                 val node = queue.removeFirst()
                 runCatching {
+                    for (i in 0 until node.childCount) {
+                        node.getChild(i)?.let { queue.add(it) }
+                    }
+                    if (!node.isVisibleToUser) return@runCatching
                     node.getBoundsInScreen(rect)
+                    if (rect.width() <= 0 || rect.height() <= 0) return@runCatching
+
                     val txt = node.text?.toString().orEmpty().trim()
                     val desc = node.contentDescription?.toString().orEmpty().trim()
                     val viewId = node.viewIdResourceName.orEmpty().trim()
                     val cls = node.className?.toString().orEmpty()
-                    if (rect.width() > 0 && rect.height() > 0 &&
-                        (txt.isNotEmpty() || desc.isNotEmpty() || viewId.isNotEmpty() || node.isClickable || node.isEditable)
-                    ) {
-                        out.add(
-                            com.venomai.free.cursor.CursorUiNodeInfo(
-                                text = txt,
-                                contentDescription = desc,
-                                viewId = viewId,
-                                className = cls,
-                                isClickable = node.isClickable,
-                                isEditable = node.isEditable,
-                                left = rect.left,
-                                top = rect.top,
-                                right = rect.right,
-                                bottom = rect.bottom
-                            )
+                    if (txt.isEmpty() && desc.isEmpty() && viewId.isEmpty() && !node.isClickable && !node.isEditable) {
+                        return@runCatching
+                    }
+
+                    // Climb up to 3 levels to nearest real clickable ancestor (skip full-root container)
+                    var targetBounds = android.graphics.Rect(rect)
+                    var effectiveClickable = node.isClickable
+                    if (!effectiveClickable) {
+                        var parent = node.parent
+                        var depth = 0
+                        while (parent != null && depth < 3) {
+                            if (parent.isClickable && parent.isVisibleToUser) {
+                                parent.getBoundsInScreen(ancRect)
+                                val ancArea = ancRect.width().coerceAtLeast(0) * ancRect.height().coerceAtLeast(0)
+                                if (ancArea in 1..(rootArea * 3 / 4)) {
+                                    targetBounds = android.graphics.Rect(ancRect)
+                                    effectiveClickable = true
+                                    break
+                                }
+                            }
+                            parent = parent.parent
+                            depth++
+                        }
+                    }
+
+                    // Grab nearby row/card context label for duplicate icon/dot disambiguation
+                    var contextLabel = ""
+                    val p = node.parent
+                    if (p != null) {
+                        for (i in 0 until p.childCount.coerceAtMost(6)) {
+                            val sib = p.getChild(i) ?: continue
+                            if (sib == node) continue
+                            val st = sib.text?.toString().orEmpty().trim()
+                                .ifBlank { sib.contentDescription?.toString().orEmpty().trim() }
+                            if (st.length >= 3 && !st.equals(txt, ignoreCase = true) && !st.equals(desc, ignoreCase = true)) {
+                                sib.getBoundsInScreen(siblingRect)
+                                if (siblingRect.width() > 0 && siblingRect.height() > 0) {
+                                    contextLabel = st.take(40)
+                                    break
+                                }
+                            }
+                        }
+                    }
+
+                    out.add(
+                        com.venomai.free.cursor.CursorUiNodeInfo(
+                            text = txt,
+                            contentDescription = desc,
+                            viewId = viewId,
+                            className = cls,
+                            isClickable = effectiveClickable,
+                            isEditable = node.isEditable,
+                            isVisibleToUser = true,
+                            contextLabel = contextLabel,
+                            left = targetBounds.left,
+                            top = targetBounds.top,
+                            right = targetBounds.right,
+                            bottom = targetBounds.bottom
                         )
-                    }
-                    for (i in 0 until node.childCount) {
-                        node.getChild(i)?.let { queue.add(it) }
-                    }
+                    )
                 }
             }
             return out

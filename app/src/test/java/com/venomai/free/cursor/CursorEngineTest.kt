@@ -41,31 +41,123 @@ class CursorEngineTest {
     )
 
     @Test
-    fun pureCleanArrowDefaultsHidePopupCardAndStatusPill() {
+    fun android15PassthroughSafetyAndPopupDisabledByDefault() {
         val defaults = CursorSettings()
         assertTrue("pureArrowOnly must default true", defaults.pureArrowOnly)
         assertFalse("statusPillEnabled must default false", defaults.statusPillEnabled)
         assertFalse("showMissionPopup must default false", defaults.showMissionPopup)
+        assertTrue(
+            "Overlay alpha must stay strictly <= 0.80f for Android 12-15 MAXIMUM_OBSCURING_OPACITY_FOR_TOUCH",
+            CursorPathPlanner.OVERLAY_MAX_SAFE_ALPHA <= 0.80f
+        )
         assertTrue(defaults.bankingWarningLockedOn)
         assertTrue(defaults.riskyActionConfirmLockedOn)
     }
 
     @Test
-    fun fastHumanGlideTimingAndOvershootEasingStayWithin180To280Ms() {
+    fun fastHumanGlideTimingAndOvershootEasingStayWithin140To220Ms() {
         val shortDur = CursorPathPlanner.computeHumanGlideDurationMs(CursorPoint(100f, 100f), CursorPoint(180f, 140f))
         val longDur = CursorPathPlanner.computeHumanGlideDurationMs(CursorPoint(60f, 80f), CursorPoint(1020f, 2200f))
-        assertTrue("Short glide must be >= 180ms: $shortDur", shortDur in 180L..280L)
-        assertTrue("Long glide must be <= 280ms: $longDur", longDur in 180L..280L)
-        assertEquals(CursorSpeedPreset.BALANCED.glideDurationMs, 230L)
-        assertEquals(180L, CursorSpeedPreset.FAST.glideDurationMs)
+        assertTrue("Short glide must be >= 140ms: $shortDur", shortDur in 140L..220L)
+        assertTrue("Long glide must be <= 220ms: $longDur", longDur in 140L..220L)
+        assertEquals(180L, CursorSpeedPreset.BALANCED.glideDurationMs)
+        assertEquals(140L, CursorSpeedPreset.FAST.glideDurationMs)
         assertTrue(CursorPathPlanner.HUMAN_TAP_GESTURE_MS in 60L..100L)
-        assertTrue(CursorPathPlanner.HUMAN_SCROLL_DRAG_MS in 220L..320L)
-        assertTrue(CursorPathPlanner.HUMAN_VERIFY_SETTLE_MS in 200L..320L)
+        assertTrue(CursorPathPlanner.HUMAN_SCROLL_DRAG_MS in 200L..320L)
+        assertTrue(CursorPathPlanner.HUMAN_VERIFY_SETTLE_MS in 100L..200L)
 
         // Slight natural overshoot mid-curve settling exactly at 1.0f
         assertEquals(0f, CursorPathPlanner.easeHumanOvershoot(0f), 0.001f)
         assertEquals(1f, CursorPathPlanner.easeHumanOvershoot(1f), 0.001f)
         assertTrue(CursorPathPlanner.easeHumanOvershoot(0.8f) > 0.99f)
+    }
+
+    @Test
+    fun duplicateDotsDisambiguatesByOrdinalPositionContextAndFlagsTrueAmbiguity() {
+        val dots = listOf(
+            // Invisible node must ALWAYS be rejected
+            CursorUiNodeInfo(
+                contentDescription = "More options",
+                isClickable = true,
+                isVisibleToUser = false,
+                contextLabel = "Hidden Ad",
+                left = 960, top = 120, right = 1040, bottom = 200
+            ),
+            // 0x0 node must ALWAYS be rejected
+            CursorUiNodeInfo(
+                contentDescription = "More options",
+                isClickable = true,
+                isVisibleToUser = true,
+                contextLabel = "Zero Bounds",
+                left = 960, top = 220, right = 960, bottom = 220
+            ),
+            // #1 visible dot (top-right)
+            CursorUiNodeInfo(
+                contentDescription = "More options",
+                isClickable = true,
+                contextLabel = "Music Mix",
+                left = 960, top = 400, right = 1040, bottom = 480
+            ),
+            // #2 visible dot (middle-right)
+            CursorUiNodeInfo(
+                contentDescription = "More options",
+                isClickable = true,
+                contextLabel = "Cricket Highlights",
+                left = 960, top = 1050, right = 1040, bottom = 1130
+            ),
+            // #3 visible dot (bottom-right)
+            CursorUiNodeInfo(
+                contentDescription = "More options",
+                isClickable = true,
+                contextLabel = "Tech News",
+                left = 960, top = 1750, right = 1040, bottom = 1830
+            )
+        )
+
+        // True ambiguous tie -> must NOT click blindly!
+        val tie = CursorHybridTargetResolver.resolveTargetDetailed(
+            query = "more options",
+            nodes = dots,
+            screenWidthPx = 1080,
+            screenHeightPx = 2400
+        )
+        assertTrue("Duplicate dots without cue must return ambiguous=true", tie.ambiguous)
+        assertEquals(3, tie.candidateCount)
+        assertEquals(null, tie.target)
+        assertTrue(tie.reason.contains("3"))
+
+        // Ordinal cue: "second more options" -> picks Cricket Highlights dot (#2)
+        val second = CursorHybridTargetResolver.resolveTargetDetailed(
+            query = "second more options",
+            nodes = dots,
+            screenWidthPx = 1080,
+            screenHeightPx = 2400
+        )
+        assertFalse(second.ambiguous)
+        assertNotNull(second.target)
+        assertEquals(1090f, second.target!!.point.y, 1f)
+
+        // Spatial cue: "bottom right more options" -> picks Tech News dot (#3)
+        val bottomRight = CursorHybridTargetResolver.resolveTargetDetailed(
+            query = "bottom right more options",
+            nodes = dots,
+            screenWidthPx = 1080,
+            screenHeightPx = 2400
+        )
+        assertFalse(bottomRight.ambiguous)
+        assertNotNull(bottomRight.target)
+        assertEquals(1790f, bottomRight.target!!.point.y, 1f)
+
+        // Context row label cue: "Cricket Highlights more options" -> picks #2
+        val byCtx = CursorHybridTargetResolver.resolveTargetDetailed(
+            query = "Cricket Highlights more options",
+            nodes = dots,
+            screenWidthPx = 1080,
+            screenHeightPx = 2400
+        )
+        assertFalse(byCtx.ambiguous)
+        assertNotNull(byCtx.target)
+        assertEquals(1090f, byCtx.target!!.point.y, 1f)
     }
 
     @Test
