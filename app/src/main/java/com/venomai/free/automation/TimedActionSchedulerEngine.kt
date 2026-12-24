@@ -334,7 +334,8 @@ object TimedActionSchedulerEngine {
                     },
                     onVoiceAlert = { msg ->
                         deliverWakeupVoiceAndAlert(appCtx, msg, isWakeupAlert = true)
-                    }
+                    },
+                    enableLiveCountdownTicks = true
                 )
 
                 val summaryDirective = buildString {
@@ -383,7 +384,8 @@ object TimedActionSchedulerEngine {
         delayFn: suspend (Long) -> Unit = { ms -> delay(ms) },
         monotonicClockMs: () -> Long = { System.nanoTime() / 1_000_000L },
         onProgress: (stepNum: Int, total: Int, label: String) -> Unit = { _, _, _ -> },
-        onVoiceAlert: (String) -> Unit = {}
+        onVoiceAlert: (String) -> Unit = {},
+        enableLiveCountdownTicks: Boolean = false
     ): Pair<List<String>, List<String>> {
         val total = steps.size
         val succeeded = mutableListOf<String>()
@@ -397,19 +399,24 @@ object TimedActionSchedulerEngine {
                 val waitStartMs = monotonicClockMs()
                 val deadlineMs = waitStartMs + waitMs
                 logInfo("CHAIN_WAIT_START step=$stepNum/$total tool='${step.toolName}' parsedDelayMs=$waitMs startMonotonicMs=$waitStartMs")
-                var fallbackElapsedMs = 0L
-                while (fallbackElapsedMs < waitMs) {
-                    val realElapsedMs = (monotonicClockMs() - waitStartMs).coerceAtLeast(0L)
-                    val remainingMs = waitMs - maxOf(realElapsedMs, fallbackElapsedMs)
-                    if (remainingMs <= 0L) break
-                    val remSec = ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(1)
-                    onProgress(stepNum, total, "Countdown ${formatDuration(remSec)} -> ${step.label}")
-                    val chunkMs = when {
-                        remainingMs <= 120_000L -> minOf(remainingMs, 1_000L)
-                        else -> minOf(remainingMs, 5_000L)
+                if (!enableLiveCountdownTicks) {
+                    onProgress(stepNum, total, "Waiting ${formatDuration(((waitMs + 999L) / 1000L).toInt())} -> ${step.label}")
+                    delayFn(waitMs)
+                } else {
+                    var fallbackElapsedMs = 0L
+                    while (fallbackElapsedMs < waitMs) {
+                        val realElapsedMs = (monotonicClockMs() - waitStartMs).coerceAtLeast(0L)
+                        val remainingMs = waitMs - maxOf(realElapsedMs, fallbackElapsedMs)
+                        if (remainingMs <= 0L) break
+                        val remSec = ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+                        onProgress(stepNum, total, "Countdown ${formatDuration(remSec)} -> ${step.label}")
+                        val chunkMs = when {
+                            remainingMs <= 120_000L -> minOf(remainingMs, 1_000L)
+                            else -> minOf(remainingMs, 5_000L)
+                        }
+                        delayFn(chunkMs)
+                        fallbackElapsedMs += chunkMs
                     }
-                    delayFn(chunkMs)
-                    fallbackElapsedMs += chunkMs
                 }
                 val waitEndMs = monotonicClockMs()
                 logInfo("CHAIN_WAIT_END step=$stepNum/$total tool='${step.toolName}' endMonotonicMs=$waitEndMs elapsedMs=${waitEndMs - waitStartMs}")
@@ -423,16 +430,20 @@ object TimedActionSchedulerEngine {
                     val waitStartMs = monotonicClockMs()
                     val deadlineMs = waitStartMs + totalWaitMs
                     logInfo("CHAIN_DELAY_STEP_START step=$stepNum/$total parsedDelayMs=$totalWaitMs startMonotonicMs=$waitStartMs")
-                    var fallbackElapsedMs = 0L
-                    while (fallbackElapsedMs < totalWaitMs) {
-                        val realElapsedMs = (monotonicClockMs() - waitStartMs).coerceAtLeast(0L)
-                        val remainingMs = totalWaitMs - maxOf(realElapsedMs, fallbackElapsedMs)
-                        if (remainingMs <= 0L) break
-                        val remSec = ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(1)
-                        onProgress(stepNum, total, "Waiting ${formatDuration(remSec)}...")
-                        val chunkMs = if (remainingMs <= 120_000L) minOf(remainingMs, 1_000L) else minOf(remainingMs, 5_000L)
-                        delayFn(chunkMs)
-                        fallbackElapsedMs += chunkMs
+                    if (!enableLiveCountdownTicks) {
+                        delayFn(totalWaitMs)
+                    } else {
+                        var fallbackElapsedMs = 0L
+                        while (fallbackElapsedMs < totalWaitMs) {
+                            val realElapsedMs = (monotonicClockMs() - waitStartMs).coerceAtLeast(0L)
+                            val remainingMs = totalWaitMs - maxOf(realElapsedMs, fallbackElapsedMs)
+                            if (remainingMs <= 0L) break
+                            val remSec = ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+                            onProgress(stepNum, total, "Waiting ${formatDuration(remSec)}...")
+                            val chunkMs = if (remainingMs <= 120_000L) minOf(remainingMs, 1_000L) else minOf(remainingMs, 5_000L)
+                            delayFn(chunkMs)
+                            fallbackElapsedMs += chunkMs
+                        }
                     }
                     val waitEndMs = monotonicClockMs()
                     logInfo("CHAIN_DELAY_STEP_END step=$stepNum/$total endMonotonicMs=$waitEndMs elapsedMs=${waitEndMs - waitStartMs}")
