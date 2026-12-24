@@ -44,7 +44,7 @@ object WhatsAppVoiceNoteController {
             it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
                 it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
         }
-        val callActive = am.mode == AudioManager.MODE_IN_CALL
+        val callActive = am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_RINGTONE
         val silent = am.ringerMode == AudioManager.RINGER_MODE_SILENT
         return WhatsAppVoiceNoteEngine.evaluateSafety(
             isPaidOrAdmin = isPaidOrAdmin,
@@ -79,6 +79,7 @@ object WhatsAppVoiceNoteController {
         }
 
         val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val prevMode = am.mode
         val prevVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
         val maxVolume = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         @Suppress("DEPRECATION")
@@ -95,6 +96,10 @@ object WhatsAppVoiceNoteController {
             @Suppress("DEPRECATION")
             am.isSpeakerphoneOn = true
 
+            if (prevMode == AudioManager.MODE_IN_COMMUNICATION) {
+                runCatching { am.mode = AudioManager.MODE_NORMAL }
+                kotlinx.coroutines.delay(450L)
+            }
             val locked = VenomAccessibilityService.performHoldAndLockWhatsAppMic()
             if (!locked) {
                 finalStatus = "MIC_NOT_FOUND"
@@ -123,6 +128,7 @@ object WhatsAppVoiceNoteController {
             }
         } finally {
             runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, prevVolume, 0) }
+            runCatching { if (am.mode != prevMode) am.mode = prevMode }
             @Suppress("DEPRECATION")
             runCatching { am.isSpeakerphoneOn = prevSpeaker }
 
