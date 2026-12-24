@@ -397,8 +397,10 @@ object TimedActionSchedulerEngine {
                 val waitStartMs = monotonicClockMs()
                 val deadlineMs = waitStartMs + waitMs
                 logInfo("CHAIN_WAIT_START step=$stepNum/$total tool='${step.toolName}' parsedDelayMs=$waitMs startMonotonicMs=$waitStartMs")
-                while (true) {
-                    val remainingMs = deadlineMs - monotonicClockMs()
+                var fallbackElapsedMs = 0L
+                while (fallbackElapsedMs < waitMs) {
+                    val realElapsedMs = (monotonicClockMs() - waitStartMs).coerceAtLeast(0L)
+                    val remainingMs = waitMs - maxOf(realElapsedMs, fallbackElapsedMs)
                     if (remainingMs <= 0L) break
                     val remSec = ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(1)
                     onProgress(stepNum, total, "Countdown ${formatDuration(remSec)} -> ${step.label}")
@@ -407,6 +409,7 @@ object TimedActionSchedulerEngine {
                         else -> minOf(remainingMs, 5_000L)
                     }
                     delayFn(chunkMs)
+                    fallbackElapsedMs += chunkMs
                 }
                 val waitEndMs = monotonicClockMs()
                 logInfo("CHAIN_WAIT_END step=$stepNum/$total tool='${step.toolName}' endMonotonicMs=$waitEndMs elapsedMs=${waitEndMs - waitStartMs}")
@@ -420,13 +423,16 @@ object TimedActionSchedulerEngine {
                     val waitStartMs = monotonicClockMs()
                     val deadlineMs = waitStartMs + totalWaitMs
                     logInfo("CHAIN_DELAY_STEP_START step=$stepNum/$total parsedDelayMs=$totalWaitMs startMonotonicMs=$waitStartMs")
-                    while (true) {
-                        val remainingMs = deadlineMs - monotonicClockMs()
+                    var fallbackElapsedMs = 0L
+                    while (fallbackElapsedMs < totalWaitMs) {
+                        val realElapsedMs = (monotonicClockMs() - waitStartMs).coerceAtLeast(0L)
+                        val remainingMs = totalWaitMs - maxOf(realElapsedMs, fallbackElapsedMs)
                         if (remainingMs <= 0L) break
                         val remSec = ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(1)
                         onProgress(stepNum, total, "Waiting ${formatDuration(remSec)}...")
                         val chunkMs = if (remainingMs <= 120_000L) minOf(remainingMs, 1_000L) else minOf(remainingMs, 5_000L)
                         delayFn(chunkMs)
+                        fallbackElapsedMs += chunkMs
                     }
                     val waitEndMs = monotonicClockMs()
                     logInfo("CHAIN_DELAY_STEP_END step=$stepNum/$total endMonotonicMs=$waitEndMs elapsedMs=${waitEndMs - waitStartMs}")
