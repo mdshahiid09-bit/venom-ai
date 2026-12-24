@@ -93,7 +93,7 @@ class DeviceToolsExecutor(
             "set_dnd", "set_ringer_mode", "take_screenshot", "open_settings", "set_alarm",
             "set_timer", "mute_volume", "unmute_volume", "toggle_flashlight", "launch_app"
         )
-        val toolKeyNorm = toolName.trim().lowercase()
+        val toolKeyNorm = name.trim().lowercase()
         if (toolKeyNorm in syncActionTools) {
             runCatching { com.venomai.free.data.live.LiveSpeechPlaybackSync.awaitSpeechFinished() }
         }
