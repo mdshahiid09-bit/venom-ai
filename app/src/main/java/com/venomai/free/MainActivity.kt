@@ -531,7 +531,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
     BackHandler(enabled = uiState.currentScreen != AppScreen.Splash) {
         when {
             uiState.currentScreen != AppScreen.Main -> viewModel.navigateBack()
-            uiState.activeTab != MainTab.HOME -> viewModel.selectTab(MainTab.HOME)
+            uiState.activeTab != MainTab.HOME -> { com.venomai.free.ui.screens.VenomCategoryHubState.resetAll(); viewModel.selectTab(MainTab.HOME) }
             else -> onDoubleBackExit()
         }
     }

@@ -41,7 +41,7 @@ fun MenuHubScreen(
     telegramBadge: String = "PRO",
     extraBottomPadding: androidx.compose.ui.unit.Dp = 16.dp
 ) {
-    var selectedCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedCategoryId = VenomCategoryHubState.menuCategoryId
 
     val systemCount = if (isVerifiedMasterAdmin) 5 else 4
     val categories = listOf(
@@ -126,7 +126,7 @@ fun MenuHubScreen(
     val activeCategory = categories.firstOrNull { it.id == selectedCategoryId }
 
     BackHandler(enabled = activeCategory != null) {
-        selectedCategoryId = null
+        VenomCategoryHubState.menuCategoryId = null
     }
 
     val flags = uiState.rtdbState.snapshot.featureFlags
@@ -136,7 +136,7 @@ fun MenuHubScreen(
         title = activeCategory?.title ?: "Command Modules",
         subtitle = activeCategory?.subtitle ?: "Dedicated production sections & upgrade hub",
         onBack = if (activeCategory != null) {
-            { selectedCategoryId = null }
+            { VenomCategoryHubState.menuCategoryId = null }
         } else {
             onBack
         },
@@ -158,7 +158,7 @@ fun MenuHubScreen(
                     title = category.title,
                     subtitle = category.subtitle,
                     badge = category.badge,
-                    onClick = { selectedCategoryId = category.id }
+                    onClick = { VenomCategoryHubState.menuCategoryId = category.id }
                 )
             }
         } else {
