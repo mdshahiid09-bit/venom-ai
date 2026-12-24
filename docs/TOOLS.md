@@ -45,7 +45,6 @@
 | 30 | `list_memories` | Memory & Recall | `DEVICE_TOOLS_EXECUTOR` | None | Compact Live | List all saved Smart Memories. |
 | 31 | `search_past_sessions` | Memory & Recall | `DEVICE_TOOLS_EXECUTOR` | None | Dynamic Gateway | Search encrypted past chat/voice sessions for prior facts. |
 | 32 | `send_whatsapp_message` | Communication | `DEVICE_TOOLS_EXECUTOR` | READ_CONTACTS / Accessibility | Compact Live | Send WhatsApp message via Linked Device bridge or Android WhatsApp app. |
-| 32B | `send_whatsapp_ai_voice_note` | Communication | `DEVICE_TOOLS_EXECUTOR` | Accessibility / PRO+ | Dynamic Gateway | Record and send a real WhatsApp audio voice note by holding the mic button, locking, and speaking with Venom AI own voice (NOT text). |
 | 33 | `search_contact` | Communication | `DEVICE_TOOLS_EXECUTOR` | READ_CONTACTS | Compact Live | Search phone contacts by name or number. |
 | 34 | `call_contact` | Communication | `DEVICE_TOOLS_EXECUTOR` | CALL_PHONE / READ_CONTACTS | Compact Live | Place a phone call to a confirmed contact or number. |
 | 35 | `get_recent_notifications` | Communication | `DEVICE_TOOLS_EXECUTOR` | NOTIFICATION_LISTENER | Dynamic Gateway | Read recent device notifications via Notification Listener. |
@@ -112,5 +111,6 @@
 | 96 | `admin_user_plan_inspector` | Master Admin | `ADMIN_HANDLER` | VERIFIED_MASTER_ADMIN | Dynamic Gateway | Inspect live RTDB user/plan/license analytics (Master Admin only). |
 | 97 | `admin_export_diagnostics` | Master Admin | `ADMIN_HANDLER` | VERIFIED_MASTER_ADMIN | Dynamic Gateway | Export redacted diagnostic JSON snapshot (Master Admin only). |
 | 98 | `dynamic_tool_gateway` | Dynamic Router | `DYNAMIC_GATEWAY` | Target-tool-dependent | Compact Live | Search and execute any Venom AI tool not listed directly in the compact Live tool set (supports action='search' or action='run'). |
+| 99 | `send_whatsapp_ai_voice_note` | Communication | `DEVICE_TOOLS_EXECUTOR` | Accessibility / PRO+ | Dynamic Gateway | Record and send a real WhatsApp audio voice note by holding the mic button, locking, and speaking with Venom AI own voice (NOT text). |
 
 > **Internal Router (Not Exposed to Gemini Live):** `queue_step_router` (`data/queue/QueueStepRouter.kt`) maps queued step types strictly to real read-only tools (`get_battery`, `get_device_info`, `get_storage_info`, `get_network_info`, `smart_thermal_cooling_guard`). Risky types (`DELETE`, `SEND`, `INSTALL`, `MOVE`) are blocked with `BLOCKED_PENDING_CONFIRM`.

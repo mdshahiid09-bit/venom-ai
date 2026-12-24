@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "policy": "ZERO_TAMPER_MAX_STRICT",
-  "updated_at_utc": "2026-12-24T18:13:43Z",
+  "updated_at_utc": "2026-12-24T18:20:04Z",
   "app_version": {
     "version_name": "1.0.447",
     "version_code": 448
@@ -377,8 +377,8 @@
       "tests": [],
       "files": {
         "docs/TOOLS.md": {
-          "sha256": "57df3a9780c75b6171930839909964c1dc4572085ddfc120a55bd73d747f812c",
-          "bytes": 18610,
+          "sha256": "8bb8ac23c79ab3f4fd5123d74a8a6e23b50ccfbf0da8f3491dbd93dadf758a6d",
+          "bytes": 18609,
           "lines": 116
         },
         "docs/rtdb_contract.json": {
