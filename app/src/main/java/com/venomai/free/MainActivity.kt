@@ -525,9 +525,19 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
     }
 
     val onDoubleBackExit = com.venomai.free.ui.components.rememberDoubleBackExit(
-        onExit = { (context as? android.app.Activity)?.finish() }
+        onExit = {
+            com.venomai.free.ui.screens.VenomCategoryHubState.resetAll()
+            com.venomai.free.ui.screens.SectionScrollRegistry.clearAll()
+            (context as? android.app.Activity)?.finish()
+        }
     )
     // Unified BackHandler: Sub-screen -> previous screen | Non-Home tab -> Home | Home -> 2s double-tap exit
+    LaunchedEffect(uiState.currentScreen) {
+        if (uiState.currentScreen == AppScreen.Splash) {
+            com.venomai.free.ui.screens.VenomCategoryHubState.resetAll()
+            com.venomai.free.ui.screens.SectionScrollRegistry.clearAll()
+        }
+    }
     BackHandler(enabled = uiState.currentScreen != AppScreen.Splash) {
         when {
             uiState.currentScreen != AppScreen.Main -> viewModel.navigateBack()

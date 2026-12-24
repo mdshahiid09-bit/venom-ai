@@ -87,6 +87,12 @@ internal object SectionScrollRegistry {
 
     fun getTab(key: String, default: Int = 0): Int = tabIndices[key] ?: default
     fun putTab(key: String, tab: Int) { tabIndices[key] = tab.coerceAtLeast(0) }
+
+    fun clearAll() {
+        positions.clear()
+        lazyPositions.clear()
+        tabIndices.clear()
+    }
 }
 
 @Composable
