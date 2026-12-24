@@ -627,4 +627,80 @@ class CursorEngineTest {
         assertTrue("Draft typing step must run even when text contains 'pay'/'send'", "wa_type_draft" in executedIds)
         assertFalse("Send button must NEVER be clicked silently", "wa_send_confirm_gate" in executedIds)
     }
+
+    @Test
+    fun turnTakingTouchShieldLifecycleEnforcesDetachPassThroughAndWatchdog() {
+        val shield = CursorTurnTakingShieldController(watchdogTimeoutMs = 65_000L)
+        assertEquals(CursorShieldState.DETACHED, shield.state)
+        assertFalse(shield.isAttached())
+
+        // Active task acquires blocking shield
+        assertTrue(shield.acquire(nowMs = 1_000L))
+        assertEquals(CursorShieldState.SHIELD_BLOCKING, shield.state)
+        assertTrue(shield.isAttached())
+        assertEquals(1, shield.attachCount)
+
+        // During Venom's own dispatchGesture(), shield switches to pass-through so Android 15 routes gesture to app
+        assertTrue(shield.beginGesturePassThrough())
+        assertEquals(CursorShieldState.SHIELD_GESTURE_PASSTHROUGH, shield.state)
+        assertTrue(shield.endGesturePassThrough())
+        assertEquals(CursorShieldState.SHIELD_BLOCKING, shield.state)
+
+        // Watchdog triggers at >= 65s so screen can NEVER stay stuck unclickable
+        assertFalse(shield.shouldWatchdogRelease(nowMs = 65_999L))
+        assertTrue(shield.shouldWatchdogRelease(nowMs = 66_000L))
+
+        // Guaranteed detach on complete / error / cancel / "Ruko" / watchdog
+        assertTrue(shield.release(nowMs = 66_000L))
+        assertEquals(CursorShieldState.DETACHED, shield.state)
+        assertFalse(shield.isAttached())
+        assertEquals(1, shield.detachCount)
+
+        // Calling beginGesturePassThrough when detached is safely a no-op
+        assertFalse(shield.beginGesturePassThrough())
+        assertEquals(CursorShieldState.DETACHED, shield.state)
+    }
+
+    @Test
+    fun youtubeSearchMatchesEnglishHindiResourceIdsAndSkipsShortsAndAds() {
+        val hindiSearchNodes = listOf(
+            CursorUiNodeInfo(contentDescription = "खोजें", isClickable = true, left = 840, top = 80, right = 950, bottom = 190)
+        )
+        val hindiHit = CursorHybridTargetResolver.resolveTarget("search", hindiSearchNodes, 1080, 2400, "com.google.android.youtube")
+        assertNotNull("Must match Hindi YouTube search icon 'खोजें'", hindiHit)
+        assertEquals(895f, hindiHit!!.point.x, 0.5f)
+
+        val resIdNodes = listOf(
+            CursorUiNodeInfo(viewId = "com.google.android.youtube:id/menu_item_search", isClickable = true, left = 820, top = 90, right = 940, bottom = 200)
+        )
+        val idHit = CursorHybridTargetResolver.resolveTarget("search", resIdNodes, 1080, 2400, "com.google.android.youtube")
+        assertNotNull("Must match YouTube resource ID menu_item_search", idHit)
+        assertEquals(CursorTargetSource.UI_TREE, idHit!!.source)
+
+        // Heuristic fallback when UI tree completely lacks search icon
+        val heuristic = CursorHybridTargetResolver.resolveTarget("search", emptyList(), 1080, 2400, "com.google.android.youtube")
+        assertNotNull(heuristic)
+        assertEquals(CursorTargetSource.ICON_HEURISTIC, heuristic!!.source)
+
+        // First non-ad video skips BOTH Shorts shelf and Sponsored ad cards
+        val searchResults = listOf(
+            CursorUiNodeInfo(text = "Sponsored · Sale 50% off", isClickable = true, left = 20, top = 400, right = 1040, bottom = 740),
+            CursorUiNodeInfo(text = "Shorts · Funny Clip", isClickable = true, left = 20, top = 760, right = 1040, bottom = 1080),
+            CursorUiNodeInfo(text = "Arijit Singh - Tum Hi Ho", isClickable = true, left = 20, top = 1100, right = 1040, bottom = 1520)
+        )
+        val firstReal = CursorUniversalTaskRouter.selectFirstNonAdNode(searchResults, 1080, 2400)
+        assertNotNull(firstReal)
+        assertEquals("Arijit Singh - Tum Hi Ho", firstReal!!.label)
+
+        // Verify errorCodeHint and waitForResultsMs are wired for YouTube & Chrome plans
+        val ytPlan = CursorUniversalTaskRouter.buildYouTubePlan("play", "Arijit Singh song")
+        assertEquals("search_icon_not_found", ytPlan[0].errorCodeHint)
+        assertEquals("search_input_not_focused", ytPlan[1].errorCodeHint)
+        assertEquals(3_000L, ytPlan[2].waitForResultsMs)
+        assertEquals("result_not_found", ytPlan[2].errorCodeHint)
+
+        val chromePlan = CursorUniversalTaskRouter.buildWebSearchPlan("weather Delhi")
+        assertEquals("search_icon_not_found", chromePlan[0].errorCodeHint)
+        assertEquals(3_000L, chromePlan[2].waitForResultsMs)
+    }
 }

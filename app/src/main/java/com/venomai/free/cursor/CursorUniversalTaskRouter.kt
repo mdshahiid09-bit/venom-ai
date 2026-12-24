@@ -44,7 +44,7 @@ object CursorUniversalTaskRouter {
     private const val PKG_YOUTUBE_MUSIC = "com.google.android.apps.youtube.music"
     private const val PKG_CHROME = "com.android.chrome"
 
-    private val adKeywords = listOf("sponsored", "promoted", "ad ·", "ad •", "skip in", "advertisement")
+    private val adKeywords = listOf("sponsored", "promoted", "ad ·", "ad •", "skip in", "advertisement", "shorts")
 
     private val hindiRandomSongs = listOf(
         "Kesariya Arijit Singh official video",
@@ -110,14 +110,16 @@ object CursorUniversalTaskRouter {
                         actionType = CursorActionType.TAP,
                         label = "Search",
                         targetText = "search",
-                        fallbackLabels = listOf("search youtube", "search video", "magnifying")
+                        fallbackLabels = listOf("search youtube", "खोजें", "सर्च", "menu_item_search", "search_button", "search_icon", "search_box"),
+                        errorCodeHint = "search_icon_not_found"
                     ),
                     CursorActionStep(
                         id = "yt_type_query",
                         actionType = CursorActionType.TYPE_TEXT,
                         label = "Type search query",
                         targetText = resolvedQuery,
-                        submitAfterType = true
+                        submitAfterType = true,
+                        errorCodeHint = "search_input_not_focused"
                     ),
                     CursorActionStep(
                         id = "yt_first_result",
@@ -125,7 +127,9 @@ object CursorUniversalTaskRouter {
                         label = "First video",
                         targetText = "first video",
                         isFirstNonAdPick = true,
-                        fallbackLabels = listOf("video", "play")
+                        waitForResultsMs = 3_000L,
+                        fallbackLabels = listOf("video", "play"),
+                        errorCodeHint = "result_not_found"
                     )
                 )
             }
@@ -223,21 +227,25 @@ object CursorUniversalTaskRouter {
                 actionType = CursorActionType.TAP,
                 label = "Search bar",
                 targetText = "search or type web address",
-                fallbackLabels = listOf("search or type url", "address bar", "search box", "search")
+                fallbackLabels = listOf("search or type url", "url_bar", "address bar", "search_box", "खोजें", "सर्च", "search"),
+                errorCodeHint = "search_icon_not_found"
             ),
             CursorActionStep(
                 id = "web_type_query",
                 actionType = CursorActionType.TYPE_TEXT,
                 label = "Type web query",
                 targetText = clean,
-                submitAfterType = true
+                submitAfterType = true,
+                errorCodeHint = "search_input_not_focused"
             ),
             CursorActionStep(
                 id = "web_first_result",
                 actionType = CursorActionType.TAP,
                 label = "First result",
                 targetText = "first result",
-                isFirstNonAdPick = true
+                isFirstNonAdPick = true,
+                waitForResultsMs = 3_000L,
+                errorCodeHint = "result_not_found"
             )
         ).take(CursorPathPlanner.MAX_STEPS)
     }
@@ -261,13 +269,15 @@ object CursorUniversalTaskRouter {
                 actionType = CursorActionType.TAP,
                 label = "Search",
                 targetText = "search",
-                fallbackLabels = listOf("ask meta ai or search", "search chats", "search")
+                fallbackLabels = listOf("ask meta ai or search", "search chats", "search_button", "search_icon", "खोजें", "सर्च", "search"),
+                errorCodeHint = "search_icon_not_found"
             )
             steps += CursorActionStep(
                 id = "wa_type_recipient",
                 actionType = CursorActionType.TYPE_TEXT,
                 label = "Type contact name",
-                targetText = cleanRecipient
+                targetText = cleanRecipient,
+                errorCodeHint = "search_input_not_focused"
             )
             steps += CursorActionStep(
                 id = "wa_open_chat",
@@ -387,11 +397,12 @@ object CursorUniversalTaskRouter {
     private suspend fun launchPackageAndWait(
         context: Context,
         packageNames: List<String>,
-        maxWaitMs: Long = 1_500L
+        maxWaitMs: Long = 3_500L
     ): String? {
         val currentPkg = VenomAccessibilityService.getCurrentForegroundPackage()
         if (packageNames.any { currentPkg.equals(it, ignoreCase = true) }) {
-            return currentPkg
+            val readyNodes = VenomAccessibilityService.snapshotUiNodesForCursor(maxNodes = 60)
+            if (readyNodes.any { it.isClickable }) return currentPkg
         }
         val pm = context.packageManager
         val chosenPkg = packageNames.firstOrNull { pkg ->
@@ -411,10 +422,16 @@ object CursorUniversalTaskRouter {
             waited += 150L
             val fg = VenomAccessibilityService.getCurrentForegroundPackage()
             if (fg.equals(chosenPkg, ignoreCase = true)) {
-                return fg
+                val nodes = VenomAccessibilityService.snapshotUiNodesForCursor(maxNodes = 60)
+                if (nodes.any { it.isClickable }) {
+                    android.util.Log.i("VenomCursor", "app ready pkg=$fg after ${waited}ms clickableNodes=${nodes.count { it.isClickable }}")
+                    return fg
+                }
             }
         }
-        return chosenPkg
+        val finalFg = VenomAccessibilityService.getCurrentForegroundPackage()
+        android.util.Log.w("VenomCursor", "app_not_foreground target=$chosenPkg actual=$finalFg after ${maxWaitMs}ms")
+        return if (packageNames.any { finalFg.equals(it, ignoreCase = true) }) finalFg else null
     }
 
     suspend fun executeYouTubeCursorFlow(
@@ -442,7 +459,7 @@ object CursorUniversalTaskRouter {
                 status = CursorTaskStatus.FAILED,
                 stepsExecuted = 0,
                 retriesUsed = 0,
-                message = "Could not open YouTube app on this device."
+                message = "YouTube foreground mein load nahi hua. [code=youtube_not_foreground]"
             )
         }
 
@@ -482,7 +499,7 @@ object CursorUniversalTaskRouter {
                 status = CursorTaskStatus.FAILED,
                 stepsExecuted = 0,
                 retriesUsed = 0,
-                message = "Chrome browser is not installed or could not be opened."
+                message = "Chrome browser foreground mein load nahi hua. [code=app_not_foreground:chrome]"
             )
         }
 
@@ -539,7 +556,7 @@ object CursorUniversalTaskRouter {
                 status = CursorTaskStatus.FAILED,
                 stepsExecuted = 0,
                 retriesUsed = 0,
-                message = "WhatsApp app is not installed or could not be opened."
+                message = "WhatsApp foreground mein load nahi hua. [code=app_not_foreground:whatsapp]"
             )
         }
 

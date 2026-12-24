@@ -365,6 +365,8 @@ object CursorActionCoordinator {
         var cachedResolved: CursorResolutionResult? = null
         var preActionSignature = 0
         var skipWakeTapThisStep = false
+        var lastErrorCode = ""
+        android.util.Log.i("VenomCursor", "START task='$taskTitle' pkg='$appBrief' steps=${steps.size}")
 
         fun resolveStepTarget(step: CursorActionStep, nodes: List<CursorUiNodeInfo>): CursorResolutionResult {
             if (step.isFirstNonAdPick) {
@@ -372,7 +374,7 @@ object CursorActionCoordinator {
                 return if (firstCard != null) {
                     CursorResolutionResult(target = firstCard, candidateCount = 1)
                 } else {
-                    CursorResolutionResult(target = null, reason = "No non-ad result found yet.")
+                    CursorResolutionResult(target = null, reason = "result_not_found")
                 }
             }
             val queries = buildList {
@@ -477,8 +479,19 @@ object CursorActionCoordinator {
 
                         // Cache ONE UI-tree snapshot per step and resolve with duplicate disambiguation
                         cachedNodes = VenomAccessibilityService.snapshotUiNodesForCursor()
+                        // For search results step, poll every 150ms until non-ad result cards finish loading
+                        if (step.isFirstNonAdPick && step.waitForResultsMs > 0L) {
+                            val pollStart = System.currentTimeMillis()
+                            while (System.currentTimeMillis() - pollStart < step.waitForResultsMs) {
+                                val probe = CursorUniversalTaskRouter.selectFirstNonAdNode(cachedNodes, w, h)
+                                if (probe != null) break
+                                delay(150L)
+                                cachedNodes = VenomAccessibilityService.snapshotUiNodesForCursor()
+                            }
+                        }
                         preActionSignature = uiTreeSignature(cachedNodes)
                         skipWakeTapThisStep = false
+                        lastErrorCode = ""
 
                         if (step.optionalWakeControls) {
                             val alreadyVisible = resolveStepTarget(step, cachedNodes).target != null
@@ -512,11 +525,15 @@ object CursorActionCoordinator {
                         val res = resolveStepTarget(step, cachedNodes)
                         cachedResolved = res
                         if (res.ambiguous) {
-                            // Never glide/click blindly on an ambiguous duplicate tie
+                            android.util.Log.i("VenomCursor", "step='${step.label}' ambiguous count=${res.candidateCount}")
                             return@runPlan true
                         }
                         val target = res.target
                         if (target != null) {
+                            android.util.Log.i(
+                                "VenomCursor",
+                                "step='${step.label}' matched='${target.label}' src=${target.source} xy=(${target.point.x.toInt()},${target.point.y.toInt()})"
+                            )
                             LiveCursorOverlayController.animateGlideTo(
                                 context = appCtx,
                                 target = target.point,
@@ -525,6 +542,8 @@ object CursorActionCoordinator {
                                 playRippleAtEnd = step.actionType == CursorActionType.TAP || step.actionType == CursorActionType.LONG_PRESS
                             )
                         } else {
+                            if (step.errorCodeHint.isNotBlank()) lastErrorCode = step.errorCodeHint
+                            android.util.Log.w("VenomCursor", "step='${step.label}' target=null nodes=${cachedNodes.size} hint='$lastErrorCode'")
                             true
                         }
                     },
@@ -533,6 +552,7 @@ object CursorActionCoordinator {
                             return@runPlan VerifiedOutcomeType.VERIFIED_SUCCESS
                         }
                         if (!VenomAccessibilityService.isRunning()) {
+                            lastErrorCode = "accessibility_disabled"
                             return@runPlan VerifiedOutcomeType.NEEDS_PERMISSION
                         }
                         val res = cachedResolved
@@ -547,27 +567,42 @@ object CursorActionCoordinator {
                                 } else {
                                     val resolved = res?.target
                                     if (resolved != null) {
-                                        VenomAccessibilityService.dispatchCursorTapGesture(
+                                        val outcome = VenomAccessibilityService.dispatchCursorTapGestureAwait(
                                             x = resolved.point.x,
                                             y = resolved.point.y,
                                             durationMs = CursorPathPlanner.HUMAN_TAP_GESTURE_MS
                                         )
+                                        if (outcome != CursorGestureOutcome.COMPLETED) {
+                                            lastErrorCode = "gesture_cancelled"
+                                        }
+                                        outcome == CursorGestureOutcome.COMPLETED
                                     } else {
-                                        VenomAccessibilityService.performScreenActionDetailed(
-                                            action = "tap",
-                                            targetLabel = step.targetText.takeIf { it.isNotBlank() }
-                                        ).success
+                                        if (step.isFirstNonAdPick) {
+                                            lastErrorCode = "result_not_found"
+                                            false
+                                        } else {
+                                            val fallback = VenomAccessibilityService.performScreenActionDetailed(
+                                                action = "tap",
+                                                targetLabel = step.targetText.takeIf { it.isNotBlank() }
+                                            ).success
+                                            if (!fallback && step.errorCodeHint.isNotBlank()) {
+                                                lastErrorCode = step.errorCodeHint
+                                            }
+                                            fallback
+                                        }
                                     }
                                 }
                             }
                             CursorActionType.LONG_PRESS -> {
                                 val resolved = res?.target
                                 if (resolved != null) {
-                                    VenomAccessibilityService.dispatchCursorTapGesture(
+                                    val outcome = VenomAccessibilityService.dispatchCursorTapGestureAwait(
                                         x = resolved.point.x,
                                         y = resolved.point.y,
                                         durationMs = 520L
                                     )
+                                    if (outcome != CursorGestureOutcome.COMPLETED) lastErrorCode = "gesture_cancelled"
+                                    outcome == CursorGestureOutcome.COMPLETED
                                 } else false
                             }
                             CursorActionType.SCROLL_DOWN,
@@ -594,13 +629,19 @@ object CursorActionCoordinator {
                                 allOk
                             }
                             CursorActionType.TYPE_TEXT -> {
-                                val typed = VenomAccessibilityService.performScreenActionDetailed(
-                                    action = "type",
-                                    text = step.targetText
-                                ).success
-                                if (typed && step.submitAfterType) {
+                                val typed = VenomAccessibilityService.waitAndTypeIntoInput(step.targetText, maxWaitMs = 2_500L) ||
+                                    VenomAccessibilityService.performScreenActionDetailed(
+                                        action = "type",
+                                        text = step.targetText
+                                    ).success
+                                if (!typed) {
+                                    lastErrorCode = step.errorCodeHint.ifBlank { "search_input_not_focused" }
+                                } else if (step.submitAfterType) {
                                     delay(90L)
-                                    VenomAccessibilityService.submitFocusedInput()
+                                    val submitted = VenomAccessibilityService.submitFocusedInput()
+                                    if (!submitted) {
+                                        lastErrorCode = "search_submit_failed"
+                                    }
                                 }
                                 typed
                             }
@@ -649,8 +690,14 @@ object CursorActionCoordinator {
             if (result.status == CursorTaskStatus.COMPLETED || result.status == CursorTaskStatus.CAP_REACHED) {
                 LiveCursorOverlayController.setStatus(appCtx, CursorState.IDLE, "Ready")
             }
-            result
+            android.util.Log.i("VenomCursor", "END task='$taskTitle' status=${result.status} steps=${result.stepsExecuted} err='$lastErrorCode'")
+            if (result.status == CursorTaskStatus.FAILED && lastErrorCode.isNotBlank()) {
+                result.copy(message = "${result.message} [code=$lastErrorCode]")
+            } else {
+                result
+            }
         } finally {
+            // HARD GUARANTEE: turn-taking touch shield is ALWAYS released when task ends/fails/cancels!
             LiveCursorOverlayController.setActiveTaskRunning(appCtx, false)
         }
     }

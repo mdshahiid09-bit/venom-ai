@@ -149,8 +149,16 @@ data class CursorActionStep(
     val submitAfterType: Boolean = false,
     val optionalWakeControls: Boolean = false,
     val isFirstNonAdPick: Boolean = false,
-    val fallbackLabels: List<String> = emptyList()
+    val fallbackLabels: List<String> = emptyList(),
+    val waitForResultsMs: Long = 0L,
+    val errorCodeHint: String = ""
 )
+
+enum class CursorGestureOutcome {
+    COMPLETED,
+    CANCELLED,
+    FAILED_START
+}
 
 enum class CursorTaskStatus {
     COMPLETED,

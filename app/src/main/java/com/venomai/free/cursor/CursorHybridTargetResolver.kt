@@ -10,7 +10,12 @@ import kotlin.math.hypot
  */
 object CursorHybridTargetResolver {
 
-    private val searchSynonyms = listOf("search", "khoj", "find", "magnifying", "explore", "query")
+    private val searchSynonyms = listOf(
+        "search", "khoj", "खोजें", "खोज", "सर्च", "find", "magnifying", "explore", "query"
+    )
+    private val searchViewIdTokens = listOf(
+        "menu_item_search", "search_button", "search_icon", "search_box", "search_edit_text", "search_bar", "search_src_text"
+    )
     private val menuDotSynonyms = listOf("more options", "more", "menu", "dots", "three dots", "options", "⋮", "overflow")
 
     private val ordinalRules: List<Pair<List<String>, Int>> = listOf(
@@ -92,7 +97,7 @@ object CursorHybridTargetResolver {
     }
 
     private fun extractCoreTokens(q: String): List<String> =
-        q.split(Regex("[^a-z0-9⋮]+"))
+        q.split(Regex("[^\\p{L}\\p{M}\\p{N}⋮]+"))
             .map { it.trim() }
             .filter { it.isNotEmpty() && it !in cueStopWords }
 
@@ -135,6 +140,7 @@ object CursorHybridTargetResolver {
             )
         }
 
+        // Keep Hindi & Unicode tokens alongside ASCII so labels like "खोजें" / "सर्च" resolve cleanly
         val cleanQuery = query.trim().lowercase(Locale.ROOT)
         if (cleanQuery.isNotEmpty() && nodes.isNotEmpty()) {
             val ordinalIdx = parseOrdinalIndex(cleanQuery)
@@ -172,9 +178,12 @@ object CursorHybridTargetResolver {
                         menuDotSynonyms.any { d.contains(it) || t.contains(it) || id.contains(it) }
                         ) -> base += 72
                     isSearchQuery && (
+                        searchViewIdTokens.any { id.contains(it) }
+                        ) -> base += 78
+                    isSearchQuery && (
                         searchSynonyms.any { d.contains(it) || t.contains(it) || id.contains(it) } ||
                             (n.isEditable && id.contains("query"))
-                        ) -> base += 60
+                        ) -> base += 64
                 }
                 if (base == 0) continue
 
