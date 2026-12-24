@@ -87,6 +87,16 @@ class DeviceToolsExecutor(
         phase1Executor?.let { p1 ->
             if (p1.supports(name)) return p1.execute(name, args)
         }
+        // Universal speak-first sync for immediate device action tools (skips set_torch which already awaits, and skips read-only tools)
+        val syncActionTools = setOf(
+            "set_volume", "set_brightness", "open_app", "toggle_wifi", "toggle_bluetooth",
+            "set_dnd", "set_ringer_mode", "take_screenshot", "open_settings", "set_alarm",
+            "set_timer", "mute_volume", "unmute_volume", "toggle_flashlight", "launch_app"
+        )
+        val toolKeyNorm = name.trim().lowercase()
+        if (toolKeyNorm in syncActionTools) {
+            runCatching { com.venomai.free.data.live.LiveSpeechPlaybackSync.awaitSpeechFinished() }
+        }
         return when (name) {
             "set_torch" -> executeSetTorch(args)
             "get_time" -> executeGetTime()
