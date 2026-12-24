@@ -267,7 +267,7 @@ object WhatsAppGeminiVoicePlayer {
         var totalFramesWritten = 0L
         var completedCleanly = false
 
-        try {
+        return try {
             var offset = 0
             while (offset < alignedLen) {
                 if (isCancelled()) return false

@@ -47,6 +47,16 @@ class VenomAccessibilityService : AccessibilityService() {
         SERVICE_NOT_RUNNING
     }
 
+    enum class WhatsAppMicLockResult {
+        LOCKED,
+        SERVICE_NOT_RUNNING,
+        NOT_IN_WHATSAPP,
+        CALL_ERROR_POPUP,
+        MIC_NOT_FOUND,
+        GESTURE_CANCELLED,
+        NOT_LOCKED
+    }
+
     enum class PlayStoreInstallResult {
         INSTALL_STARTED,
         ALREADY_INSTALLED,
@@ -1104,16 +1114,6 @@ class VenomAccessibilityService : AccessibilityService() {
             instance?.let { it.mainHandler.removeCallbacks(it.ytSubPoller) }
             ytSubDeferred?.complete(res)
             ytSubDeferred = null
-        }
-
-        enum class WhatsAppMicLockResult {
-            LOCKED,
-            SERVICE_NOT_RUNNING,
-            NOT_IN_WHATSAPP,
-            CALL_ERROR_POPUP,
-            MIC_NOT_FOUND,
-            GESTURE_CANCELLED,
-            NOT_LOCKED
         }
 
         private fun nodeTreeContainsText(

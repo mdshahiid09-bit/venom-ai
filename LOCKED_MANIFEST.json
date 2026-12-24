@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "policy": "ZERO_TAMPER_MAX_STRICT",
-  "updated_at_utc": "2026-12-24T21:43:20Z",
+  "updated_at_utc": "2026-12-24T21:46:52Z",
   "app_version": {
     "version_name": "1.0.447",
     "version_code": 448
@@ -248,8 +248,8 @@
           "lines": 751
         },
         "app/src/main/java/com/venomai/free/data/tools/VenomAccessibilityService.kt": {
-          "sha256": "3f91f981169ea8c075c4895bea792df4cf9c1fb8a9446b6b3de681fd5c59d179",
-          "bytes": 100240,
+          "sha256": "bb0ce5414002db76296abbec9b3ffc02b177ce053aa9efa67bf300839f0a4586",
+          "bytes": 100204,
           "lines": 2187
         }
       }
