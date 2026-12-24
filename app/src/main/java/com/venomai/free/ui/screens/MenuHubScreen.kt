@@ -80,10 +80,10 @@ fun MenuHubScreen(
         MenuHubCategoryMeta(
             id = "comms_social_bots",
             title = "Comms & Social Bots",
-            subtitle = "Telegram, YouTube Automation, Contacts & Comms Studio",
+            subtitle = "Telegram, YouTube, AI Voice Notes, Contacts & Comms Studio",
             iconRes = R.drawable.ic_send,
             accent = VenomColors.CyanAccent,
-            badge = "4 MODULES"
+            badge = "5 MODULES"
         ),
         MenuHubCategoryMeta(
             id = "security_privacy",
@@ -415,6 +415,15 @@ fun MenuHubScreen(
                         subtitle = "${uiState.favoriteContacts.size} saved • Nicknames, WhatsApp, Call & AI Rules",
                         badge = if (uiState.favoriteContactsSettings.moduleEnabled) "ACTIVE" else "PAUSED",
                         onClick = { onNavigateSection(AppScreen.FavoriteContactsSection) }
+                    )
+
+                    SectionNavCard(
+                        iconRes = R.drawable.ic_speaker,
+                        accent = VenomColors.EmeraldAccent,
+                        title = "AI Voice Note Studio",
+                        subtitle = "WhatsApp mic-hold voice messages spoken by Venom AI (PRO / MAX).",
+                        badge = "PRO",
+                        onClick = { onNavigateSection(AppScreen.WhatsAppVoiceNoteSection) }
                     )
 
                     SectionNavCard(

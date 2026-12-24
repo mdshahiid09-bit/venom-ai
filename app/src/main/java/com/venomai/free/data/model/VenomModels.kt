@@ -530,6 +530,7 @@ sealed interface AppScreen {
     data object OwnerFaceLockSection : AppScreen
     data object InterruptBargeInSection : AppScreen
     data object FavoriteContactsSection : AppScreen
+    data object WhatsAppVoiceNoteSection : AppScreen
     data object CallerIdShieldSection : AppScreen
     data object FavoriteContactsSettingsSection : AppScreen
     data object UltraBatterySaverSection : AppScreen

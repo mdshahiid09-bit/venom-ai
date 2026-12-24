@@ -1346,6 +1346,14 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onFeedback = { viewModel.showSnackbar(it) }
                 )
 
+                AppScreen.WhatsAppVoiceNoteSection -> com.venomai.free.wavoice.WhatsAppVoiceNoteScreen(
+                    isPaidOrAdmin = uiState.licenseState.isAdminLicense() ||
+                        uiState.currentEntitlements().isAdminUnlimited ||
+                        uiState.licenseState.planTier.name != "FREE",
+                    onBack = { viewModel.navigateBack() },
+                    onFeedback = { viewModel.showSnackbar(it) }
+                )
+
                 AppScreen.FavoriteContactsSection -> FavoriteContactsScreen(
                     contacts = uiState.favoriteContacts,
                     settings = uiState.favoriteContactsSettings,
