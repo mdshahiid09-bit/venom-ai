@@ -182,6 +182,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        if (isFinishing) {
+            runCatching {
+                com.venomai.free.data.tools.ScreenVisionSessionBridge.autoPauseForPrivacyOrLock(null)
+            }
+            runCatching {
+                com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
+            }
+        }
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         com.venomai.free.security.VenomCrashGuard.install(applicationContext)
@@ -1694,15 +1706,4 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         )
     }
 
-    override fun onDestroy() {
-        if (isFinishing) {
-            runCatching {
-                com.venomai.free.data.tools.ScreenVisionSessionBridge.autoPauseForPrivacyOrLock(null)
-            }
-            runCatching {
-                com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
-            }
-        }
-        super.onDestroy()
-    }
 }
