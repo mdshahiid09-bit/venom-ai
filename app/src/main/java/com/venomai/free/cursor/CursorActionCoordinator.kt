@@ -131,7 +131,8 @@ object CursorStepRunner {
                 )
             }
 
-            if (CursorPathPlanner.isRiskyAction(step.label, step.targetText) && !step.explicitlyConfirmed) {
+            val riskyTarget = if (step.actionType == CursorActionType.TYPE_TEXT) "" else step.targetText
+            if (CursorPathPlanner.isRiskyAction(step.label, riskyTarget) && !step.explicitlyConfirmed) {
                 onPaused("Confirm required")
                 return CursorTaskResult(
                     status = CursorTaskStatus.AWAITING_CONFIRMATION,
@@ -363,6 +364,38 @@ object CursorActionCoordinator {
         var cachedNodes: List<CursorUiNodeInfo> = emptyList()
         var cachedResolved: CursorResolutionResult? = null
         var preActionSignature = 0
+        var skipWakeTapThisStep = false
+
+        fun resolveStepTarget(step: CursorActionStep, nodes: List<CursorUiNodeInfo>): CursorResolutionResult {
+            if (step.isFirstNonAdPick) {
+                val firstCard = CursorUniversalTaskRouter.selectFirstNonAdNode(nodes, w, h)
+                return if (firstCard != null) {
+                    CursorResolutionResult(target = firstCard, candidateCount = 1)
+                } else {
+                    CursorResolutionResult(target = null, reason = "No non-ad result found yet.")
+                }
+            }
+            val queries = buildList {
+                add(step.targetText.ifBlank { step.label })
+                addAll(step.fallbackLabels)
+            }.filter { it.isNotBlank() }.distinct()
+            var lastRes = CursorResolutionResult()
+            for (q in queries) {
+                val r = CursorHybridTargetResolver.resolveTargetDetailed(
+                    query = q,
+                    nodes = nodes,
+                    screenWidthPx = w,
+                    screenHeightPx = h,
+                    packageName = appBrief,
+                    explicitPoint = step.targetPoint,
+                    visionFallbackPoint = step.visionFallbackPoint,
+                    currentCursor = LiveCursorOverlayController.snapshotFlow.value.position
+                )
+                lastRes = r
+                if (r.target != null || r.ambiguous) return r
+            }
+            return lastRes
+        }
 
         try {
             val result = withTimeoutOrNull(CursorPathPlanner.TASK_TIMEOUT_MS) {
@@ -445,16 +478,38 @@ object CursorActionCoordinator {
                         // Cache ONE UI-tree snapshot per step and resolve with duplicate disambiguation
                         cachedNodes = VenomAccessibilityService.snapshotUiNodesForCursor()
                         preActionSignature = uiTreeSignature(cachedNodes)
-                        val res = CursorHybridTargetResolver.resolveTargetDetailed(
-                            query = step.targetText.ifBlank { step.label },
-                            nodes = cachedNodes,
-                            screenWidthPx = w,
-                            screenHeightPx = h,
-                            packageName = appBrief,
-                            explicitPoint = step.targetPoint,
-                            visionFallbackPoint = step.visionFallbackPoint,
-                            currentCursor = LiveCursorOverlayController.snapshotFlow.value.position
-                        )
+                        skipWakeTapThisStep = false
+
+                        if (step.optionalWakeControls) {
+                            val alreadyVisible = resolveStepTarget(step, cachedNodes).target != null
+                            if (alreadyVisible) {
+                                skipWakeTapThisStep = true
+                                return@runPlan true
+                            }
+                            val wakePt = CursorHybridTargetResolver.clampTargetToSafeBounds(
+                                CursorPoint(w * 0.50f, h * 0.22f),
+                                w,
+                                h
+                            )
+                            cachedResolved = CursorResolutionResult(
+                                target = CursorResolvedTarget(
+                                    point = wakePt,
+                                    source = CursorTargetSource.EXPLICIT_COORDS,
+                                    label = "Wake video controls",
+                                    confidence = 0.8f
+                                ),
+                                candidateCount = 1
+                            )
+                            return@runPlan LiveCursorOverlayController.animateGlideTo(
+                                context = appCtx,
+                                target = wakePt,
+                                stateLabel = CursorState.MOVING,
+                                statusText = "",
+                                playRippleAtEnd = true
+                            )
+                        }
+
+                        val res = resolveStepTarget(step, cachedNodes)
                         cachedResolved = res
                         if (res.ambiguous) {
                             // Never glide/click blindly on an ambiguous duplicate tie
@@ -487,18 +542,22 @@ object CursorActionCoordinator {
                         }
                         val resOk = when (step.actionType) {
                             CursorActionType.TAP -> {
-                                val resolved = res?.target
-                                if (resolved != null) {
-                                    VenomAccessibilityService.dispatchCursorTapGesture(
-                                        x = resolved.point.x,
-                                        y = resolved.point.y,
-                                        durationMs = CursorPathPlanner.HUMAN_TAP_GESTURE_MS
-                                    )
+                                if (step.optionalWakeControls && skipWakeTapThisStep) {
+                                    true
                                 } else {
-                                    VenomAccessibilityService.performScreenActionDetailed(
-                                        action = "tap",
-                                        targetLabel = step.targetText.takeIf { it.isNotBlank() }
-                                    ).success
+                                    val resolved = res?.target
+                                    if (resolved != null) {
+                                        VenomAccessibilityService.dispatchCursorTapGesture(
+                                            x = resolved.point.x,
+                                            y = resolved.point.y,
+                                            durationMs = CursorPathPlanner.HUMAN_TAP_GESTURE_MS
+                                        )
+                                    } else {
+                                        VenomAccessibilityService.performScreenActionDetailed(
+                                            action = "tap",
+                                            targetLabel = step.targetText.takeIf { it.isNotBlank() }
+                                        ).success
+                                    }
                                 }
                             }
                             CursorActionType.LONG_PRESS -> {
@@ -534,10 +593,17 @@ object CursorActionCoordinator {
                                 }
                                 allOk
                             }
-                            CursorActionType.TYPE_TEXT -> VenomAccessibilityService.performScreenActionDetailed(
-                                action = "type",
-                                text = step.targetText
-                            ).success
+                            CursorActionType.TYPE_TEXT -> {
+                                val typed = VenomAccessibilityService.performScreenActionDetailed(
+                                    action = "type",
+                                    text = step.targetText
+                                ).success
+                                if (typed && step.submitAfterType) {
+                                    delay(90L)
+                                    VenomAccessibilityService.submitFocusedInput()
+                                }
+                                typed
+                            }
                             CursorActionType.BACK -> VenomAccessibilityService.performScreenActionDetailed(action = "back").success
                             CursorActionType.HOME -> VenomAccessibilityService.performScreenActionDetailed(action = "home").success
                             else -> true

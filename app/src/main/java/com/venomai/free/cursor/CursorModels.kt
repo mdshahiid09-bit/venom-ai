@@ -145,7 +145,11 @@ data class CursorActionStep(
     val sensitiveReason: String = "",
     val isSecureWindow: Boolean = false,
     val explicitlyConfirmed: Boolean = false,
-    val scrollCount: Int = 1
+    val scrollCount: Int = 1,
+    val submitAfterType: Boolean = false,
+    val optionalWakeControls: Boolean = false,
+    val isFirstNonAdPick: Boolean = false,
+    val fallbackLabels: List<String> = emptyList()
 )
 
 enum class CursorTaskStatus {

@@ -206,6 +206,8 @@ class CursorEngineTest {
                 .joinToString("\n") { it.jsonObject["text"]!!.jsonPrimitive.content }
 
             assertTrue("[$label] must include LIVE VISUAL AI CURSOR awareness", sysText.contains("LIVE VISUAL AI CURSOR"))
+            assertTrue("[$label] must include UNIVERSAL CURSOR-FIRST routing", sysText.contains("UNIVERSAL CURSOR-FIRST"))
+            assertTrue("[$label] must mention web_search_tool, send_whatsapp_message and skip_ad", sysText.contains("web_search_tool") && sysText.contains("send_whatsapp_message") && sysText.contains("skip_ad"))
             assertTrue("[$label] must mention move_circle", sysText.contains("move_circle"))
             assertTrue("[$label] must retain FULL HONEST_COMMAND_EXECUTION_DIRECTIVE without truncation", sysText.contains(GeminiLiveClient.HONEST_COMMAND_EXECUTION_DIRECTIVE))
         }
@@ -490,5 +492,139 @@ class CursorEngineTest {
             onExecuteStep = { VerifiedOutcomeType.VERIFIED_SUCCESS }
         )
         assertEquals(CursorTaskStatus.AWAITING_CONFIRMATION, confirmNeeded.status)
+    }
+
+    @Test
+    fun universalCursorFirstRoutingEnforcesOnOffGateAcrossAllApps() {
+        // ON when all gates pass
+        assertEquals(
+            CursorRouteDecision.USE_CURSOR,
+            CursorUniversalTaskRouter.shouldUseUniversalCursor(
+                masterEnabled = true,
+                isPaidPlan = true,
+                isAdmin = false,
+                canDrawOverlay = true,
+                isAccessibilityRunning = true,
+                screenVisionEnabled = true,
+                userManualOffLock = false
+            )
+        )
+        // Admin also allowed even when not on paid plan
+        assertEquals(
+            CursorRouteDecision.USE_CURSOR,
+            CursorUniversalTaskRouter.shouldUseUniversalCursor(
+                masterEnabled = true,
+                isPaidPlan = false,
+                isAdmin = true,
+                canDrawOverlay = true,
+                isAccessibilityRunning = true,
+                screenVisionEnabled = true,
+                userManualOffLock = false
+            )
+        )
+        // Safe fallback when ANY gate is OFF
+        assertEquals(
+            CursorRouteDecision.FALLBACK_EXISTING,
+            CursorUniversalTaskRouter.shouldUseUniversalCursor(
+                masterEnabled = false,
+                isPaidPlan = true,
+                isAdmin = true,
+                canDrawOverlay = true,
+                isAccessibilityRunning = true,
+                screenVisionEnabled = true,
+                userManualOffLock = false
+            )
+        )
+        assertEquals(
+            CursorRouteDecision.FALLBACK_EXISTING,
+            CursorUniversalTaskRouter.shouldUseUniversalCursor(
+                masterEnabled = true,
+                isPaidPlan = true,
+                isAdmin = false,
+                canDrawOverlay = true,
+                isAccessibilityRunning = true,
+                screenVisionEnabled = false,
+                userManualOffLock = false
+            )
+        )
+        assertEquals(
+            CursorRouteDecision.FALLBACK_EXISTING,
+            CursorUniversalTaskRouter.shouldUseUniversalCursor(
+                masterEnabled = true,
+                isPaidPlan = false,
+                isAdmin = false,
+                canDrawOverlay = true,
+                isAccessibilityRunning = true,
+                screenVisionEnabled = true,
+                userManualOffLock = false
+            )
+        )
+    }
+
+    @Test
+    fun youtubeAndChromeUniversalPlansBuildOrderedCursorStepsAndSkipAds() {
+        val ytPlay = CursorUniversalTaskRouter.buildYouTubePlan("play", "Arijit Singh Kesariya")
+        assertEquals(3, ytPlay.size)
+        assertEquals(CursorActionType.TAP, ytPlay[0].actionType)
+        assertEquals(CursorActionType.TYPE_TEXT, ytPlay[1].actionType)
+        assertTrue(ytPlay[1].submitAfterType)
+        assertTrue(ytPlay[2].isFirstNonAdPick)
+
+        val ytPause = CursorUniversalTaskRouter.buildYouTubePlan("pause")
+        assertEquals(2, ytPause.size)
+        assertTrue(ytPause[0].optionalWakeControls)
+        assertEquals("pause video", ytPause[1].targetText)
+
+        val ytResume = CursorUniversalTaskRouter.buildYouTubePlan("resume")
+        assertEquals(2, ytResume.size)
+        assertTrue(ytResume[0].optionalWakeControls)
+        assertEquals("play video", ytResume[1].targetText)
+
+        val ytSkip = CursorUniversalTaskRouter.buildYouTubePlan("skip_ad")
+        assertEquals(1, ytSkip.size)
+        assertEquals("skip ad", ytSkip[0].targetText)
+
+        val chromePlan = CursorUniversalTaskRouter.buildWebSearchPlan("weather in Delhi")
+        assertEquals(3, chromePlan.size)
+        assertEquals(CursorActionType.TYPE_TEXT, chromePlan[1].actionType)
+        assertTrue(chromePlan[1].submitAfterType)
+        assertTrue(chromePlan[2].isFirstNonAdPick)
+
+        // First non-ad picker skips Sponsored ad card and picks real video below it
+        val cards = listOf(
+            CursorUiNodeInfo(text = "Sponsored · Buy Headphones", isClickable = true, left = 20, top = 420, right = 1040, bottom = 780),
+            CursorUiNodeInfo(text = "Kesariya Official Video", isClickable = true, left = 20, top = 820, right = 1040, bottom = 1220)
+        )
+        val picked = CursorUniversalTaskRouter.selectFirstNonAdNode(cards, 1080, 2400)
+        assertNotNull(picked)
+        assertEquals("Kesariya Official Video", picked!!.label)
+        assertTrue(CursorUniversalTaskRouter.hasAdCountdownOrActive(listOf(CursorUiNodeInfo(text = "Skip in 5s"))))
+    }
+
+    @Test
+    fun whatsappUiDraftTypesTextWithRiskyWordsAndStopsBeforeClickingSend() = runBlocking {
+        // Draft contains "pay" and "send" — MUST still type draft, then STOP before clicking Send!
+        val plan = CursorUniversalTaskRouter.buildWhatsAppUiDraftPlan(
+            recipient = "Rahul",
+            message = "I will pay you tomorrow and send receipt",
+            confirmed = false
+        )
+        assertEquals(6, plan.size)
+        val executedIds = mutableListOf<String>()
+        val result = CursorStepRunner.runPlan(
+            steps = plan,
+            settings = CursorSettings(masterEnabled = true),
+            isPaidPlan = true,
+            isAdmin = false,
+            isEmergencyCancelled = { false },
+            onExecuteStep = { step ->
+                executedIds += step.id
+                VerifiedOutcomeType.VERIFIED_SUCCESS
+            }
+        )
+        assertEquals(CursorTaskStatus.AWAITING_CONFIRMATION, result.status)
+        assertEquals("Draft must be typed before stopping at Send", 5, result.stepsExecuted)
+        assertTrue("Draft typing step must run even when text contains 'pay'/'send'", "wa_type_draft" in executedIds)
+        assertFalse("Send button must NEVER be clicked silently", "wa_send_confirm_gate" in executedIds)
     }
 }

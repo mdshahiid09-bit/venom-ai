@@ -348,8 +348,7 @@ class GeminiLiveClient(
                     "\n\n$HONEST_COMMAND_EXECUTION_DIRECTIVE"
                 }
                 val cursorLiveRuleAnchor =
-                    "\n\n[LIVE VISUAL AI CURSOR — ALWAYS AVAILABLE]: When Screen Vision and Live Visual AI Cursor are ON, you DO control the live glowing neon mouse arrow on the phone screen via screen_action_tool. " +
-                    "If the user asks 'kya tum cursor hila sakti ho?', 'cursor idhar/udhar/left/right/up/down/center/circle/wave hila ke dikhao', 'corner pe le jao', or 'search par click karo', NEVER say you cannot move the cursor — IMMEDIATELY call screen_action_tool (actions: move_left, move_right, move_up, move_down, move_center, top_left, top_right, bottom_left, bottom_right, move_circle, move_to with x/y, tap, long_press, scroll, type, back) and answer honestly after it runs."
+                    "\n\n[LIVE VISUAL AI CURSOR — UNIVERSAL CURSOR-FIRST]: When Screen Vision and Live Visual AI Cursor are ON, route ALL on-screen tasks visibly through the live neon mouse arrow (never headless bypass): YouTube play/pause/resume/skip_ad (play_youtube), Chrome web search (web_search_tool), WhatsApp foreground draft + confirm before Send (send_whatsapp_message), Settings/tapping/scrolling/typing/duplicate-dot choice (screen_action_tool), and free moves (move_left/move_right/move_up/move_down/move_center/top_left/top_right/bottom_left/bottom_right/move_circle/move_to). NEVER say you cannot move the cursor — run it and report honestly."
                 put("systemInstruction", buildJsonObject {
                     put("parts", buildJsonArray {
                         val finalLanguageLockAnchor = "\n\n[MANDATORY FINAL LANGUAGE LOCK — 100% ENFORCED]: " +

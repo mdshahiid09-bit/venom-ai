@@ -20,6 +20,10 @@
 >    - Never force-push `main`.
 >    - Keep `VenomViewModel.kt` strictly under `4,000` lines.
 
+> **Universal Cursor-First Mode (`v1.0.455`, Build `456` — `feat/universal-cursor-first-mode`)**
+> - **All-App Visible Cursor Routing (`CursorUniversalTaskRouter.kt`):** When PRO/MAX/Admin + Screen Vision ON + Live Visual AI Cursor Master Toggle ON, routes YouTube (`play`/`pause`/`resume`/`skip_ad`/`next`/`previous`), Chrome web search (`web_search_tool`), foreground WhatsApp UI draft + mandatory voice confirm before `Send` (`send_whatsapp_message`), and generic UI actions (`screen_action_tool`) visibly through `CursorActionCoordinator` — falling back seamlessly to existing handlers when OFF.
+> - **Safety Preserved:** `pureArrowOnly` clean neon arrow (`alpha = 0.78f`), zero popup card/status pill, passive Smart Yield (`3s`), `TYPE_TEXT` draft safety fix (never false-blocks typing words like `"pay"`/`"send"`), and concise compact-safe `cursorLiveRuleAnchor` (Normal + GF Mode).
+
 > **Live Visual AI Cursor V2 (`v1.0.452`, Build `453` — `feat/live-cursor-mouse-control`)**
 > - **Autonomous Visual Mouse Control (`com.venomai.free.cursor`):** Exact desktop-style neon arrow (`(0,0)` hotspot 1:1 with real click pixel), non-blocking `1x1` `FLAG_WATCH_OUTSIDE_TOUCH` Smart Yield (`3s`) sensor with self-gesture suppression (`CursorSmartYieldController.kt`), Hybrid UI-Tree + Vision fallback targeting (`CursorHybridTargetResolver.kt`), synchronized `Observe → Locate → Glide → Ripple → Gesture → Verify` mouse loop hooked into `VenomToolRegistry.executeScreenAction()`, and draggable/collapsible Floating Mission Control Popup (`LiveCursorMissionPopupController.kt`).
 > - **Locked Safety Guards:** Max `8` steps/task & `2` retries/step, `8s`/`60s` timeouts, voice `"Ruko"`/`"Stop"` & manual touch Smart Yield (`3s`) + re-observe, amber/red warning + pause on Banking/UPI/OTP/`FLAG_SECURE` screens (keeping cursor visible), mandatory confirm before `Send`/`Pay`/`Transfer`/`Buy`/`Delete`/`Uninstall`/`Settings reset`, orientation reset & full lifecycle teardown.

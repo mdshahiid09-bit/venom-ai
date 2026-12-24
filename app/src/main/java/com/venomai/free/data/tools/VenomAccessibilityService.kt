@@ -1756,5 +1756,26 @@ class VenomAccessibilityService : AccessibilityService() {
                 svc.dispatchGesture(gesture, null, null)
             }.getOrDefault(false)
         }
+
+        fun submitFocusedInput(): Boolean {
+            val svc = instance ?: return false
+            return runCatching {
+                val root = svc.rootInActiveWindow ?: return@runCatching false
+                val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && focused != null) {
+                    if (focused.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) {
+                        return@runCatching true
+                    }
+                }
+                for (kw in listOf("Search", "Go", "Enter", "Submit")) {
+                    val btn = findNodeContainingDescription(root, kw)
+                    val clickable = btn?.let { svc.findClickableSelfOrAncestor(it) }
+                    if (clickable != null && clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                        return@runCatching true
+                    }
+                }
+                false
+            }.getOrDefault(false)
+        }
     }
 }

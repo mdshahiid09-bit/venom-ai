@@ -84,6 +84,23 @@ class DeviceToolsExecutor(
     var phase1Executor: Phase1UtilityToolsExecutor? = null
 
     suspend fun execute(name: String, args: JsonObject): ToolExecutionResult {
+        if (name == "web_search_tool" && com.venomai.free.cursor.CursorUniversalTaskRouter.isCursorFirstActive(appContext)) {
+            val query = args["query"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            if (query.isNotEmpty()) {
+                val cursorRes = com.venomai.free.cursor.CursorUniversalTaskRouter.executeChromeWebSearchCursorFlow(appContext, query)
+                if (cursorRes != null) {
+                    val ok = cursorRes.status == com.venomai.free.cursor.CursorTaskStatus.COMPLETED ||
+                        cursorRes.status == com.venomai.free.cursor.CursorTaskStatus.CAP_REACHED
+                    return ToolExecutionResult(
+                        responseText = if (ok) "Opened Chrome via live cursor and searched '$query' (${cursorRes.message})." else cursorRes.message,
+                        chatNotice = if (ok) "Cursor search: $query" else cursorRes.status.name,
+                        isError = !ok &&
+                            cursorRes.status != com.venomai.free.cursor.CursorTaskStatus.PAUSED_SENSITIVE &&
+                            cursorRes.status != com.venomai.free.cursor.CursorTaskStatus.PAUSED_EMERGENCY
+                    )
+                }
+            }
+        }
         phase1Executor?.let { p1 ->
             if (p1.supports(name)) return p1.execute(name, args)
         }
@@ -835,6 +852,33 @@ class DeviceToolsExecutor(
         }
         if (action in setOf("unsubscribe_channel", "unsubscribe")) {
             return executeYouTubeChannelSub(query, subscribe = false, confirmed = confirmed)
+        }
+
+        if (action in setOf("play", "play_random_hindi", "pause", "resume", "skip_ad", "skip", "next", "previous")) {
+            val cursorYtRes = com.venomai.free.cursor.CursorUniversalTaskRouter.executeYouTubeCursorFlow(
+                context = appContext,
+                action = action,
+                query = query
+            )
+            if (cursorYtRes != null) {
+                val ok = cursorYtRes.status == com.venomai.free.cursor.CursorTaskStatus.COMPLETED ||
+                    cursorYtRes.status == com.venomai.free.cursor.CursorTaskStatus.CAP_REACHED
+                return ToolExecutionResult(
+                    responseText = cursorYtRes.message,
+                    chatNotice = if (ok) "Cursor YouTube: $action" else cursorYtRes.status.name,
+                    isError = !ok &&
+                        cursorYtRes.status != com.venomai.free.cursor.CursorTaskStatus.PAUSED_SENSITIVE &&
+                        cursorYtRes.status != com.venomai.free.cursor.CursorTaskStatus.PAUSED_EMERGENCY
+                )
+            }
+        }
+
+        if (action in setOf("skip_ad", "skip")) {
+            return ToolExecutionResult(
+                responseText = "Skip Ad requires Live Visual AI Cursor and Screen Vision ON.",
+                chatNotice = "Enable Cursor for Skip Ad",
+                isError = false
+            )
         }
 
         if (action in setOf("pause", "resume", "next", "previous", "stop")) {
@@ -2786,6 +2830,27 @@ class DeviceToolsExecutor(
                 chatNotice = "missing recipient",
                 isError = true
             )
+        }
+
+        if (com.venomai.free.cursor.CursorUniversalTaskRouter.isCursorFirstActive(appContext)) {
+            val waCursorRes = com.venomai.free.cursor.CursorUniversalTaskRouter.executeWhatsAppDraftCursorFlow(
+                context = appContext,
+                recipient = recipient,
+                message = message,
+                confirmed = confirmed
+            )
+            if (waCursorRes != null) {
+                val ok = waCursorRes.status == com.venomai.free.cursor.CursorTaskStatus.COMPLETED ||
+                    waCursorRes.status == com.venomai.free.cursor.CursorTaskStatus.CAP_REACHED
+                return ToolExecutionResult(
+                    responseText = waCursorRes.message,
+                    chatNotice = if (ok) "Cursor WhatsApp: $recipient" else waCursorRes.status.name,
+                    isError = !ok &&
+                        waCursorRes.status != com.venomai.free.cursor.CursorTaskStatus.AWAITING_CONFIRMATION &&
+                        waCursorRes.status != com.venomai.free.cursor.CursorTaskStatus.PAUSED_SENSITIVE &&
+                        waCursorRes.status != com.venomai.free.cursor.CursorTaskStatus.PAUSED_EMERGENCY
+                )
+            }
         }
 
         // Step 1: Resolve recipient from Favorite Contacts first
