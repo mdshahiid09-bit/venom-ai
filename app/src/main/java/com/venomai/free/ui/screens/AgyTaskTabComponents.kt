@@ -940,6 +940,7 @@ fun AgyDrawerOverlay(
     onRenameSession: (AgySessionRecord) -> Unit,
     onDeleteSession: (AgySessionRecord) -> Unit,
     onOpenSavedContext: () -> Unit,
+    onOpenAgentsPanel: () -> Unit = {},
     onOpenProjectFiles: () -> Unit,
     onOpenPendingDiffs: () -> Unit,
     onOpenGitBranchStatus: () -> Unit,
@@ -1122,7 +1123,7 @@ fun AgyDrawerOverlay(
                     }
                 }
 
-                // 2. Agents (Phase 3 multi-agent placeholder slot)
+                // 2. Agents (Phase 3 real 4-Agent System)
                 item(key = "cat_agents") {
                     DrawerCategoryLabel("AGENTS")
                 }
@@ -1130,9 +1131,10 @@ fun AgyDrawerOverlay(
                     DrawerActionItem(
                         iconRes = R.drawable.ic_layers,
                         label = "Active Agent View",
-                        subtitle = if (taskState.isRunning) "Agy is working..." else "Single agent • Phase 3 multi-agent soon",
-                        badge = if (taskState.isRunning) "LIVE" else "1"
+                        subtitle = if (taskState.isRunning) "Agy is working..." else "Planner • Coder • Tester • Reviewer",
+                        badge = "4"
                     ) {
+                        onOpenAgentsPanel()
                         onDismiss()
                     }
                 }

@@ -127,8 +127,12 @@ import androidx.core.content.FileProvider
 import com.venomai.free.R
 import com.venomai.free.ui.screens.imagestudio.*
 import com.venomai.free.data.chat.ChatAttachment
+import com.venomai.free.taskagent.AgyAgentRole
+import com.venomai.free.taskagent.AgyAgentRunOutput
+import com.venomai.free.taskagent.AgyAgentRunner
 import com.venomai.free.taskagent.AgyDiffPreviewUtils
 import com.venomai.free.taskagent.AgyErrorUtils
+import com.venomai.free.taskagent.AgyMultiAgentCoordinator
 import com.venomai.free.taskagent.BoundedLogRingBuffer
 import com.venomai.free.taskagent.LogLineEntry
 import com.venomai.free.taskagent.TruncatedPreview
@@ -248,6 +252,9 @@ fun TasksTabBody(
     var isComposerFocused by remember { mutableStateOf(false) }
     var linuxSetupDismissed by remember { mutableStateOf(false) }
     var showInlineLogsExpanded by remember { mutableStateOf(false) }
+    var showMultiAgentPanel by remember { mutableStateOf(false) }
+    val multiAgentCoordinator = remember(scope) { AgyMultiAgentCoordinator(scope) }
+    val multiAgentState by multiAgentCoordinator.state.collectAsStateWithLifecycle()
     var showAuthCardOverride by remember { mutableStateOf(false) }
     var authCardState by remember { mutableStateOf(com.venomai.free.taskagent.AgyAuthCardState()) }
     var authVerifyJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -285,6 +292,7 @@ fun TasksTabBody(
         onDispose {
             authVerifyJob?.cancel()
             authVerifyJob = null
+            multiAgentCoordinator.cancelRun()
         }
     }
     var showTerminalDrawer by remember { mutableStateOf(false) }
@@ -324,6 +332,7 @@ fun TasksTabBody(
     BackHandler(enabled = true) {
         when {
             previewArtifact != null -> previewArtifact = null
+            showMultiAgentPanel -> showMultiAgentPanel = false
             codePreviewPath != null -> { codePreviewPath = null; codePreviewResult = null }
             showTerminalDrawer -> showTerminalDrawer = false
             modelTargetSession != null -> modelTargetSession = null
@@ -1208,6 +1217,68 @@ fun TasksTabBody(
             }
         }
 
+        val realMultiAgentRunner: AgyAgentRunner = { role, prompt, _ ->
+            val orch = com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator
+            if (orch == null) {
+                Result.failure(IllegalStateException("Antigravity engine is offline — start the Linux engine first."))
+            } else {
+                val safePrompt = prompt.replace("\"", "'").replace("`", "'").replace("$", "")
+                val cmd = when (role) {
+                    AgyAgentRole.PLANNER -> "git status -sb && agy -p \"${safePrompt.take(1200)}\""
+                    AgyAgentRole.CODER -> "agy -p \"${safePrompt.take(1200)}\" && git diff --stat"
+                    AgyAgentRole.TESTER -> "git status -sb && agy -p \"${safePrompt.take(1200)}\""
+                    AgyAgentRole.REVIEWER -> "git diff --stat && agy -p \"${safePrompt.take(1200)}\""
+                }
+                val rawOut = try {
+                    kotlinx.coroutines.withTimeoutOrNull(90_000L) {
+                        kotlinx.coroutines.suspendCancellableCoroutine<String> { cont ->
+                            orch.runAgyCliCommand(cmd) { output ->
+                                if (cont.isActive) cont.resumeWith(Result.success(output))
+                            }
+                        }
+                    } ?: "Command error: timed out waiting for Antigravity CLI."
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                }
+                val lower = rawOut.lowercase()
+                val failed = lower.startsWith("command error:") ||
+                    lower.contains("connection refused") ||
+                    lower.contains("failed to connect") ||
+                    lower.contains("build failed") ||
+                    lower.contains("assertionerror") ||
+                    (role == AgyAgentRole.TESTER && lower.contains("failed"))
+                val summary = rawOut.trim().lineSequence().take(4).joinToString(" ").take(260)
+                    .ifBlank { "No output returned by ${role.displayName}." }
+                Result.success(
+                    AgyAgentRunOutput(
+                        summary = summary,
+                        rawLog = rawOut,
+                        diffSummary = if (role == AgyAgentRole.CODER) rawOut.take(600) else "",
+                        testOutput = if (role == AgyAgentRole.TESTER) rawOut.take(600) else "",
+                        passed = !failed,
+                        errorMessage = if (failed) summary else null
+                    )
+                )
+            }
+        }
+
+        if (showMultiAgentPanel) {
+            AgyMultiAgentPanel(
+                state = multiAgentState,
+                onBack = { showMultiAgentPanel = false },
+                onSelectMode = { multiAgentCoordinator.setMode(it) },
+                onToggleParallelRole = { multiAgentCoordinator.toggleParallelRole(it) },
+                onGoalChanged = { multiAgentCoordinator.setTaskGoal(it) },
+                onRunAgents = { multiAgentCoordinator.startRun(realMultiAgentRunner) },
+                onCancelRun = { multiAgentCoordinator.cancelRun() },
+                onRetryAgent = { role -> multiAgentCoordinator.retryAgent(role, realMultiAgentRunner) },
+                onToggleAgentLogs = { role -> multiAgentCoordinator.toggleAgentLogsExpanded(role) },
+                onResolveConflict = { conflict, resolution ->
+                    multiAgentCoordinator.resolveConflict(conflict, resolution, realMultiAgentRunner)
+                },
+                modifier = Modifier.weight(1f)
+            )
+        } else {
         // Sleek collapsible Terminal Logs chip/card (COLLAPSED by default, ring-buffer bounded!)
         val compactLogEntries by remember(terminalLogLines, taskState.liveWorkSteps, bridgeSvcRoot.engineLogs) {
             derivedStateOf {
@@ -1905,6 +1976,7 @@ fun TasksTabBody(
                 )
             }
         }
+        } // end else (single-agent chat view)
         } // end else (workspace ready & authenticated)
     }
 
@@ -1948,6 +2020,9 @@ fun TasksTabBody(
             } else {
                 onOpenTaskSettings()
             }
+        },
+        onOpenAgentsPanel = {
+            showMultiAgentPanel = true
         },
         onOpenProjectFiles = {
             workspaceRefreshTick++
