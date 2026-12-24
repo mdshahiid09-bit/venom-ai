@@ -494,7 +494,15 @@ class TaskAgentOrchestrator(
                 isRunning = if (isActive) false else (st.activeSessionId in nextRunning),
                 activeStepLabel = if (isActive) null else st.activeStepLabel,
                 liveWorkSteps = if (isActive) emptyList() else st.liveWorkSteps,
-                streamingPreviewText = if (isActive) "" else st.streamingPreviewText
+                streamingPreviewText = if (isActive) "" else st.streamingPreviewText,
+                messages = if (isActive && st.messages.isNotEmpty()) {
+                    val lastIdx = st.messages.lastIndex
+                    if (st.messages[lastIdx].role == TaskMessageRole.USER) {
+                        st.messages.toMutableList().apply {
+                            this[lastIdx] = this[lastIdx].copy(isCancelled = true)
+                        }
+                    } else st.messages
+                } else st.messages
             )
         }
         scope.launch {
@@ -737,6 +745,74 @@ class TaskAgentOrchestrator(
         fun addCodingMemoryNote(scopeName: String, category: String, content: String) {
         val updated = codingMemoryStore.addNote(scopeName, category, content)
         _uiState.update { it.copy(codingMemories = updated) }
+    }
+
+    fun setWebSearchMode(mode: AgyWebSearchMode) {
+        updateConfig { it.copy(webSearchMode = mode) }
+    }
+
+    fun forkSessionFromMessage(messageId: String): String {
+        val cur = _uiState.value
+        val cutIdx = cur.messages.indexOfFirst { it.id == messageId }
+        val forkedMessages = if (cutIdx >= 0) cur.messages.take(cutIdx + 1) else cur.messages
+        val baseTitle = cur.sessions.firstOrNull { it.id == cur.activeSessionId }?.title.orEmpty().ifBlank { "Chat" }
+        val newId = UUID.randomUUID().toString()
+        val rec = AgySessionRecord(
+            id = newId,
+            title = "Fork: $baseTitle".take(42),
+            messages = forkedMessages
+        )
+        _uiState.update { st ->
+            st.copy(
+                sessions = listOf(rec) + st.sessions,
+                activeSessionId = newId,
+                messages = forkedMessages,
+                isRunning = false,
+                activeStepLabel = null,
+                liveWorkSteps = emptyList(),
+                streamingPreviewText = ""
+            )
+        }
+        return newId
+    }
+
+    /**
+     * Checks local Auth Vault cache off the Main thread and triggers a silent background
+     * refresh without flashing the full Google Sign-In card during the 2-5s reopen reconnect.
+     */
+    fun silentRestoreAndRefreshAgyAuth() {
+        val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val vaultDir = com.venomai.free.terminal.VenomLinuxEnvManager.getAuthVaultDir(appContext)
+            val hasCachedTokens = runCatching {
+                vaultDir.exists() && (vaultDir.walkTopDown().maxDepth(4).any { it.isFile && it.length() > 16L })
+            }.getOrDefault(false)
+            if (hasCachedTokens && !_uiState.value.agyBridgeStatus.authenticated) {
+                _uiState.update { it.copy(isSilentReconnecting = true) }
+            }
+            val st = providerClient.fetchAgyBridgeStatus(url)
+            var updatedCfg = _uiState.value.config
+            if (st.authenticated && st.models.isNotEmpty()) {
+                val now = System.currentTimeMillis()
+                configStore.saveCachedModels(TaskAiProvider.ANTIGRAVITY_CLI, st.models, now)
+                if (updatedCfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI &&
+                    (updatedCfg.primaryModel.isBlank() || st.models.none { it.equals(updatedCfg.primaryModel, true) })
+                ) {
+                    updatedCfg = updatedCfg.withSavedModelFor(TaskAiProvider.ANTIGRAVITY_CLI, st.models.first(), clearValidationFlag = true)
+                    configStore.saveConfig(updatedCfg)
+                }
+            }
+            _uiState.update { state ->
+                state.copy(
+                    config = updatedCfg,
+                    agyBridgeStatus = st,
+                    isSilentReconnecting = false,
+                    isCheckingAgyBridge = false,
+                    lastErrorLog = if (!st.bridgeOnline && !st.errorMessage.isNullOrBlank()) st.errorMessage else state.lastErrorLog,
+                    fetchedModels = if (updatedCfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI && st.models.isNotEmpty()) st.models else state.fetchedModels
+                )
+            }
+        }
     }
 
     fun deleteCodingMemoryNote(id: String) {
@@ -1075,7 +1151,8 @@ class TaskAgentOrchestrator(
                 localPath = path,
                 mimeType = att.mimeType,
                 mediaType = mediaType,
-                sizeBytes = File(path).takeIf { it.exists() }?.length() ?: 0L
+                sizeBytes = File(path).takeIf { it.exists() }?.length() ?: 0L,
+                isUserUploaded = true
             )
         }
 

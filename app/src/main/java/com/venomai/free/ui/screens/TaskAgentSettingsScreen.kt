@@ -374,7 +374,7 @@ fun TaskAgentSettingsScreen(
                                         )
                                     }
                                     Icon(
-                                        painter = painterResource(id = R.drawable.ic_chevron_right),
+                                        painter = painterResource(id = R.drawable.ic_arc_chevron_right),
                                         contentDescription = null,
                                         tint = VenomColors.TextMuted,
                                         modifier = Modifier.size(16.dp)

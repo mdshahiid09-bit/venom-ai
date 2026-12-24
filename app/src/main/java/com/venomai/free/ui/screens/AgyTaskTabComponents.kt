@@ -493,7 +493,7 @@ fun AgyGoogleAuthCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_warning),
+                        painter = painterResource(id = R.drawable.ic_circle_alert),
                         contentDescription = null,
                         tint = VenomColors.AmberAccent,
                         modifier = Modifier.size(16.dp)
@@ -538,7 +538,7 @@ fun AgyGoogleAuthCard(
                 }
                 AgyAuthCardPhase.OFFLINE_OR_TIMEOUT -> {
                     AuthFeedbackBanner(
-                        iconRes = R.drawable.ic_warning,
+                        iconRes = R.drawable.ic_circle_alert,
                         accent = VenomColors.AmberAccent,
                         message = authState.errorMessage ?: "No internet connection or request timed out. Check connection and retry."
                     )
