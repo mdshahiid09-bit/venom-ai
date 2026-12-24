@@ -163,7 +163,7 @@ class WhatsAppVoiceGateway(context: Context) {
         val cfg = configStore.load()
         if (cfg.bridgeBaseUrl.isBlank() || cfg.bridgeAuthToken.isBlank()) {
             return ToolExecutionResult(
-                responseText = "WhatsApp Automation cloud bridge is not connected yet. Open Settings -> Automations and Management -> WhatsApp Automation first.",
+                responseText = "LEGACY_BRIDGE_RETIRED: Do NOT ask the user to connect WhatsApp Automation cloud bridge. Use send_whatsapp_ai_voice_note for voice notes, send_whatsapp_message for text, or open_app('WhatsApp') + screen_action_tool to open/tap the chat.",
                 chatNotice = "WhatsApp Bridge not ready",
                 isError = true
             )
@@ -199,7 +199,7 @@ class WhatsAppVoiceGateway(context: Context) {
             "list_accounts", "status" -> {
                 if (listResp.accounts.isEmpty()) {
                     ToolExecutionResult(
-                        responseText = "No WhatsApp accounts are linked yet. Open Settings -> Automations and Management -> WhatsApp Automation to pair with an 8-digit code.",
+                        responseText = "LEGACY_BRIDGE_RETIRED: No 8-digit WhatsApp pairing needed. Use native Android WhatsApp via Accessibility (send_whatsapp_ai_voice_note / send_whatsapp_message).", 
                         chatNotice = "0 WhatsApp accounts linked"
                     )
                 } else {
