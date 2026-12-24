@@ -9,10 +9,16 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -389,6 +395,28 @@ fun AgyGoogleAuthCard(
     onStartEngineClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Progressive Sign-In flow: HIDE Authorize code field initially!
+    // Reveal smoothly ONLY after user taps "Sign in with Google", opens browser, and returns (or if code/error exists).
+    var waitingForBrowserReturn by remember { mutableStateOf(false) }
+    var returnedFromBrowser by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, waitingForBrowserReturn) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && waitingForBrowserReturn) {
+                returnedFromBrowser = true
+                waitingForBrowserReturn = false
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val showCodeField = returnedFromBrowser ||
+        authState.codeInput.isNotBlank() ||
+        authState.phase == AgyAuthCardPhase.VERIFYING ||
+        authState.phase == AgyAuthCardPhase.INVALID_OR_EXPIRED ||
+        authState.phase == AgyAuthCardPhase.OFFLINE_OR_TIMEOUT ||
+        authState.phase == AgyAuthCardPhase.CANCELLED
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -557,20 +585,24 @@ fun AgyGoogleAuthCard(
 
             // Primary Sign in with Google CTA
             Button(
-                onClick = onSignInClick,
+                onClick = {
+                    waitingForBrowserReturn = true
+                    onSignInClick()
+                },
                 enabled = authState.phase != AgyAuthCardPhase.VERIFYING && !isLaunchingBrowser,
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = VenomColors.VioletAccent,
-                    contentColor = VenomColors.onAccent(VenomColors.VioletAccent)
+                    containerColor = VenomColors.VioletAccent.copy(alpha = 0.2f),
+                    contentColor = VenomColors.TextPrimary
                 ),
+                border = androidx.compose.foundation.BorderStroke(1.dp, VenomColors.VioletAccent.copy(alpha = 0.6f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
             ) {
                 if (isLaunchingBrowser) {
                     CircularProgressIndicator(
-                        color = VenomColors.onAccent(VenomColors.VioletAccent),
+                        color = VenomColors.CyanAccent,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(18.dp)
                     )
@@ -580,6 +612,7 @@ fun AgyGoogleAuthCard(
                     Icon(
                         painter = painterResource(id = R.drawable.ic_external_link),
                         contentDescription = null,
+                        tint = VenomColors.CyanAccent,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -594,41 +627,49 @@ fun AgyGoogleAuthCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Authorize code manual-paste field (NO auto-read clipboard)
-            OutlinedTextField(
-                value = authState.codeInput,
-                onValueChange = onCodeChanged,
-                enabled = authState.phase != AgyAuthCardPhase.VERIFYING,
-                label = {
-                    Text(
-                        text = "Authorize code",
-                        style = MaterialTheme.typography.labelMedium
+            // Authorize code manual-paste field — HIDDEN initially; smoothly animates in
+            // ONLY after tapping Sign in with Google -> returning from browser (ZERO clipboard auto-read).
+            AnimatedVisibility(
+                visible = showCodeField,
+                enter = expandVertically(animationSpec = tween(260, easing = FastOutSlowInEasing)) + fadeIn(tween(220)),
+                exit = shrinkVertically(animationSpec = tween(200)) + fadeOut(tween(160))
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = authState.codeInput,
+                        onValueChange = onCodeChanged,
+                        enabled = authState.phase != AgyAuthCardPhase.VERIFYING,
+                        label = {
+                            Text(
+                                text = "Authorize code",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        },
+                        placeholder = {
+                            Text(
+                                text = "Paste Authorize code here...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = VenomColors.TextMuted
+                            )
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = ClayColors.SurfaceSoft,
+                            unfocusedContainerColor = ClayColors.SurfaceSoft,
+                            focusedTextColor = VenomColors.TextPrimary,
+                            unfocusedTextColor = VenomColors.TextPrimary,
+                            focusedBorderColor = VenomColors.CyanAccent,
+                            unfocusedBorderColor = VenomColors.GlassBorderSubtle,
+                            focusedLabelColor = VenomColors.CyanAccent,
+                            unfocusedLabelColor = VenomColors.TextSecondary,
+                            cursorColor = VenomColors.CyanAccent
+                        )
                     )
-                },
-                placeholder = {
-                    Text(
-                        text = "Paste Authorize code here...",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VenomColors.TextMuted
-                    )
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = ClayColors.SurfaceSoft,
-                    unfocusedContainerColor = ClayColors.SurfaceSoft,
-                    focusedTextColor = VenomColors.TextPrimary,
-                    unfocusedTextColor = VenomColors.TextPrimary,
-                    focusedBorderColor = VenomColors.CyanAccent,
-                    unfocusedBorderColor = VenomColors.GlassBorderSubtle,
-                    focusedLabelColor = VenomColors.CyanAccent,
-                    unfocusedLabelColor = VenomColors.TextSecondary,
-                    cursorColor = VenomColors.CyanAccent
-                )
-            )
+                }
+            }
 
             // Verifying state: inline spinner + Cancel button
             if (authState.phase == AgyAuthCardPhase.VERIFYING) {
@@ -942,13 +983,16 @@ fun AgyDrawerOverlay(
     onOpenSavedContext: () -> Unit,
     onOpenAgentMonitor: () -> Unit = {},
     onOpenProjectFiles: () -> Unit,
+    onOpenFolder: () -> Unit = {},
     onOpenPendingDiffs: () -> Unit,
     onOpenGitBranchStatus: () -> Unit,
     onOpenTestRunner: () -> Unit,
     onOpenAuthAction: () -> Unit,
     onSignOut: () -> Unit,
     onOpenSafetySettings: () -> Unit,
+    onOpenChatSettings: () -> Unit = {},
     onExpandLiveLogs: () -> Unit,
+    onClearChat: () -> Unit = {},
     onOpenAdminCenter: () -> Unit
 ) {
     AnimatedVisibility(
@@ -1154,6 +1198,15 @@ fun AgyDrawerOverlay(
                         onDismiss()
                     }
                 }
+                item(key = "files_folder") {
+                    DrawerActionItem(
+                        iconRes = R.drawable.ic_layers,
+                        label = "Workspace Folder"
+                    ) {
+                        onOpenFolder()
+                        onDismiss()
+                    }
+                }
                 item(key = "files_diffs") {
                     DrawerActionItem(
                         iconRes = R.drawable.ic_attach_file,
@@ -1230,6 +1283,15 @@ fun AgyDrawerOverlay(
                         onDismiss()
                     }
                 }
+                item(key = "acct_chat_cfg") {
+                    DrawerActionItem(
+                        iconRes = R.drawable.ic_settings,
+                        label = "Chat Model & Settings"
+                    ) {
+                        onOpenChatSettings()
+                        onDismiss()
+                    }
+                }
                 item(key = "acct_logs") {
                     DrawerActionItem(
                         iconRes = R.drawable.ic_chat,
@@ -1237,6 +1299,18 @@ fun AgyDrawerOverlay(
                     ) {
                         onExpandLiveLogs()
                         onDismiss()
+                    }
+                }
+                if (taskState.messages.isNotEmpty()) {
+                    item(key = "acct_clear_chat") {
+                        DrawerActionItem(
+                            iconRes = R.drawable.ic_trash,
+                            label = "Clear Chat",
+                            accent = VenomColors.CrimsonAccent
+                        ) {
+                            onClearChat()
+                            onDismiss()
+                        }
                     }
                 }
             }

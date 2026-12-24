@@ -660,7 +660,8 @@ private fun AntigravityEngineAuthPage(
             }
         }
 
-        // Primary Account Actions (2x2 balanced grid — zero chopped buttons)
+        // 1. SINGLE UNIFIED Auth + Engine Card (zero duplicate sections, zero solid white buttons)
+        var showInlineAuthCodeField by remember { mutableStateOf(false) }
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -670,7 +671,7 @@ private fun AntigravityEngineAuthPage(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(modifier = Modifier.weight(1f)) {
-                    ActionPill("Official Sign-In", VenomColors.VioletAccent, modifier = Modifier.fillMaxWidth()) {
+                    ActionPill("Official Sign-In", VenomColors.CyanAccent, modifier = Modifier.fillMaxWidth()) {
                         val engineReady = agy.bridgeOnline || bridgeSvc.bridgeReachable || (bridgeSvc.hasRootfs && bridgeSvc.hasNode)
                         if (!engineReady) {
                             onFeedback("Install the Built-In Linux Engine first (400 MB RootFS) to generate the Sign-In URL.")
@@ -678,6 +679,7 @@ private fun AntigravityEngineAuthPage(
                             if (!agy.bridgeOnline && !bridgeSvc.bridgeReachable) {
                                 onFeedback("Starting Linux Engine and generating Sign-In URL...")
                             }
+                            showInlineAuthCodeField = true
                             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.triggerAgyLogin { authUrl, msg ->
                                 onFeedback(msg)
                                 if (authUrl.isNotBlank()) {
@@ -688,7 +690,7 @@ private fun AntigravityEngineAuthPage(
                     }
                 }
                 Box(modifier = Modifier.weight(1f)) {
-                    ActionPill(if (taskState.isCheckingAgyBridge) "Syncing" else "Sync Status", VenomColors.CyanAccent, modifier = Modifier.fillMaxWidth()) {
+                    ActionPill(if (taskState.isCheckingAgyBridge) "Syncing" else "Sync Status", VenomColors.EmeraldAccent, modifier = Modifier.fillMaxWidth()) {
                         com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
                     }
                 }
@@ -720,35 +722,42 @@ private fun AntigravityEngineAuthPage(
                     }
                 }
             }
-        }
-    }
-
-    // 2. ALWAYS-VISIBLE OAuth Auth Code / Token Paste & Submit Card
-    SettingsCard(
-        title = "Account Sign-In • Paste Auth Code / Token",
-        subtitle = "After completing Official Sign-In, paste the Auth Code / Token from your browser here and tap Submit"
-    ) {
-        ClayTextField(
-            value = authCodeInput,
-            onValueChange = { authCodeInput = it },
-            label = "Antigravity OAuth Auth Code / Token",
-            placeholder = "Paste copied auth code here..."
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        ActionPill("Submit Auth Code", VenomColors.EmeraldAccent) {
-            if (authCodeInput.isNotBlank()) {
-                val code = authCodeInput.trim()
-                authCodeInput = ""
-                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.submitAgyAuthCode(code) { _, msg ->
-                    onFeedback(msg)
+            AnimatedVisibility(visible = showInlineAuthCodeField || authCodeInput.isNotBlank()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ClayTextField(
+                        value = authCodeInput,
+                        onValueChange = { authCodeInput = it },
+                        label = "Authorize Code / Token",
+                        placeholder = "Paste copied auth code from browser..."
+                    )
+                    ActionPill("Verify Auth Code", VenomColors.EmeraldAccent, modifier = Modifier.fillMaxWidth()) {
+                        if (authCodeInput.isNotBlank()) {
+                            val code = authCodeInput.trim()
+                            authCodeInput = ""
+                            showInlineAuthCodeField = false
+                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.submitAgyAuthCode(code) { _, msg ->
+                                onFeedback(msg)
+                            }
+                        } else {
+                            onFeedback("Paste the copied Authorize code first.")
+                        }
+                    }
                 }
-            } else {
-                onFeedback("Pehle copied Auth Code / Token paste karein.")
+            }
+            if (!agy.authenticated && !showInlineAuthCodeField && authCodeInput.isBlank()) {
+                Text(
+                    text = "Already have an authorize code? Tap to paste",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VenomColors.CyanAccent,
+                    modifier = Modifier
+                        .clickable { showInlineAuthCodeField = true }
+                        .padding(vertical = 2.dp)
+                )
             }
         }
     }
 
-    // 3. 24/7 Built-In Linux Engine Service & Live Diagnostics
+    // 2. 24/7 Built-In Linux Engine Service & Live Diagnostics
     SettingsCard(
         title = when (bridgeSvc.mode) { "BUILTIN_LINUX" -> "Built-In Linux Engine • Active"; "STARTING" -> "Built-In Linux Engine • Starting"; "NOT_INSTALLED" -> "Built-In Linux Engine • Not Installed"; "NEEDS_REINSTALL" -> "Built-In Linux Engine • Needs Repair"; else -> "Built-In Linux Engine • Idle" },
         subtitle = bridgeSvc.lastStatusText
@@ -2523,14 +2532,16 @@ private fun SelectableChip(label: String, selected: Boolean, onClick: () -> Unit
 @Composable
 private fun ActionPill(
     label: String,
-    tint: Color = VenomColors.VioletAccent,
+    tint: Color = VenomColors.CyanAccent,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val labelColor = if (VenomColors.isDarkMode) tint else VenomColors.TextPrimary
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(tint)
+            .background(tint.copy(alpha = if (VenomColors.isDarkMode) 0.16f else 0.14f))
+            .border(1.dp, tint.copy(alpha = 0.48f), RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center
@@ -2538,8 +2549,10 @@ private fun ActionPill(
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = Color.White,
-            fontWeight = FontWeight.SemiBold
+            color = labelColor,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

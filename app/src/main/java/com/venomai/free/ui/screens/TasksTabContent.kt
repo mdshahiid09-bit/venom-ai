@@ -434,19 +434,12 @@ fun TasksTabBody(
                 ui = ui,
                 taskState = taskState,
                 agyOnlineRoot = agyOnlineRoot,
-                isVerifiedMasterAdmin = isVerifiedMasterAdmin,
-                onOpenTaskSettings = onOpenTaskSettings,
-                onOpenAdminCenter = onOpenAdminCenter,
-                onFeedback = onFeedback
-            )
-            TasksTabOverflowMenu(
-                ui = ui,
-                taskState = taskState,
-                activeModelRoot = activeModelRoot,
                 activeSessionRecRoot = activeSessionRecRoot,
                 isVerifiedMasterAdmin = isVerifiedMasterAdmin,
                 onOpenTaskSettings = onOpenTaskSettings,
-                onClearTaskChat = onClearTaskChat
+                onOpenAdminCenter = onOpenAdminCenter,
+                onClearTaskChat = onClearTaskChat,
+                onFeedback = onFeedback
             )
         }
     }
@@ -2234,9 +2227,11 @@ private fun TasksTabDrawerHost(
     ui: TasksTabUiHolder,
     taskState: TaskAgentUiState,
     agyOnlineRoot: Boolean,
+    activeSessionRecRoot: com.venomai.free.taskagent.AgySessionRecord?,
     isVerifiedMasterAdmin: Boolean,
     onOpenTaskSettings: () -> Unit,
     onOpenAdminCenter: () -> Unit,
+    onClearTaskChat: () -> Unit,
     onFeedback: (String) -> Unit
 ) {
     // Phase 1: 5-Category Theme-Native Left Slide-In Drawer Menu
@@ -2287,6 +2282,16 @@ private fun TasksTabDrawerHost(
             ui.workspaceRefreshTick++
             ui.showBigWorkspaceModal = true
         },
+        onOpenFolder = {
+            val rec = activeSessionRecRoot
+            if (rec != null) {
+                ui.folderTargetSession = rec
+                ui.folderDraftText = rec.workspaceDir
+            } else {
+                ui.workspaceRefreshTick++
+                ui.showBigWorkspaceModal = true
+            }
+        },
         onOpenPendingDiffs = {
             ui.showInlineLogsExpanded = true
             ui.isRunningTerminalCmd = true
@@ -2319,7 +2324,12 @@ private fun TasksTabDrawerHost(
             }
         },
         onOpenSafetySettings = onOpenTaskSettings,
+        onOpenChatSettings = {
+            val rec = activeSessionRecRoot
+            if (rec != null) ui.modelTargetSession = rec else onOpenTaskSettings()
+        },
         onExpandLiveLogs = { ui.showInlineLogsExpanded = true },
+        onClearChat = onClearTaskChat,
         onOpenAdminCenter = onOpenAdminCenter
     )
 

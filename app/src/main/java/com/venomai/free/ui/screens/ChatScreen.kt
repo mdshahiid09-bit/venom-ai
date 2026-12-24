@@ -290,12 +290,11 @@ fun ChatScreen(
             .padding(horizontal = 18.dp)
             .padding(top = 12.dp, bottom = 108.dp)
     ) {
-        // V2 Redesign: Tasks drawer & overflow menu triggers (UI-only state)
+        // V3 Tasks drawer trigger (3-dot overflow removed — all actions live in Left Drawer)
         var tasksDrawerTrigger by remember { mutableIntStateOf(0) }
-        var tasksOverflowTrigger by remember { mutableIntStateOf(0) }
 
         if (selectedChatTab == 1) {
-            // Ultra-Minimal 56dp Glass Header for Tasks Tab (V2 Redesign)
+            // Balanced V3 Tasks Header: Menu (left) • Live Model Switcher pill (center) • + & Settings gear (right)
             val agyHeaderStatus = taskState.agyBridgeStatus
             val activeSessionModel = taskState.sessions
                 .firstOrNull { it.id == taskState.activeSessionId }
@@ -305,17 +304,17 @@ fun ChatScreen(
                     .ifBlank { taskState.config.primaryProvider.displayName }
                     .removePrefix("models/")
             val statusDotColor = when {
-                taskState.config.primaryProvider != com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI -> Color(0xFF60A5FA)
-                agyHeaderStatus.bridgeOnline && agyHeaderStatus.authenticated -> Color(0xFF34D399)
-                agyHeaderStatus.bridgeOnline -> Color(0xFFFBBF24)
-                else -> Color(0xFFF87171)
+                taskState.config.primaryProvider != com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI -> VenomColors.CyanAccent
+                agyHeaderStatus.bridgeOnline && agyHeaderStatus.authenticated -> VenomColors.EmeraldAccent
+                agyHeaderStatus.bridgeOnline -> VenomColors.AmberAccent
+                else -> VenomColors.CrimsonAccent
             }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 // Left: 40dp circular glass drawer button + live running dot badge
                 Box(
@@ -340,56 +339,38 @@ fun ChatScreen(
                                 .padding(top = 6.dp, end = 6.dp)
                                 .size(7.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF60A5FA))
-                                .border(1.dp, Color(0xFF0A0D12), CircleShape)
+                                .background(VenomColors.CyanAccent)
+                                .border(1.dp, VenomColors.DeepSpace, CircleShape)
                         )
                     }
                 }
 
-                // Center: "Tasks" + compact mono status pill (NO ADMIN badge in header)
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                // Center: Live Model Switcher pill (short clean model name like helium-high, zero truncation)
+                Row(
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Tasks",
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
-                        color = VenomColors.TextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Row(
+                    Box(
                         modifier = Modifier
+                            .size(7.dp)
                             .clip(CircleShape)
-                            .background(VenomColors.GlassFill)
-                            .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(statusDotColor)
-                        )
-                        Text(
-                            text = activeSessionModel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace
-                            ),
-                            color = VenomColors.TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                            .background(statusDotColor)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    AgyModelSwitcherHeader(
+                        currentModel = activeSessionModel,
+                        availableModels = agyHeaderStatus.models,
+                        onSelectModel = { newModel ->
+                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateConfig { cfg ->
+                                cfg.withSavedModelFor(cfg.primaryProvider, newModel, clearValidationFlag = true)
+                            }
+                            onTaskFeedback("Switched model to ${shortAgyModelName(newModel)}")
+                        }
+                    )
                 }
 
-                // Right: New Chat (+) + More (three dots) glass buttons
+                // Right: New Task (+) + Settings gear (opens Antigravity Studio)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -407,7 +388,7 @@ fun ChatScreen(
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_add),
-                            contentDescription = "New Chat",
+                            contentDescription = "New Task",
                             tint = VenomColors.TextPrimary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -418,16 +399,15 @@ fun ChatScreen(
                             .clip(CircleShape)
                             .background(VenomColors.GlassFill)
                             .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
-                            .clickable { tasksOverflowTrigger++ },
+                            .clickable(onClick = onOpenTaskSettings),
                         contentAlignment = Alignment.Center
                     ) {
-                        Canvas(modifier = Modifier.size(18.dp)) {
-                            val cx = size.width / 2f
-                            val r = 1.9.dp.toPx()
-                            drawCircle(color = VenomColors.TextPrimary, radius = r, center = Offset(cx, size.height * 0.22f))
-                            drawCircle(color = VenomColors.TextPrimary, radius = r, center = Offset(cx, size.height * 0.50f))
-                            drawCircle(color = VenomColors.TextPrimary, radius = r, center = Offset(cx, size.height * 0.78f))
-                        }
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_settings),
+                            contentDescription = "Open Antigravity Studio",
+                            tint = VenomColors.TextPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
@@ -613,7 +593,6 @@ fun ChatScreen(
                 onOpenAdminCenter = onOpenAdminCenter,
                 onClearTaskChat = onClearTaskChat,
                 externalDrawerOpenRequest = tasksDrawerTrigger,
-                externalOverflowOpenRequest = tasksOverflowTrigger,
                 modifier = Modifier.weight(1f)
             )
             return
