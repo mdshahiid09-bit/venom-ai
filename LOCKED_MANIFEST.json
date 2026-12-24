@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "policy": "ZERO_TAMPER_MAX_STRICT",
-  "updated_at_utc": "2026-12-24T10:49:51Z",
+  "updated_at_utc": "2026-12-24T11:18:00Z",
   "app_version": {
-    "version_name": "1.0.449",
-    "version_code": 450
+    "version_name": "1.0.450",
+    "version_code": 451
   },
   "unlock_tag_format": "[unlock:<zone_id>]",
   "hard_locked_directories": [
@@ -28,7 +28,7 @@
     "firebase_rtdb": {
       "status": "LOCKED",
       "description": "Firebase Realtime Database schema, paths, repository, and remote tool policy gates",
-      "locked_version": "1.0.449",
+      "locked_version": "1.0.450",
       "tests": [
         "RealtimeAdminPhaseBTest",
         "RealtimeAdminPhaseCTest"
@@ -64,7 +64,7 @@
     "security_and_licensing": {
       "status": "LOCKED",
       "description": "Plan entitlements, license vault crypto, customer license models, and encrypted storage",
-      "locked_version": "1.0.449",
+      "locked_version": "1.0.450",
       "tests": [
         "PlanEntitlementEngineTest",
         "MasterAdminAccessTest"
@@ -100,7 +100,7 @@
     "voice_and_hinglish_lock": {
       "status": "LOCKED",
       "description": "14 female-only voices, 100% Hinglish default, 3-layer noise filter, and female self-pronouns",
-      "locked_version": "1.0.449",
+      "locked_version": "1.0.450",
       "tests": [
         "VoiceCatalogTest",
         "NoiseTranscriptFilterTest",
@@ -137,7 +137,7 @@
     "exact_location": {
       "status": "LOCKED",
       "description": "Indoor NETWORK-first exact location resolver, 10m LastKnown fallback, and Bihar/Indian phonetic hints",
-      "locked_version": "1.0.449",
+      "locked_version": "1.0.450",
       "tests": [],
       "files": {
         "app/src/main/java/com/venomai/free/data/tools/ExactLocationResolver.kt": {
@@ -155,7 +155,7 @@
     "jarvis_hud_v5": {
       "status": "LOCKED",
       "description": "Strict 3-trigger JARVIS HUD V5 policy, renderer, live data engine, and dual-gate smart dismiss",
-      "locked_version": "1.0.449",
+      "locked_version": "1.0.450",
       "tests": [
         "JarvisHudV5PolicyTest",
         "JarvisHudClassifierTest"
@@ -196,7 +196,7 @@
     "deep_phone_scan": {
       "status": "LOCKED",
       "description": "Real-time deep phone storage, junk, duplicate SHA-256 scanner and glass card",
-      "locked_version": "1.0.449",
+      "locked_version": "1.0.450",
       "tests": [
         "HomeGuardianAndToolsTest"
       ],
@@ -216,7 +216,7 @@
     "accessibility_control": {
       "status": "LOCKED",
       "description": "Human-like AccessibilityService, Live Eyes sight, curved gestures, and 4 safety guardrails",
-      "locked_version": "1.0.449",
+      "locked_version": "1.0.450",
       "tests": [
         "AccessibilityControlPolicyTest",
         "ScreenVisionPrivacyGuardTest"
@@ -257,7 +257,7 @@
     "wakeword_engine": {
       "status": "LOCKED",
       "description": "Wake Word Foreground Service, overlay controller, Vosk engine, sleep/wake matchers, and mic policy",
-      "locked_version": "1.0.449",
+      "locked_version": "1.0.450",
       "tests": [
         "SleepWakeWordMatcherTest"
       ],
@@ -297,16 +297,16 @@
     "device_tools_core": {
       "status": "LOCKED",
       "description": "Core device tool executor, dynamic tool gateway/catalog, Gemini Live client, and ViewModel bridges",
-      "locked_version": "1.0.449",
+      "locked_version": "1.0.450",
       "tests": [
         "AllToolsBaselineRegistryTest",
         "HonestCommandExecutionTest"
       ],
       "files": {
         "app/src/main/java/com/venomai/free/data/live/GeminiLiveClient.kt": {
-          "sha256": "26b351c40208ee5ef98b9ed0b42c9c0c45e645d2f28e1ec2d4067c8b07de0a1a",
-          "bytes": 166957,
-          "lines": 2618
+          "sha256": "74c9806b93b2871ccc23f94908f483bae5ddf43d0488157ab0ed95bad4698c03",
+          "bytes": 168859,
+          "lines": 2641
         },
         "app/src/main/java/com/venomai/free/data/tools/DeviceToolsExecutor.kt": {
           "sha256": "c913ae9896ffa8ca3d1b174a6556b672a7f84d7f1cdce18b2311e711fe5a3704",
@@ -314,8 +314,8 @@
           "lines": 3613
         },
         "app/src/main/java/com/venomai/free/data/tools/DynamicToolCatalog.kt": {
-          "sha256": "54094180c75e6f59fa25a0954a32b1b34ed0e3fade685088fd024001bd2c1e6c",
-          "bytes": 42170,
+          "sha256": "c4e4836e7101d0266734ba4bb7ac227d7ff5c8c38bfed99a3c37777537d47ec2",
+          "bytes": 42350,
           "lines": 321
         },
         "app/src/main/java/com/venomai/free/data/tools/DynamicToolGateway.kt": {
@@ -343,7 +343,7 @@
     "thermal_cooling_ui": {
       "status": "LOCKED",
       "description": "Adaptive Orb FPS, hardware radial glow, cached Clay blur, and 39C auto-thermal throttle",
-      "locked_version": "1.0.449",
+      "locked_version": "1.0.450",
       "tests": [
         "ThermalOrbFpsPolicyTest"
       ],
@@ -373,7 +373,7 @@
     "docs_and_contracts": {
       "status": "LOCKED",
       "description": "Tool catalog documentation and Firebase RTDB schema contract",
-      "locked_version": "1.0.449",
+      "locked_version": "1.0.450",
       "tests": [],
       "files": {
         "docs/TOOLS.md": {

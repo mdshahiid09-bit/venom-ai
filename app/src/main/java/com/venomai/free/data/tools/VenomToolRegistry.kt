@@ -3,11 +3,13 @@ package com.venomai.free.data.tools
 import android.content.Context
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import org.json.JSONObject
 
 /**
@@ -33,7 +35,12 @@ class VenomToolRegistry(context: Context) {
             "task_agent_gateway",
             "hidden_terminal_gateway",
             "image_generate",
-            "whatsapp_automation_gateway"
+            "whatsapp_automation_gateway",
+            "set_alarm",
+            "set_timer",
+            "add_note",
+            "search_notes",
+            "list_notes"
         )
     }
 
@@ -57,6 +64,14 @@ class VenomToolRegistry(context: Context) {
             "hidden_terminal_gateway" -> executeHiddenTerminalGateway(args)
             "image_generate" -> executeImageGenerateTool(args, liveFrameSender)
             "whatsapp_automation_gateway" -> whatsAppVoiceGateway.execute(args)
+            "set_alarm", "set_timer", "add_note", "search_notes", "list_notes" ->
+                executeProductivityMedia(
+                    buildJsonObject {
+                        put("tool", toolName)
+                        args.forEach { (k, v) -> if (k != "tool") put(k, v) }
+                    },
+                    latestCameraJpegProvider
+                )
             else -> ToolExecutionResult(
                 responseText = "Unknown gateway tool: $toolName",
                 chatNotice = "Unknown tool",
@@ -378,9 +393,10 @@ class VenomToolRegistry(context: Context) {
                 if (act in setOf("pause", "resume", "cancel", "stop", "reset", "status", "add_minute")) {
                     com.venomai.free.alarm.VenomAlarmTools.controlTimer(appContext, act)
                 } else {
+                    val hrs = args["hours"]?.jsonPrimitive?.intOrNull ?: 0
                     val mins = args["minutes"]?.jsonPrimitive?.intOrNull ?: 0
                     val secs = args["seconds"]?.jsonPrimitive?.intOrNull ?: 0
-                    val totalSeconds = (mins * 60 + secs).takeIf { it > 0 } ?: 60
+                    val totalSeconds = (hrs * 3600 + mins * 60 + secs).takeIf { it > 0 } ?: 60
                     Phase7ProductivityMediaTools.setTimer(
                         context = appContext,
                         seconds = totalSeconds,

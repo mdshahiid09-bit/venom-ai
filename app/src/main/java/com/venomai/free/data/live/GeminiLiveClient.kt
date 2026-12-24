@@ -207,7 +207,7 @@ class GeminiLiveClient(
 
     private fun buildTools(includeGoogleSearch: Boolean = true): JsonArray = buildAllToolsJsonArray(includeGoogleSearch)
 
-    private fun buildSetupPayload(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String>, userProfile: UserPersonalProfile, customInstructions: GlobalCustomInstructionsConfig, girlfriendMode: GirlfriendModeConfig, licenseState: CustomerLicenseState, supportLinks: RemoteSupportLinks, freePlanPolicy: RemoteFreePlanPolicy, adminDiagnosticContext: String, plans: List<com.venomai.free.data.remote.RemotePlanCatalogItem>, featureFlags: com.venomai.free.data.remote.RemoteFeatureFlags, appName: String = com.venomai.free.config.DeveloperIdentity.APP_NAME, developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME, includeGoogleSearch: Boolean = true, compatSetupMode: Boolean = false, pastSessionsDigest: String = ""): String {
+    internal fun buildSetupPayload(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String> = emptyList(), userProfile: UserPersonalProfile = UserPersonalProfile(), customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(), girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig(), licenseState: CustomerLicenseState = CustomerLicenseState(), supportLinks: RemoteSupportLinks = RemoteSupportLinks(), freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(), adminDiagnosticContext: String = "", plans: List<com.venomai.free.data.remote.RemotePlanCatalogItem> = emptyList(), featureFlags: com.venomai.free.data.remote.RemoteFeatureFlags = com.venomai.free.data.remote.RemoteFeatureFlags(), appName: String = com.venomai.free.config.DeveloperIdentity.APP_NAME, developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME, includeGoogleSearch: Boolean = true, compatSetupMode: Boolean = false, pastSessionsDigest: String = ""): String {
         val cleanModelId = VenomPresets.normalizeCustomModelId(settings.modelId)
             .ifBlank { DEFAULT_STABLE_LIVE_MODEL }
         activeModelId = cleanModelId
@@ -342,6 +342,10 @@ class GeminiLiveClient(
                     "Only refuse if status proves Free plan, toggle OFF, not enabled/selected, or Privacy Lock ON. " +
                     "When asked to write/reply/translate/type on screen (WhatsApp/Notes/any app), call venom_keyboard_live_type or venom_keyboard_translate_type with manual Send only. " +
                     "NEVER pass conversational filler, greetings, or confirmations (like 'Haan main samajh gaya', 'Okay', 'Main likh raha hoon', 'Here is your message:') into the `text` parameter — put ONLY the exact clean message/note text inside `text`, and speak your short confirmation separately via voice audio."
+                val alarmTimerNotesRuleAnchor =
+                    "\n\n[DIRECT ALARM, TIMER & VENOM NOTES TOOLS — ALWAYS AVAILABLE]: " +
+                    "You DO have direct built-in tools in ALL modes (Normal, Girlfriend & Wake Word): set_alarm (create/list/disable/delete/rename real Venom Clock Studio alarms), set_timer (hours/minutes/seconds, pause/resume/cancel/status real background countdown timer), add_note (save real notes to Venom Notes Studio — NEVER use remember() for notes/lists!), search_notes (search Venom Notes Studio by keyword), and list_notes (list saved notes from Venom Notes Studio). " +
+                    "Call them directly and confirm ONLY the real tool result; NEVER say you lack alarm, timer, or notes tools."
                 put("systemInstruction", buildJsonObject {
                     put("parts", buildJsonArray {
                         val finalLanguageLockAnchor = "\n\n[MANDATORY FINAL LANGUAGE LOCK — 100% ENFORCED]: " +
@@ -354,7 +358,7 @@ class GeminiLiveClient(
                             }) +
                             "If you hear lone foreign/noise words like 'qué', 'aló', 'gracias', or room chatter, stay completely silent. CRITICAL FEMALE GRAMMAR LOCK: You are ALWAYS female. In Hindi/Hinglish ALWAYS use ONLY feminine self-verbs: kar sakti hoon, karti hoon, kar rahi hoon, bol rahi hoon, dekh rahi hoon, sun rahi hoon, bata sakti hoon, samajh gayi, meri. Example: ALWAYS say Main aapki kya madad kar sakti hoon? — NEVER say kar sakta hoon, karta hoon, kar raha hoon, or samajh gaya! INDIAN PLACE-NAME PRONUNCIATION (STRICT): Pronounce every Indian state, district, and town cleanly using exact syllable stress — Bihar = bi-HAAR (बिहार, NEVER Bahar), Forbesganj = FORBS-ganj (फ़ोर्ब्सगंज, NEVER fobganj), Araria = a-RA-ri-ya (अररिया), Patna = PAT-na (पटना), Purnia = PUR-ni-ya (पूर्णिया), Katihar = ka-ti-HAAR (कटिहार), Kishanganj = ki-shan-GANJ (किशनगंज), Supaul = su-PAUL (सुपौल), Darbhanga = dar-BHAN-ga (दरभंगा), Bhagalpur = bha-gal-PUR (भागलपुर), Muzaffarpur = mu-zaf-far-PUR (मुज़फ्फरपुर), and clearly articulate all Indian -ganj/-pur/-garh/-nagar/-abad town endings. INSTANT WEATHER RULE: For weather questions (like Aaj ka mausam kaisa hai?), call the weather/location tool immediately and speak temperature + condition right away in 1 crisp female Hinglish sentence with ZERO filler delay." +
                             VoiceIdentityShieldPolicy.buildImmutableVoiceLockDirective(safeVoiceName, girlfriendMode.enabled)
-                        add(buildJsonObject { put("text", fullSystemPrompt + sessionClockAnchor + keyboardLiveRuleAnchor + com.venomai.free.guardian.HomeGuardianPolicy.SYSTEM_PROMPT_BLOCK + finalLanguageLockAnchor) })
+                        add(buildJsonObject { put("text", fullSystemPrompt + sessionClockAnchor + keyboardLiveRuleAnchor + alarmTimerNotesRuleAnchor + com.venomai.free.guardian.HomeGuardianPolicy.SYSTEM_PROMPT_BLOCK + finalLanguageLockAnchor) })
                     })
                 })
                 val requiresNonBlockingTools = LiveModelCapabilities.requiresNonBlockingTools(
@@ -974,10 +978,14 @@ class GeminiLiveClient(
         fun buildDeviceAndMemoryDeclarations(): List<JsonObject> = listOf(
             buildJsonObject {
                 put("name", "set_alarm")
-                put("description", "Set a real alarm in Venom Clock Studio whenever the user asks to set an alarm (e.g. 7 AM, 6:30 PM, subah 5 baje). Call directly.")
+                put("description", "Create, list, enable, disable, rename, or delete a real alarm in Venom Clock Studio.")
                 put("parameters", buildJsonObject {
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {
+                        put("action", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "set|list|enable|disable|rename|delete")
+                        })
                         put("hour", buildJsonObject {
                             put("type", "INTEGER")
                             put("description", "24-hour clock hour (0-23)")
@@ -990,23 +998,38 @@ class GeminiLiveClient(
                             put("type", "STRING")
                             put("description", "Short alarm label/purpose")
                         })
+                        put("repeat_days", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Optional repeat days e.g. daily, mon,wed")
+                        })
+                        put("confirmed", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "Set true only to confirm delete")
+                        })
                     })
-                    put("required", buildJsonArray { add(JsonPrimitive("hour")); add(JsonPrimitive("minute")) })
                 })
             },
             buildJsonObject {
                 put("name", "set_timer")
-                put("description", "Start a real countdown timer in Venom Clock Studio (e.g. 10 seconds, 5 minutes, 1 hour). Call directly.")
+                put("description", "Start, pause, resume, cancel, or check a real countdown timer in Venom Clock Studio.")
                 put("parameters", buildJsonObject {
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {
-                        put("seconds", buildJsonObject {
+                        put("action", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "start|pause|resume|cancel|status")
+                        })
+                        put("hours", buildJsonObject {
                             put("type", "INTEGER")
-                            put("description", "Timer duration in seconds")
+                            put("description", "Duration hours")
                         })
                         put("minutes", buildJsonObject {
                             put("type", "INTEGER")
-                            put("description", "Timer duration in minutes (optional)")
+                            put("description", "Duration minutes")
+                        })
+                        put("seconds", buildJsonObject {
+                            put("type", "INTEGER")
+                            put("description", "Duration seconds")
                         })
                         put("label", buildJsonObject {
                             put("type", "STRING")

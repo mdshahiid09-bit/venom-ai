@@ -1,11 +1,16 @@
 package com.venomai.free
 
 import com.venomai.free.data.live.GeminiLiveClient
+import com.venomai.free.data.live.LiveFunctionCall
+import com.venomai.free.data.model.GirlfriendModeConfig
+import com.venomai.free.data.model.VenomSettings
 import com.venomai.free.data.tools.Phase7ProductivityMediaTools
+import com.venomai.free.data.tools.VenomToolRegistry
 import com.venomai.free.guardian.DeviceHealthSnapshot
 import com.venomai.free.jarvishud.JarvisHudLiveDataEngine
 import com.venomai.free.notes.VenomNoteCategory
 import com.venomai.free.notes.VenomNoteItem
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -18,6 +23,74 @@ import org.junit.Test
 
 class Phase3DirectToolsAndHudTest {
 
+    private val directPhase3Tools = listOf(
+        "set_alarm", "set_timer", "add_note", "search_notes", "list_notes"
+    )
+
+    private fun newDummyLiveClient(): GeminiLiveClient = GeminiLiveClient(
+        object : GeminiLiveClient.Listener {
+            override fun onSetupComplete(sessionId: Long, handshakeLatencyMs: Long) {}
+            override fun onAudioChunkReceived(sessionId: Long, responseId: String, chunkIndex: Int, pcmBytes: ByteArray) {}
+            override fun onInputTranscription(text: String) {}
+            override fun onOutputTranscription(text: String) {}
+            override fun onModelTextPart(text: String) {}
+            override fun onToolCalls(calls: List<LiveFunctionCall>) {}
+            override fun onInterrupted(sessionId: Long, responseId: String?) {}
+            override fun onTurnComplete(sessionId: Long, responseId: String?) {}
+            override fun onDisconnected(code: Int, reason: String) {}
+            override fun onError(message: String) {}
+        }
+    )
+
+    @Test
+    fun venomToolRegistryRoutesAllFiveDirectPhase3Tools() {
+        directPhase3Tools.forEach { tool ->
+            assertTrue(
+                "VenomToolRegistry.GATEWAY_TOOL_NAMES must include '$tool' so direct & gateway execution never return 'Unknown tool'",
+                tool in VenomToolRegistry.GATEWAY_TOOL_NAMES
+            )
+        }
+    }
+
+    @Test
+    fun liveSetupPayloadExposesAllFiveDirectToolsInNormalGirlfriendAndFullBudgetModes() {
+        val client = newDummyLiveClient()
+        val scenarios = listOf(
+            Triple("normal-compact-3.8", VenomSettings(modelId = "gemini-3.8-live"), GirlfriendModeConfig(enabled = false)),
+            Triple("girlfriend-compact-3.8", VenomSettings(modelId = "gemini-3.8-live"), GirlfriendModeConfig(enabled = true, addressUserAs = "Baby")),
+            Triple("girlfriend-compact-4", VenomSettings(modelId = "gemini-4-live"), GirlfriendModeConfig(enabled = true, addressUserAs = "Baby")),
+            Triple("girlfriend-full-2.5", VenomSettings(modelId = "gemini-2.5-flash-native-audio-preview-12-2025"), GirlfriendModeConfig(enabled = true, addressUserAs = "Baby"))
+        )
+
+        scenarios.forEach { (label, settings, gfCfg) ->
+            val raw = client.buildSetupPayload(
+                settings = settings,
+                memories = emptyList(),
+                recentContext = emptyList(),
+                userProfile = com.venomai.free.data.model.UserPersonalProfile(),
+                customInstructions = com.venomai.free.data.model.GlobalCustomInstructionsConfig(),
+                girlfriendMode = gfCfg,
+                licenseState = com.venomai.free.data.model.CustomerLicenseState(),
+                supportLinks = com.venomai.free.data.remote.RemoteSupportLinks(),
+                freePlanPolicy = com.venomai.free.data.remote.RemoteFreePlanPolicy(),
+                adminDiagnosticContext = "",
+                plans = emptyList(),
+                featureFlags = com.venomai.free.data.remote.RemoteFeatureFlags()
+            )
+            val setup = Json.parseToJsonElement(raw).jsonObject["setup"]!!.jsonObject
+            val declNames = setup["tools"]!!.jsonArray.first().jsonObject["functionDeclarations"]!!.jsonArray
+                .mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.contentOrNull }
+                .toSet()
+            val sysText = setup["systemInstruction"]!!.jsonObject["parts"]!!.jsonArray
+                .joinToString("\n") { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull.orEmpty() }
+
+            directPhase3Tools.forEach { tool ->
+                assertTrue("[$label] setup.tools must declare '$tool'", tool in declNames)
+                assertTrue("[$label] systemInstruction must anchor '$tool' even after tight-TPM truncation", sysText.contains(tool))
+            }
+        }
+    }
+
     @Test
     fun compactLiveToolsIncludeDirectAlarmTimerAndNotesTools() {
         val compactArr = GeminiLiveClient.buildCompactLiveToolsJsonArray(includeGoogleSearch = false)
@@ -25,7 +98,7 @@ class Phase3DirectToolsAndHudTest {
             .mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.contentOrNull }
             .toSet()
 
-        listOf("set_alarm", "set_timer", "add_note", "search_notes", "list_notes").forEach { tool ->
+        directPhase3Tools.forEach { tool ->
             assertTrue("Compact Live mode must expose '$tool' directly", tool in names)
         }
     }
