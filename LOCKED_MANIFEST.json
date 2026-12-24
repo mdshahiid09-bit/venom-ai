@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "policy": "ZERO_TAMPER_MAX_STRICT",
-  "updated_at_utc": "2026-12-24T08:31:44Z",
+  "updated_at_utc": "2026-12-24T08:37:07Z",
   "app_version": {
     "version_name": "1.0.441",
     "version_code": 442
@@ -113,8 +113,8 @@
           "lines": 271
         },
         "app/src/main/java/com/venomai/free/brain/SystemPromptEngine.kt": {
-          "sha256": "b51c73d3ebb220eace946db50284c0e13c2172d2a62e5df1da992b85a7649caf",
-          "bytes": 57324,
+          "sha256": "d2a9cfe78f6d4a00eb8f1a977fb2ea7529a2bf37f63adaa8fccbe9f6b522d0fa",
+          "bytes": 57348,
           "lines": 512
         },
         "app/src/main/java/com/venomai/free/data/live/NoiseTranscriptFilter.kt": {
