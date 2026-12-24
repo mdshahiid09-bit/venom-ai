@@ -13,6 +13,8 @@ import kotlinx.coroutines.launch
 object BusySpeechQueue {
     private val queue = ConcurrentLinkedQueue<String>()
     private val isDraining = AtomicBoolean(false)
+    private val recentDispatched = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    const val DEDUP_WINDOW_MS = 6_000L
 
     const val QUIET_WINDOW_MS = 850L
     const val POLL_INTERVAL_MS = 250L
@@ -26,6 +28,11 @@ object BusySpeechQueue {
     ) {
         val clean = prompt.trim()
         if (clean.isEmpty()) return
+        val normKey = clean.lowercase().replace(Regex("\\s+"), " ")
+        val nowMs = System.currentTimeMillis()
+        val prevMs = recentDispatched[normKey]
+        if (prevMs != null && nowMs - prevMs < DEDUP_WINDOW_MS) return
+        if (queue.any { it.lowercase().replace(Regex("\\s+"), " ") == normKey }) return
         queue.add(clean)
         if (!isDraining.compareAndSet(false, true)) return
 
@@ -44,6 +51,7 @@ object BusySpeechQueue {
                         }
                         delay(POLL_INTERVAL_MS)
                     }
+                    recentDispatched[next.lowercase().replace(Regex("\\s+"), " ")] = System.currentTimeMillis()
                     dispatch(next)
                     // Small spacing between chained proactive announcements
                     if (queue.isNotEmpty()) delay(1_200L)
@@ -63,6 +71,7 @@ object BusySpeechQueue {
 
     fun clearForTest() {
         queue.clear()
+        recentDispatched.clear()
         isDraining.set(false)
     }
 }

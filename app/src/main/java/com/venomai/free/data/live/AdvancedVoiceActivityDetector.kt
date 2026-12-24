@@ -11,15 +11,15 @@ import kotlin.math.sqrt
  */
 data class VadConfig(
     val sampleRateHz: Int = 16000,
-    val bargeInConfidenceThreshold: Float = 0.56f,
+    val bargeInConfidenceThreshold: Float = 0.64f,
     val listeningConfidenceThreshold: Float = 0.34f,
-    val bargeInMinConsecutiveFrames: Int = 3, // 3 * 40ms = 120ms responsive ChatGPT-grade interrupt while rejecting impulses
+    val bargeInMinConsecutiveFrames: Int = 5, // 3 * 40ms = 120ms responsive ChatGPT-grade interrupt while rejecting impulses
     val bargeInMinVoicedFrames: Int = 2, // At least 2 of 3 frames must exhibit periodic vocal-cord pitch
     val minVoicingScoreForBargeIn: Float = 0.36f, // Rejects aperiodic coughs, fan & traffic while catching soft normal speech
     val listeningMinConsecutiveFrames: Int = 2, // 2 * 40ms = 80ms fast onset while rejecting 40ms clicks/pops
     val listeningHangoverFrames: Int = 12, // 12 * 40ms = 480ms snappy turn-end hysteresis
-    val bargeInSnrMultiplierAec: Float = 2.15f,
-    val bargeInSnrMultiplierNoAec: Float = 3.1f,
+    val bargeInSnrMultiplierAec: Float = 2.75f,
+    val bargeInSnrMultiplierNoAec: Float = 3.6f,
     val minBargeInRmsAec: Float = 0.085f,
     val minBargeInRmsNoAec: Float = 0.19f,
     val minListeningRms: Float = 0.015f, // Fast pickup for normal/soft user speech when AI is idle

@@ -367,7 +367,7 @@ object TimedActionSchedulerEngine {
         job.invokeOnCompletion { activeJobs.remove(job) }
 
         return ToolExecutionResult(
-            responseText = "CHAIN_STARTED: Running '$chainTitle' ($total steps silently in background with live progress notification). I will announce a crisp honest summary once all steps finish.",
+            responseText = "CHAIN_STARTED: Running '$chainTitle' ($total steps). Say ONLY one short acknowledgment (max 6 words). Do NOT call set_torch again or repeat completion — the runner handles timing and announces completion once.",
             chatNotice = "Running $total steps..."
         )
     }
