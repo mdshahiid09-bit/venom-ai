@@ -186,7 +186,7 @@ object ContextWindowManager {
             return pinnedPart + assembledSystemPrompt.take(remainBudget).trimEnd() +
                 "\n[Compact 65K-TPM mode — Priority Rules Pinned]"
         }
-        Log.i(TAG, "Setup prompt assembled without truncation: length=${combined.length} chars (tightTpm=$isTightTpm)")
+        runCatching { Log.i(TAG, "Setup prompt assembled without truncation: length=${combined.length} chars (tightTpm=$isTightTpm)") }
         return combined
     }
 
