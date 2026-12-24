@@ -1053,6 +1053,35 @@ class GeminiLiveClient(
                 })
             },
             buildJsonObject {
+                put("name", "send_whatsapp_ai_voice_note")
+                put("description", "Record and send a real WhatsApp audio voice note by holding the mic button, locking, and speaking with Venom AI own voice (NOT text).")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("recipient", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Contact name or phone number")
+                        })
+                        put("spoken_script", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Natural concise message Venom AI will speak into the WhatsApp voice note")
+                        })
+                        put("tone", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Optional tone: Auto Active, Contact-Aware, or explicit tone")
+                        })
+                        put("direct_send", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "true when user explicitly says turant/direct/seedha bhej do")
+                        })
+                    })
+                    put("required", buildJsonArray {
+                        add(JsonPrimitive("recipient"))
+                        add(JsonPrimitive("spoken_script"))
+                    })
+                })
+            },
+            buildJsonObject {
                 put("name", "send_whatsapp_message")
                 put("description", "Send a WhatsApp message automatically via Android Accessibility to a contact or phone number.")
                 put("parameters", buildJsonObject {

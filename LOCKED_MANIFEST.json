@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "policy": "ZERO_TAMPER_MAX_STRICT",
-  "updated_at_utc": "2026-12-24T18:04:45Z",
+  "updated_at_utc": "2026-12-24T18:13:43Z",
   "app_version": {
     "version_name": "1.0.447",
     "version_code": 448
@@ -304,9 +304,9 @@
       ],
       "files": {
         "app/src/main/java/com/venomai/free/data/live/GeminiLiveClient.kt": {
-          "sha256": "8cb820d6414a7a2af48de89b184ba048778e59494f39289fe91565744d6d30b9",
-          "bytes": 162604,
-          "lines": 2531
+          "sha256": "8d541da86f649e7dc25b014d6394770ca8bbf540910a1b78cfb80ba248859dfc",
+          "bytes": 164232,
+          "lines": 2560
         },
         "app/src/main/java/com/venomai/free/data/tools/DeviceToolsExecutor.kt": {
           "sha256": "e603d198a75ab5b66771dd7c15ea95e26645a77d1efd594ba7cb64742e1565b0",
@@ -377,9 +377,9 @@
       "tests": [],
       "files": {
         "docs/TOOLS.md": {
-          "sha256": "7ced6b0b386f303b745dc892857d33885c4592bcbc9ea068534c7b9d662dd1cf",
-          "bytes": 18351,
-          "lines": 115
+          "sha256": "57df3a9780c75b6171930839909964c1dc4572085ddfc120a55bd73d747f812c",
+          "bytes": 18610,
+          "lines": 116
         },
         "docs/rtdb_contract.json": {
           "sha256": "41f6ebd99921e91d680a4b69606213ee74974be99145d4ff207242345305de12",
