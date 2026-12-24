@@ -45,10 +45,10 @@ object ContextWindowManager {
     const val SESSION_RESUMPTION_TTL_MS: Long = 2L * 60L * 60L * 1000L
 
     private val secretKvRegex = Regex(
-        "(?i)\b(otp|one[ -]?time[ -]?password|passcode|password|pwd|mpin|upi[ -]?pin|cvv|cvc|verification[ -]?code|pin(?!\s+(?:location|loc|code|map|message|chat|post|tab|this|it|kar|karo|bhej)))\b(?:\s+(?:is|hai|mera|meri|mere|ka|ki|ke|number|no|code|value|[:=-]))*\s*[:=-]?\s*([A-Za-z0-9@#\$%!*._-]{3,28})"
+        "(?i)\\b(otp|one[ -]?time[ -]?password|passcode|password|pwd|mpin|upi[ -]?pin|cvv|cvc|verification[ -]?code|pin(?!\\s+(?:location|loc|code|map|message|chat|post|tab|this|it|kar|karo|bhej)))\\b(?:\\s+(?:is|hai|mera|meri|mere|ka|ki|ke|number|no|code|value|[:=-]))*\\s*[:=-]?\\s*([A-Za-z0-9@#\\$%!*._-]{3,28})"
     )
-    private val cardOrBankRegex = Regex("\b(?:\d[ -]?){12,19}\b")
-    private val ifscRegex = Regex("\b[A-Z]{4}0[A-Z0-9]{6}\b")
+    private val cardOrBankRegex = Regex("\\b(?:\\d[ -]?){12,19}\\b")
+    private val ifscRegex = Regex("\\b[A-Z]{4}0[A-Z0-9]{6}\\b")
 
     private val _stats = MutableStateFlow(ContextWindowStats())
     val stats: StateFlow<ContextWindowStats> = _stats.asStateFlow()
@@ -274,7 +274,7 @@ object ContextWindowManager {
                 .removePrefix("Venom:")
                 .removePrefix("Assistant:")
                 .trim()
-                .replace(Regex("\s+"), " ")
+                .replace(Regex("\\s+"), " ")
             if (cleaned.isBlank()) null else cleaned.take(72)
         }
         if (snippets.isEmpty()) return ""
