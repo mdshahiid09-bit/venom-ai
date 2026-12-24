@@ -96,6 +96,24 @@ fun GlobalInstructionsScreen(
         )
     }
 
+    com.venomai.free.ui.components.VenomUnsavedChangesBackGuard(
+        hasUnsavedChanges = hasUnsavedChanges,
+        hasOpenOverlay = showClearDialog,
+        onCloseOverlay = { showClearDialog = false },
+        onSaveAndBack = {
+            onSaveInstructions(
+                GlobalCustomInstructionsConfig(
+                    text = draftText.take(maxChars),
+                    enabled = draftEnabled
+                )
+            )
+            onBack()
+        },
+        onDiscardAndBack = onBack,
+        title = "Save Custom Instructions?",
+        message = "You have unsaved instruction changes. Save before going back?"
+    )
+
     SectionScaffold(
         title = "Custom Instructions",
         subtitle = "Global preferences for AI Chat & Gemini Live (max 2500 chars)",

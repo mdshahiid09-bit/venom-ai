@@ -65,6 +65,20 @@ fun VenomRulesScreen(
     var ruleInput by remember { mutableStateOf("") }
     var safetyWarning by remember { mutableStateOf<String?>(null) }
 
+    com.venomai.free.ui.components.VenomUnsavedChangesBackGuard(
+        hasUnsavedChanges = ruleInput.trim().isNotEmpty(),
+        onSaveAndBack = {
+            val clean = ruleInput.trim()
+            if (clean.isNotEmpty()) {
+                onAddRule(clean)
+            }
+            onBack()
+        },
+        onDiscardAndBack = onBack,
+        title = "Add Unsaved Rule?",
+        message = "You typed a new rule that isn't added yet. Add it before going back?"
+    )
+
     SectionScaffold(
         title = "Venom Rules",
         subtitle = "Set your personal rules — Venom prioritizes these over its default style",
