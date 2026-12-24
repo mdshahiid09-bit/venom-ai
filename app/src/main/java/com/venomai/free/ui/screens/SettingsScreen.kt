@@ -565,12 +565,12 @@ fun SettingsScreen(
 
                 "comms_social_bots" -> {
                     SectionNavCard(
-                        iconRes = R.drawable.ic_bolt,
+                        iconRes = R.drawable.ic_speaker,
                         accent = VenomColors.EmeraldAccent,
-                        title = "WhatsApp Automation",
-                        subtitle = "100% free 24/7 multi-device pairing (8-digit code), auto-reply & live anti-ban health.",
-                        badge = "WHATSAPP",
-                        onClick = { onNavigateSection(AppScreen.WhatsAppAutomationSection) }
+                        title = "AI Voice Note Studio",
+                        subtitle = "WhatsApp mic-hold voice messages spoken by Venom AI (PRO / MAX).",
+                        badge = "PRO",
+                        onClick = { onNavigateSection(AppScreen.WhatsAppVoiceNoteSection) }
                     )
                 }
 

@@ -1102,7 +1102,62 @@ class VenomAccessibilityService : AccessibilityService() {
             ytSubDeferred = null
         }
 
-        fun isRunning(): Boolean = instance != null
+        fun findWhatsAppVoiceMicNode(root: android.view.accessibility.AccessibilityNodeInfo?): android.view.accessibility.AccessibilityNodeInfo? {
+            if (root == null) return null
+            if (instance?.isVoiceMicNode(root) == true) return root
+            for (i in 0 until root.childCount) {
+                val found = findWhatsAppVoiceMicNode(root.getChild(i))
+                if (found != null) return found
+            }
+            return null
+        }
+
+        fun performHoldAndLockWhatsAppMic(): Boolean {
+            val svc = instance ?: return false
+            val root = svc.rootInActiveWindow ?: return false
+            val pkg = root.packageName?.toString().orEmpty()
+            if (pkg != "com.whatsapp" && pkg != "com.whatsapp.w4b") return false
+            val mic = findWhatsAppVoiceMicNode(root) ?: return false
+            val rect = android.graphics.Rect()
+            mic.getBoundsInScreen(rect)
+            if (rect.isEmpty) return false
+            val startX = rect.exactCenterX()
+            val startY = rect.exactCenterY()
+            val lockY = (startY - 220f).coerceAtLeast(80f)
+            val path = android.graphics.Path().apply {
+                moveTo(startX, startY)
+                lineTo(startX, lockY)
+            }
+            val gesture = android.accessibilityservice.GestureDescription.Builder()
+                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, 650L))
+                .build()
+            return runCatching { svc.dispatchGesture(gesture, null, null) }.getOrDefault(false)
+        }
+
+        fun tapWhatsAppVoiceSend(): Boolean {
+            val svc = instance ?: return false
+            val root = svc.rootInActiveWindow ?: return false
+            val pkg = root.packageName?.toString().orEmpty()
+            if (pkg != "com.whatsapp" && pkg != "com.whatsapp.w4b") return false
+            val sendBtn = svc.findWhatsAppSendButton(root, pkg) ?: return false
+            return runCatching { sendBtn.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)
+        }
+
+        fun tapWhatsAppVoiceTrash(): Boolean {
+            val svc = instance ?: return false
+            val root = svc.rootInActiveWindow ?: return false
+            val labels = listOf("Delete", "Cancel", "Trash", "Discard", "हटाएं", "रद्द")
+            for (label in labels) {
+                val found = svc.findClickableByContentDescription(root, label)
+                    ?: svc.findClickableByTextOrDesc(root, label)
+                if (found != null) {
+                    return runCatching { found.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)
+                }
+            }
+            return false
+        }
+
+                fun isRunning(): Boolean = instance != null
 
         fun getCurrentForegroundPackage(): String =
             runCatching { instance?.rootInActiveWindow?.packageName?.toString().orEmpty() }.getOrDefault("")
