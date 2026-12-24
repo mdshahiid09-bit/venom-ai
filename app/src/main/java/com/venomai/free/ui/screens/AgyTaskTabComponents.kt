@@ -1,0 +1,1423 @@
+package com.venomai.free.ui.screens
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.venomai.free.R
+import com.venomai.free.taskagent.AgyAuthCardPhase
+import com.venomai.free.taskagent.AgyAuthCardState
+import com.venomai.free.taskagent.AgySessionRecord
+import com.venomai.free.taskagent.TaskAgentUiState
+import com.venomai.free.terminal.LinuxEnvState
+import com.venomai.free.terminal.LinuxEnvStatus
+import com.venomai.free.terminal.TerminalFormatters
+import com.venomai.free.ui.components.ClayColors
+import com.venomai.free.ui.components.GlassCard
+import com.venomai.free.ui.components.claySurface
+import com.venomai.free.ui.theme.VenomColors
+
+/**
+ * Launches a URL inside a Chrome Custom Tab (official Android Custom Tabs intent extras,
+ * zero extra Gradle dependencies), falling back safely to the default system browser.
+ */
+fun openInCustomTabOrBrowser(
+    context: Context,
+    url: String,
+    toolbarColorArgb: Int
+): Boolean {
+    val uri = runCatching { Uri.parse(url.trim()) }.getOrNull() ?: return false
+    val pm = context.packageManager
+
+    // Try finding a browser implementing CustomTabsService first
+    val serviceIntent = Intent("android.support.customtabs.action.CustomTabsService")
+    val customTabPkg = runCatching {
+        val resolved = pm.queryIntentServices(serviceIntent, 0)
+        resolved.firstOrNull { it.serviceInfo?.packageName == "com.android.chrome" }?.serviceInfo?.packageName
+            ?: resolved.firstOrNull()?.serviceInfo?.packageName
+    }.getOrNull()
+
+    if (!customTabPkg.isNullOrBlank()) {
+        val customTabIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+            setPackage(customTabPkg)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtras(
+                Bundle().apply {
+                    putBinder("android.support.customtabs.extra.SESSION", null)
+                    putInt("android.support.customtabs.extra.TOOLBAR_COLOR", toolbarColorArgb)
+                    putInt("android.support.customtabs.extra.TITLE_VISIBILITY", 1)
+                }
+            )
+        }
+        if (runCatching { context.startActivity(customTabIntent) }.isSuccess) {
+            return true
+        }
+    }
+
+    // Safe fallback to default system browser
+    val fallback = Intent(Intent.ACTION_VIEW, uri).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    return runCatching { context.startActivity(fallback) }.isSuccess
+}
+
+/**
+ * 1st-time Linux Environment setup card — rendered ONLY when user opens Chat -> Task Tab
+ * (never added to main app onboarding). Auto-adapts Light Clay Pastel <-> Dark Obsidian Glass.
+ */
+@Composable
+fun AgyLinuxSetupCard(
+    linuxEnv: LinuxEnvState,
+    onInstallOrRetry: () -> Unit,
+    onLater: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isBusy = linuxEnv.status == LinuxEnvStatus.DOWNLOADING || linuxEnv.status == LinuxEnvStatus.EXTRACTING
+    val isError = linuxEnv.status == LinuxEnvStatus.ERROR
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 420.dp)
+                .animateContentSize(),
+            padding = 22.dp
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(VenomColors.VioletAccent.copy(alpha = 0.14f))
+                        .border(1.dp, VenomColors.GlassBorder, RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_layers),
+                        contentDescription = null,
+                        tint = VenomColors.VioletAccent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = when {
+                            isBusy -> "Setting up Linux Engine..."
+                            isError -> "Setup Needs Retry"
+                            else -> "Linux Environment Setup"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = VenomColors.TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "First-time setup for Antigravity CLI",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextSecondary
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Size & Wi-Fi notice pills
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SetupNoticePill(
+                    text = "~400 MB download",
+                    accent = VenomColors.CyanAccent,
+                    modifier = Modifier.weight(1f)
+                )
+                SetupNoticePill(
+                    text = "Wi-Fi recommended",
+                    accent = VenomColors.AmberAccent,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = "Includes ARM64 Linux, Node 22, Python 3, Git, and the official Antigravity CLI. Downloaded once and reused across updates.",
+                style = MaterialTheme.typography.bodySmall,
+                color = VenomColors.TextSecondary
+            )
+
+            if (isBusy) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = linuxEnv.currentStage.ifBlank { "Preparing environment..." },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = VenomColors.CyanAccent,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "${linuxEnv.progressPercent}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = VenomColors.TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { (linuxEnv.progressPercent / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(6.dp)),
+                    color = VenomColors.CyanAccent,
+                    trackColor = VenomColors.GlassFillStrong
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                val telemetry = buildString {
+                    if (linuxEnv.totalBytes > 0L) {
+                        append(TerminalFormatters.formatBytes(linuxEnv.downloadedBytes))
+                        append(" / ")
+                        append(TerminalFormatters.formatBytes(linuxEnv.totalBytes))
+                    } else {
+                        append(linuxEnv.statusMessage)
+                    }
+                    if (linuxEnv.speedBytesPerSec > 0L) {
+                        append(" • ")
+                        append(TerminalFormatters.formatBytes(linuxEnv.speedBytesPerSec))
+                        append("/s")
+                    }
+                }
+                Text(
+                    text = telemetry,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VenomColors.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (isError) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(VenomColors.CrimsonAccent.copy(alpha = 0.12f))
+                        .border(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_error),
+                        contentDescription = null,
+                        tint = VenomColors.CrimsonAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = linuxEnv.statusMessage.ifBlank { "Download interrupted. Check internet connection and retry." },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.CrimsonAccent
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onLater,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = if (isBusy) "Hide" else "Later",
+                        color = VenomColors.TextSecondary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Button(
+                    onClick = onInstallOrRetry,
+                    enabled = !isBusy,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = VenomColors.VioletAccent,
+                        contentColor = VenomColors.onAccent(VenomColors.VioletAccent)
+                    ),
+                    modifier = Modifier.weight(1.4f)
+                ) {
+                    Text(
+                        text = when {
+                            isBusy -> "Installing..."
+                            isError -> "Retry Setup"
+                            else -> "Install (~400 MB)"
+                        },
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupNoticePill(
+    text: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(accent.copy(alpha = 0.12f))
+            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = accent,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * Centered theme-matching "Sign in with Google" Auth Card for Antigravity CLI.
+ * - Opens Google OAuth in Chrome Custom Tab (fallback to system browser)
+ * - ZERO clipboard auto-read
+ * - Auto-verifies immediately when user manually pastes a valid-looking Authorize code
+ * - Supports EMPTY, AWAITING_CODE, VERIFYING (+Cancel), INVALID_OR_EXPIRED, OFFLINE_OR_TIMEOUT, CANCELLED, SUCCESS
+ */
+@Composable
+fun AgyGoogleAuthCard(
+    authState: AgyAuthCardState,
+    bridgeOnline: Boolean,
+    isLaunchingBrowser: Boolean,
+    onSignInClick: () -> Unit,
+    onCodeChanged: (String) -> Unit,
+    onManualVerifyClick: () -> Unit,
+    onCancelVerify: () -> Unit,
+    onRetry: () -> Unit,
+    onStartEngineClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 420.dp)
+                .animateContentSize(),
+            padding = 24.dp
+        ) {
+            // Centered Brand Icon & Heading
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (authState.phase == AgyAuthCardPhase.SUCCESS) {
+                                VenomColors.EmeraldAccent.copy(alpha = 0.16f)
+                            } else {
+                                VenomColors.VioletAccent.copy(alpha = 0.12f)
+                            }
+                        )
+                        .border(
+                            1.dp,
+                            if (authState.phase == AgyAuthCardPhase.SUCCESS) {
+                                VenomColors.EmeraldAccent.copy(alpha = 0.5f)
+                            } else {
+                                VenomColors.GlassBorder
+                            },
+                            CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(
+                            id = if (authState.phase == AgyAuthCardPhase.SUCCESS) R.drawable.ic_check else R.drawable.ic_google_logo
+                        ),
+                        contentDescription = null,
+                        tint = if (authState.phase == AgyAuthCardPhase.SUCCESS) VenomColors.EmeraldAccent else Color.Unspecified,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+
+                Text(
+                    text = when (authState.phase) {
+                        AgyAuthCardPhase.SUCCESS -> "Signed in to Google"
+                        AgyAuthCardPhase.VERIFYING -> "Verifying Authorize code..."
+                        else -> "Sign in with Google"
+                    },
+                    style = MaterialTheme.typography.titleLarge,
+                    color = VenomColors.TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+
+                Text(
+                    text = when (authState.phase) {
+                        AgyAuthCardPhase.SUCCESS -> "Antigravity CLI session verified. Opening workspace..."
+                        else -> "Official Google OAuth for Antigravity CLI — zero API keys needed."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VenomColors.TextSecondary,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            if (authState.phase == AgyAuthCardPhase.SUCCESS) {
+                Spacer(modifier = Modifier.height(14.dp))
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = VenomColors.EmeraldAccent,
+                    trackColor = VenomColors.GlassFillStrong
+                )
+                return@GlassCard
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Offline Engine Notice (when Linux engine isn't responding yet)
+            if (!bridgeOnline && authState.phase != AgyAuthCardPhase.VERIFYING) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(VenomColors.AmberAccent.copy(alpha = 0.12f))
+                        .border(1.dp, VenomColors.AmberAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .clickable(onClick = onStartEngineClick)
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_warning),
+                        contentDescription = null,
+                        tint = VenomColors.AmberAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Linux engine is starting — tap here to restart or tap Sign in below to auto-start.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.AmberAccent,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
+            // State-specific 3-step visual guide (Empty / Awaiting)
+            if (authState.phase == AgyAuthCardPhase.EMPTY || authState.phase == AgyAuthCardPhase.AWAITING_CODE) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(ClayColors.SurfaceSoft)
+                        .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(16.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AuthGuideStepRow(number = "1", text = "Tap Sign in with Google", active = authState.phase == AgyAuthCardPhase.EMPTY)
+                    AuthGuideStepRow(number = "2", text = "Copy the Authorize code from browser", active = authState.phase == AgyAuthCardPhase.AWAITING_CODE)
+                    AuthGuideStepRow(number = "3", text = "Paste here — verifies automatically", active = authState.codeInput.isNotBlank())
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+
+            // Error / Offline / Cancelled honest banners
+            when (authState.phase) {
+                AgyAuthCardPhase.INVALID_OR_EXPIRED -> {
+                    AuthFeedbackBanner(
+                        iconRes = R.drawable.ic_error,
+                        accent = VenomColors.CrimsonAccent,
+                        message = authState.errorMessage ?: "Invalid or expired Authorize code. Re-open browser and paste a fresh code."
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+                AgyAuthCardPhase.OFFLINE_OR_TIMEOUT -> {
+                    AuthFeedbackBanner(
+                        iconRes = R.drawable.ic_warning,
+                        accent = VenomColors.AmberAccent,
+                        message = authState.errorMessage ?: "No internet connection or request timed out. Check connection and retry."
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+                AgyAuthCardPhase.CANCELLED -> {
+                    AuthFeedbackBanner(
+                        iconRes = R.drawable.ic_info,
+                        accent = VenomColors.TextSecondary,
+                        message = authState.errorMessage ?: "Verification cancelled."
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+                else -> Unit
+            }
+
+            // Primary Sign in with Google CTA
+            Button(
+                onClick = onSignInClick,
+                enabled = authState.phase != AgyAuthCardPhase.VERIFYING && !isLaunchingBrowser,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VenomColors.VioletAccent,
+                    contentColor = VenomColors.onAccent(VenomColors.VioletAccent)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                if (isLaunchingBrowser) {
+                    CircularProgressIndicator(
+                        color = VenomColors.onAccent(VenomColors.VioletAccent),
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Opening browser...", fontWeight = FontWeight.Bold)
+                } else {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_external_link),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (authState.phase == AgyAuthCardPhase.INVALID_OR_EXPIRED) {
+                            "Re-open Google Sign-In"
+                        } else {
+                            "Sign in with Google"
+                        },
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Authorize code manual-paste field (NO auto-read clipboard)
+            OutlinedTextField(
+                value = authState.codeInput,
+                onValueChange = onCodeChanged,
+                enabled = authState.phase != AgyAuthCardPhase.VERIFYING,
+                label = {
+                    Text(
+                        text = "Authorize code",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                },
+                placeholder = {
+                    Text(
+                        text = "Paste Authorize code here...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextMuted
+                    )
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = ClayColors.SurfaceSoft,
+                    unfocusedContainerColor = ClayColors.SurfaceSoft,
+                    focusedTextColor = VenomColors.TextPrimary,
+                    unfocusedTextColor = VenomColors.TextPrimary,
+                    focusedBorderColor = VenomColors.CyanAccent,
+                    unfocusedBorderColor = VenomColors.GlassBorderSubtle,
+                    focusedLabelColor = VenomColors.CyanAccent,
+                    unfocusedLabelColor = VenomColors.TextSecondary,
+                    cursorColor = VenomColors.CyanAccent
+                )
+            )
+
+            // Verifying state: inline spinner + Cancel button
+            if (authState.phase == AgyAuthCardPhase.VERIFYING) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(VenomColors.CyanAccent.copy(alpha = 0.12f))
+                        .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = VenomColors.CyanAccent,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Verifying with Google...",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = VenomColors.TextPrimary,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onCancelVerify) {
+                        Text("Cancel", color = VenomColors.CrimsonAccent, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            // Subtle manual Verify fallback (when typed char-by-char) or Retry button on error/offline
+            if (authState.phase == AgyAuthCardPhase.OFFLINE_OR_TIMEOUT || authState.phase == AgyAuthCardPhase.INVALID_OR_EXPIRED) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onRetry,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_refresh),
+                            contentDescription = null,
+                            tint = VenomColors.CyanAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Retry", color = VenomColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (authState.phase == AgyAuthCardPhase.INVALID_OR_EXPIRED) {
+                        Button(
+                            onClick = onSignInClick,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = VenomColors.CyanAccent,
+                                contentColor = VenomColors.onAccent(VenomColors.CyanAccent)
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Re-open Browser", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            } else if (authState.isManualSubmitVisible && authState.phase != AgyAuthCardPhase.VERIFYING) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onManualVerifyClick) {
+                        Text("Verify code", color = VenomColors.CyanAccent, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuthGuideStepRow(
+    number: String,
+    text: String,
+    active: Boolean
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(
+                    if (active) VenomColors.VioletAccent else VenomColors.GlassFillStrong
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = number,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (active) VenomColors.onAccent(VenomColors.VioletAccent) else VenomColors.TextSecondary,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (active) VenomColors.TextPrimary else VenomColors.TextSecondary,
+            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal
+        )
+    }
+}
+
+@Composable
+private fun AuthFeedbackBanner(
+    @DrawableRes iconRes: Int,
+    accent: Color,
+    message: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(accent.copy(alpha = 0.12f))
+            .border(1.dp, accent.copy(alpha = 0.38f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            painter = painterResource(id = iconRes),
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = message,
+            style = MaterialTheme.typography.labelSmall,
+            color = accent
+        )
+    }
+}
+
+/**
+ * Sleek collapsible Terminal Logs chip/card — COLLAPSED by default,
+ * expands ONLY when the user taps it.
+ */
+@Composable
+fun AgyCollapsibleTerminalCard(
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    isRunning: Boolean,
+    statusLabel: String?,
+    terminalOutput: String,
+    liveStepsCount: Int,
+    onOpenFullConsole: () -> Unit,
+    onCopyLogs: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = 6.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(ClayColors.SurfaceWhite)
+            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(16.dp))
+            .animateContentSize()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggleExpanded)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(if (isRunning) VenomColors.CyanAccent else VenomColors.EmeraldAccent)
+            )
+            Icon(
+                painter = painterResource(id = R.drawable.ic_bolt),
+                contentDescription = null,
+                tint = VenomColors.CyanAccent,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = statusLabel?.takeIf { it.isNotBlank() } ?: "Terminal logs",
+                style = MaterialTheme.typography.labelSmall,
+                color = VenomColors.TextPrimary,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (liveStepsCount > 0) {
+                Text(
+                    text = "$liveStepsCount",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VenomColors.CyanAccent,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(VenomColors.CyanAccent.copy(alpha = 0.14f))
+                        .padding(horizontal = 7.dp, vertical = 1.dp)
+                )
+            }
+            Text(
+                text = if (expanded) "Hide" else "Logs",
+                style = MaterialTheme.typography.labelSmall,
+                color = VenomColors.TextSecondary,
+                fontWeight = FontWeight.Medium
+            )
+        }
+
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                HorizontalDivider(color = VenomColors.GlassBorderSubtle)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 72.dp, max = 180.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ClayColors.SurfaceSoft)
+                        .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(12.dp))
+                        .padding(10.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = terminalOutput.ifBlank { "No live terminal output yet. Run a task or open Console." },
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp
+                        ),
+                        color = VenomColors.TextSecondary
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onCopyLogs) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_copy),
+                            contentDescription = null,
+                            tint = VenomColors.TextSecondary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Copy", color = VenomColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                    }
+                    TextButton(onClick = onOpenFullConsole) {
+                        Text("Open Console", color = VenomColors.CyanAccent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Left-side header Drawer Menu with the 5 exact interview-locked categories,
+ * 100% theme-native (Light Clay Pastel <-> Dark Obsidian Glass).
+ */
+@Composable
+fun AgyDrawerOverlay(
+    visible: Boolean,
+    taskState: TaskAgentUiState,
+    agyOnline: Boolean,
+    workspaceFileCount: Int,
+    historySearchQuery: String,
+    sessionClockNowMs: Long,
+    isVerifiedMasterAdmin: Boolean,
+    drawerMenuSessionId: String?,
+    onDismiss: () -> Unit,
+    onHistorySearchChange: (String) -> Unit,
+    onNewTask: () -> Unit,
+    onSelectSession: (AgySessionRecord) -> Unit,
+    onOpenSessionMenu: (String) -> Unit,
+    onDismissSessionMenu: () -> Unit,
+    onTogglePinSession: (AgySessionRecord) -> Unit,
+    onRenameSession: (AgySessionRecord) -> Unit,
+    onDeleteSession: (AgySessionRecord) -> Unit,
+    onOpenSavedContext: () -> Unit,
+    onOpenProjectFiles: () -> Unit,
+    onOpenPendingDiffs: () -> Unit,
+    onOpenGitBranchStatus: () -> Unit,
+    onOpenTestRunner: () -> Unit,
+    onOpenAuthAction: () -> Unit,
+    onSignOut: () -> Unit,
+    onOpenSafetySettings: () -> Unit,
+    onExpandLiveLogs: () -> Unit,
+    onOpenAdminCenter: () -> Unit
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(animationSpec = tween(200)),
+        exit = fadeOut(animationSpec = tween(180))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = if (VenomColors.isDarkMode) 0.52f else 0.28f))
+                .clickable(onClick = onDismiss)
+        )
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInHorizontally(initialOffsetX = { -it }, animationSpec = tween(240, easing = FastOutSlowInEasing)),
+        exit = slideOutHorizontally(targetOffsetX = { -it }, animationSpec = tween(200, easing = FastOutSlowInEasing))
+    ) {
+        val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
+        val drawerWidth = (screenWidthDp * 0.84f).coerceAtMost(356.dp)
+        val filteredSessions = remember(taskState.sessions, historySearchQuery) {
+            val q = historySearchQuery.trim()
+            val list = if (q.isEmpty()) taskState.sessions
+            else taskState.sessions.filter { it.title.contains(q, ignoreCase = true) }
+            list.sortedWith(compareByDescending<AgySessionRecord> { it.pinned }.thenByDescending { it.updatedAtMs })
+        }
+        var showHistoryExpanded by remember { mutableStateOf(false) }
+
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(drawerWidth)
+                .background(ClayColors.SurfaceWhite)
+                .border(1.dp, VenomColors.GlassBorderSubtle)
+                .clickable(enabled = false) {}
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Drawer Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when {
+                                    agyOnline && taskState.agyBridgeStatus.authenticated -> VenomColors.EmeraldAccent
+                                    agyOnline -> VenomColors.AmberAccent
+                                    else -> VenomColors.CrimsonAccent
+                                }
+                            )
+                    )
+                    Text(
+                        text = "Antigravity CLI",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = VenomColors.TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(ClayColors.SurfaceSoft)
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_close),
+                        contentDescription = "Close drawer",
+                        tint = VenomColors.TextSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // 1. Workspace & Chat
+                item(key = "cat_ws") {
+                    DrawerCategoryLabel("WORKSPACE & CHAT")
+                }
+                item(key = "ws_new") {
+                    DrawerActionItem(R.drawable.ic_add, "New Task", accent = VenomColors.VioletAccent) {
+                        onNewTask()
+                        onDismiss()
+                    }
+                }
+                item(key = "ws_hist") {
+                    DrawerActionItem(
+                        iconRes = R.drawable.ic_history,
+                        label = "Task History & Search",
+                        badge = "${taskState.sessions.size}"
+                    ) {
+                        showHistoryExpanded = !showHistoryExpanded
+                    }
+                }
+                if (showHistoryExpanded) {
+                    item(key = "ws_search") {
+                        OutlinedTextField(
+                            value = historySearchQuery,
+                            onValueChange = onHistorySearchChange,
+                            placeholder = {
+                                Text("Search tasks...", style = MaterialTheme.typography.bodySmall, color = VenomColors.TextMuted)
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = ClayColors.SurfaceSoft,
+                                unfocusedContainerColor = ClayColors.SurfaceSoft,
+                                focusedTextColor = VenomColors.TextPrimary,
+                                unfocusedTextColor = VenomColors.TextPrimary,
+                                focusedBorderColor = VenomColors.CyanAccent,
+                                unfocusedBorderColor = VenomColors.GlassBorderSubtle
+                            )
+                        )
+                    }
+                    if (filteredSessions.isEmpty()) {
+                        item(key = "ws_empty_hist") {
+                            Text(
+                                text = "No matching tasks",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VenomColors.TextMuted,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    } else {
+                        items(filteredSessions.take(12), key = { "drawer_s_${it.id}" }) { rec ->
+                            ThemeDrawerSessionRow(
+                                rec = rec,
+                                isActive = rec.id == taskState.activeSessionId,
+                                isRunning = rec.id in taskState.runningSessionIds,
+                                menuExpanded = drawerMenuSessionId == rec.id,
+                                onSelect = {
+                                    onSelectSession(rec)
+                                    onDismiss()
+                                },
+                                onOpenMenu = { onOpenSessionMenu(rec.id) },
+                                onDismissMenu = onDismissSessionMenu,
+                                onTogglePin = { onTogglePinSession(rec) },
+                                onRename = { onRenameSession(rec) },
+                                onDelete = { onDeleteSession(rec) }
+                            )
+                        }
+                    }
+                }
+                item(key = "ws_ctx") {
+                    DrawerActionItem(
+                        iconRes = R.drawable.ic_spark,
+                        label = "Saved Context",
+                        badge = taskState.codingMemories.size.takeIf { it > 0 }?.toString()
+                    ) {
+                        onOpenSavedContext()
+                        onDismiss()
+                    }
+                }
+
+                // 2. Agents (Phase 3 multi-agent placeholder slot)
+                item(key = "cat_agents") {
+                    DrawerCategoryLabel("AGENTS")
+                }
+                item(key = "agents_active") {
+                    DrawerActionItem(
+                        iconRes = R.drawable.ic_layers,
+                        label = "Active Agent View",
+                        subtitle = if (taskState.isRunning) "Agy is working..." else "Single agent • Phase 3 multi-agent soon",
+                        badge = if (taskState.isRunning) "LIVE" else "1"
+                    ) {
+                        onDismiss()
+                    }
+                }
+
+                // 3. Files & Diffs
+                item(key = "cat_files") {
+                    DrawerCategoryLabel("FILES & DIFFS")
+                }
+                item(key = "files_project") {
+                    DrawerActionItem(
+                        iconRes = R.drawable.ic_document,
+                        label = "Project Files",
+                        badge = "$workspaceFileCount"
+                    ) {
+                        onOpenProjectFiles()
+                        onDismiss()
+                    }
+                }
+                item(key = "files_diffs") {
+                    DrawerActionItem(
+                        iconRes = R.drawable.ic_attach_file,
+                        label = "Pending Diffs"
+                    ) {
+                        onOpenPendingDiffs()
+                        onDismiss()
+                    }
+                }
+
+                // 4. Git & Tests
+                item(key = "cat_git") {
+                    DrawerCategoryLabel("GIT & TESTS")
+                }
+                item(key = "git_status") {
+                    DrawerActionItem(
+                        iconRes = R.drawable.ic_refresh,
+                        label = "Branch / Status"
+                    ) {
+                        onOpenGitBranchStatus()
+                        onDismiss()
+                    }
+                }
+                item(key = "git_tests") {
+                    DrawerActionItem(
+                        iconRes = R.drawable.ic_bolt,
+                        label = "Test & Build Runner"
+                    ) {
+                        onOpenTestRunner()
+                        onDismiss()
+                    }
+                }
+
+                // 5. Account & Safety
+                item(key = "cat_account") {
+                    DrawerCategoryLabel("ACCOUNT & SAFETY")
+                }
+                item(key = "acct_auth") {
+                    val authed = taskState.agyBridgeStatus.authenticated
+                    val subtitle = when {
+                        authed && taskState.agyBridgeStatus.accountEmail.isNotBlank() -> taskState.agyBridgeStatus.accountEmail
+                        authed -> "Signed in • Tap to manage / re-auth"
+                        else -> "Not signed in • Tap to sign in"
+                    }
+                    DrawerActionItem(
+                        iconRes = R.drawable.ic_google_logo,
+                        label = "Google Auth Status",
+                        subtitle = subtitle,
+                        tintIcon = false,
+                        badge = if (authed) "ON" else "OFF"
+                    ) {
+                        onOpenAuthAction()
+                        onDismiss()
+                    }
+                }
+                if (taskState.agyBridgeStatus.authenticated) {
+                    item(key = "acct_signout") {
+                        DrawerActionItem(
+                            iconRes = R.drawable.ic_close,
+                            label = "Sign Out",
+                            accent = VenomColors.CrimsonAccent
+                        ) {
+                            onSignOut()
+                            onDismiss()
+                        }
+                    }
+                }
+                item(key = "acct_safety") {
+                    DrawerActionItem(
+                        iconRes = R.drawable.ic_shield,
+                        label = "Permissions & Safety"
+                    ) {
+                        onOpenSafetySettings()
+                        onDismiss()
+                    }
+                }
+                item(key = "acct_logs") {
+                    DrawerActionItem(
+                        iconRes = R.drawable.ic_chat,
+                        label = "Live Logs"
+                    ) {
+                        onExpandLiveLogs()
+                        onDismiss()
+                    }
+                }
+            }
+
+            // Footer
+            HorizontalDivider(color = VenomColors.GlassBorderSubtle)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                if (isVerifiedMasterAdmin) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(VenomColors.AmberAccent.copy(alpha = 0.14f))
+                            .border(1.dp, VenomColors.AmberAccent.copy(alpha = 0.45f), CircleShape)
+                            .clickable {
+                                onDismiss()
+                                onOpenAdminCenter()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "ADMIN • CREATOR",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.8.sp),
+                            color = VenomColors.AmberAccent,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else {
+                    Text(
+                        text = taskState.agyBridgeStatus.cliVersion.ifBlank { "Antigravity" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.TextMuted
+                    )
+                }
+                Text(
+                    text = if (agyOnline) "Online" else "Offline",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (agyOnline) VenomColors.EmeraldAccent else VenomColors.CrimsonAccent,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawerCategoryLabel(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.9.sp),
+        color = VenomColors.TextMuted,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 2.dp)
+    )
+}
+
+@Composable
+private fun DrawerActionItem(
+    @DrawableRes iconRes: Int,
+    label: String,
+    subtitle: String? = null,
+    badge: String? = null,
+    accent: Color = VenomColors.TextPrimary,
+    tintIcon: Boolean = true,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(ClayColors.SurfaceSoft.copy(alpha = 0.65f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            painter = painterResource(id = iconRes),
+            contentDescription = null,
+            tint = if (tintIcon) {
+                if (accent == VenomColors.TextPrimary) VenomColors.CyanAccent else accent
+            } else {
+                Color.Unspecified
+            },
+            modifier = Modifier.size(18.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = accent,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = VenomColors.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (!badge.isNullOrBlank()) {
+            Text(
+                text = badge,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = VenomColors.CyanAccent,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(VenomColors.CyanAccent.copy(alpha = 0.14f))
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThemeDrawerSessionRow(
+    rec: AgySessionRecord,
+    isActive: Boolean,
+    isRunning: Boolean,
+    menuExpanded: Boolean,
+    onSelect: () -> Unit,
+    onOpenMenu: () -> Unit,
+    onDismissMenu: () -> Unit,
+    onTogglePin: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (isActive) VenomColors.VioletAccent.copy(alpha = 0.14f) else Color.Transparent
+            )
+            .border(
+                width = 1.dp,
+                color = if (isActive) VenomColors.VioletAccent.copy(alpha = 0.4f) else Color.Transparent,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onSelect)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (isRunning) {
+            CircularProgressIndicator(
+                color = VenomColors.CyanAccent,
+                strokeWidth = 1.8.dp,
+                modifier = Modifier.size(12.dp)
+            )
+        } else if (rec.pinned) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_pin),
+                contentDescription = null,
+                tint = VenomColors.AmberAccent,
+                modifier = Modifier.size(12.dp)
+            )
+        }
+        Text(
+            text = rec.title.ifBlank { "Untitled task" },
+            style = MaterialTheme.typography.bodySmall,
+            color = VenomColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Box {
+            Text(
+                text = "⋮",
+                color = VenomColors.TextMuted,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onOpenMenu)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+            DropdownMenu(expanded = menuExpanded, onDismissRequest = onDismissMenu) {
+                DropdownMenuItem(
+                    text = { Text(if (rec.pinned) "Unpin" else "Pin") },
+                    onClick = onTogglePin
+                )
+                DropdownMenuItem(
+                    text = { Text("Rename") },
+                    onClick = onRename
+                )
+                DropdownMenuItem(
+                    text = { Text("Delete", color = VenomColors.CrimsonAccent) },
+                    onClick = onDelete
+                )
+            }
+        }
+    }
+}
