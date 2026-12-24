@@ -1740,7 +1740,7 @@ class VenomAccessibilityService : AccessibilityService() {
                 val path = android.graphics.Path().apply { moveTo(x, y) }
                 val stroke = android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, safeDur)
                 val gesture = android.accessibilityservice.GestureDescription.Builder().addStroke(stroke).build()
-                val callback = object : android.accessibilityservice.GestureResultCallback() {
+                val callback = object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
                     override fun onCompleted(gestureDescription: android.accessibilityservice.GestureDescription?) {
                         android.util.Log.i("VenomCursor", "tap onCompleted (${x.toInt()},${y.toInt()}) dur=${safeDur}ms")
                         resultDeferred.complete(com.venomai.free.cursor.CursorGestureOutcome.COMPLETED)
@@ -1773,7 +1773,7 @@ class VenomAccessibilityService : AccessibilityService() {
                 val path = android.graphics.Path().apply { moveTo(x, y) }
                 val stroke = android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, safeDur)
                 val gesture = android.accessibilityservice.GestureDescription.Builder().addStroke(stroke).build()
-                val cb = object : android.accessibilityservice.GestureResultCallback() {
+                val cb = object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
                     override fun onCompleted(gestureDescription: android.accessibilityservice.GestureDescription?) {
                         android.util.Log.i("VenomCursor", "tap onCompleted (${x.toInt()},${y.toInt()})")
                         com.venomai.free.cursor.LiveCursorOverlayController.setShieldGesturePassThrough(false)
@@ -1812,7 +1812,7 @@ class VenomAccessibilityService : AccessibilityService() {
                 }
                 val stroke = android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, safeDur)
                 val gesture = android.accessibilityservice.GestureDescription.Builder().addStroke(stroke).build()
-                val cb = object : android.accessibilityservice.GestureResultCallback() {
+                val cb = object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
                     override fun onCompleted(gestureDescription: android.accessibilityservice.GestureDescription?) {
                         android.util.Log.i("VenomCursor", "swipe onCompleted (${startX.toInt()},${startY.toInt()})->(${endX.toInt()},${endY.toInt()})")
                         com.venomai.free.cursor.LiveCursorOverlayController.setShieldGesturePassThrough(false)
