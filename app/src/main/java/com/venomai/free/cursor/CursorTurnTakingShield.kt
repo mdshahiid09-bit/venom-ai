@@ -93,3 +93,90 @@ class CursorTurnTakingShieldController(
         detachCount = 0
     }
 }
+
+/**
+ * Pure-JVM verified click result enforcing the Hard Honesty Gate:
+ * ok=true ONLY when execution succeeded (onCompleted OR ACTION_CLICK==true)
+ * AND a real UI change was observed. NEVER fakes success!
+ */
+data class CursorClickVerificationResult(
+    val ok: Boolean,
+    val errorCode: String,
+    val gestureOutcome: CursorGestureOutcome,
+    val actionClickFallbackUsed: Boolean,
+    val uiChanged: Boolean,
+    val message: String
+)
+
+object CursorRealClickExecutor {
+
+    const val VERIFIED_CLICK_FAILED_PREFIX =
+        "VERIFIED_CLICK_FAILED: Do NOT claim you clicked it — report the exact reason honestly."
+
+    suspend fun executeVerifiedClick(
+        targetLabel: String,
+        x: Float,
+        y: Float,
+        enableShieldPassThrough: suspend () -> Unit,
+        restoreShield: () -> Unit,
+        dispatchGestureAwait: suspend () -> CursorGestureOutcome,
+        performActionClickFallback: () -> Boolean,
+        checkUiChanged: suspend (waitMs: Long) -> Boolean,
+        onDiagnosticLog: (CursorClickVerificationResult) -> Unit = {}
+    ): CursorClickVerificationResult {
+        var gestureOutcome = CursorGestureOutcome.FAILED_START
+        enableShieldPassThrough()
+        try {
+            gestureOutcome = dispatchGestureAwait()
+        } finally {
+            restoreShield()
+        }
+
+        // Fast verification window after gesture callback
+        var uiChanged = if (gestureOutcome == CursorGestureOutcome.COMPLETED) {
+            checkUiChanged(280L)
+        } else {
+            false
+        }
+
+        var fallbackUsed = false
+        var fallbackOk = false
+        if (gestureOutcome != CursorGestureOutcome.COMPLETED || !uiChanged) {
+            fallbackUsed = true
+            fallbackOk = performActionClickFallback()
+            if (fallbackOk) {
+                uiChanged = checkUiChanged(450L)
+            }
+        }
+
+        val executionSucceeded = gestureOutcome == CursorGestureOutcome.COMPLETED || fallbackOk
+        val result = if (executionSucceeded && uiChanged) {
+            CursorClickVerificationResult(
+                ok = true,
+                errorCode = "",
+                gestureOutcome = gestureOutcome,
+                actionClickFallbackUsed = fallbackUsed,
+                uiChanged = true,
+                message = "Verified click on '$targetLabel' at (${x.toInt()}, ${y.toInt()}) [fallback=$fallbackUsed]."
+            )
+        } else {
+            val code = when {
+                gestureOutcome == CursorGestureOutcome.CANCELLED && !fallbackOk -> "gesture_cancelled"
+                gestureOutcome == CursorGestureOutcome.TIMEOUT && !fallbackOk -> "gesture_timeout"
+                gestureOutcome == CursorGestureOutcome.FAILED_START && !fallbackOk -> "shield_intercepted"
+                !executionSucceeded -> "target_not_clickable"
+                else -> "no_ui_change_verified"
+            }
+            CursorClickVerificationResult(
+                ok = false,
+                errorCode = code,
+                gestureOutcome = gestureOutcome,
+                actionClickFallbackUsed = fallbackUsed,
+                uiChanged = uiChanged,
+                message = "$VERIFIED_CLICK_FAILED_PREFIX Target='$targetLabel' xy=(${x.toInt()}, ${y.toInt()}) code=$code gesture=$gestureOutcome fallback=$fallbackUsed uiChanged=$uiChanged"
+            )
+        }
+        onDiagnosticLog(result)
+        return result
+    }
+}

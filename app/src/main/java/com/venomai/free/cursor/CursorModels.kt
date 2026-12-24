@@ -157,6 +157,7 @@ data class CursorActionStep(
 enum class CursorGestureOutcome {
     COMPLETED,
     CANCELLED,
+    TIMEOUT,
     FAILED_START
 }
 

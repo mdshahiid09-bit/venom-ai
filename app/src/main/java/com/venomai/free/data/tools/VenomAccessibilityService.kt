@@ -230,9 +230,12 @@ class VenomAccessibilityService : AccessibilityService() {
             }
         }
 
-        // 3. Passive non-blocking Smart Yield detection (zero FLAG_WATCH_OUTSIDE_TOUCH overlay!)
+        // 3. Passive non-blocking Smart Yield detection + click verification timestamp
         when (event?.eventType) {
-            AccessibilityEvent.TYPE_VIEW_CLICKED,
+            AccessibilityEvent.TYPE_VIEW_CLICKED -> {
+                lastViewClickedAtMs.set(now)
+                com.venomai.free.cursor.LiveCursorOverlayController.onPassiveUserInteraction(this)
+            }
             AccessibilityEvent.TYPE_VIEW_SCROLLED,
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
             AccessibilityEvent.TYPE_TOUCH_INTERACTION_START -> {
@@ -1722,10 +1725,15 @@ class VenomAccessibilityService : AccessibilityService() {
             return out
         }
 
+        private val lastViewClickedAtMs = AtomicLong(0L)
+
+        fun getLastViewClickedAtMs(): Long = lastViewClickedAtMs.get()
+
         suspend fun dispatchCursorTapGestureAwait(
             x: Float,
             y: Float,
-            durationMs: Long = 70L
+            durationMs: Long = 70L,
+            manageShield: Boolean = true
         ): com.venomai.free.cursor.CursorGestureOutcome {
             val svc = instance ?: return com.venomai.free.cursor.CursorGestureOutcome.FAILED_START
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
@@ -1734,33 +1742,109 @@ class VenomAccessibilityService : AccessibilityService() {
             val safeDur = durationMs.coerceIn(50L, 900L)
             com.venomai.free.cursor.LiveCursorOverlayController.suppressOutsideTouchFor(safeDur)
             val resultDeferred = CompletableDeferred<com.venomai.free.cursor.CursorGestureOutcome>()
-            // Briefly drop turn-taking shield to pass-through so Android 15 delivers Venom's own gesture to target app
-            com.venomai.free.cursor.LiveCursorOverlayController.setShieldGesturePassThrough(true)
+            if (manageShield) {
+                com.venomai.free.cursor.LiveCursorOverlayController.setShieldGesturePassThrough(true)
+                kotlinx.coroutines.delay(40L)
+            }
             return try {
                 val path = android.graphics.Path().apply { moveTo(x, y) }
                 val stroke = android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, safeDur)
                 val gesture = android.accessibilityservice.GestureDescription.Builder().addStroke(stroke).build()
                 val callback = object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
                     override fun onCompleted(gestureDescription: android.accessibilityservice.GestureDescription?) {
-                        android.util.Log.i("VenomCursor", "tap onCompleted (${x.toInt()},${y.toInt()}) dur=${safeDur}ms")
+                        android.util.Log.i("VenomCursor", "tap callback=COMPLETED (${x.toInt()},${y.toInt()}) dur=${safeDur}ms")
                         resultDeferred.complete(com.venomai.free.cursor.CursorGestureOutcome.COMPLETED)
                     }
 
                     override fun onCancelled(gestureDescription: android.accessibilityservice.GestureDescription?) {
-                        android.util.Log.w("VenomCursor", "tap onCancelled (${x.toInt()},${y.toInt()}) dur=${safeDur}ms")
+                        android.util.Log.w("VenomCursor", "tap callback=CANCELLED (${x.toInt()},${y.toInt()}) dur=${safeDur}ms")
                         resultDeferred.complete(com.venomai.free.cursor.CursorGestureOutcome.CANCELLED)
                     }
                 }
                 val started = runCatching { svc.dispatchGesture(gesture, callback, null) }.getOrDefault(false)
                 if (!started) {
-                    android.util.Log.w("VenomCursor", "tap FAILED_START (${x.toInt()},${y.toInt()})")
+                    android.util.Log.w("VenomCursor", "tap callback=FAILED_START (${x.toInt()},${y.toInt()})")
                     return com.venomai.free.cursor.CursorGestureOutcome.FAILED_START
                 }
-                withTimeoutOrNull(safeDur + 600L) { resultDeferred.await() }
-                    ?: com.venomai.free.cursor.CursorGestureOutcome.COMPLETED
+                val outcome = withTimeoutOrNull(1_200L) { resultDeferred.await() }
+                if (outcome == null) {
+                    android.util.Log.w("VenomCursor", "tap callback=TIMEOUT (${x.toInt()},${y.toInt()})")
+                    com.venomai.free.cursor.CursorGestureOutcome.TIMEOUT
+                } else {
+                    outcome
+                }
             } finally {
-                com.venomai.free.cursor.LiveCursorOverlayController.setShieldGesturePassThrough(false)
+                if (manageShield) {
+                    com.venomai.free.cursor.LiveCursorOverlayController.setShieldGesturePassThrough(false)
+                }
             }
+        }
+
+        /**
+         * Real Accessibility ACTION_CLICK fallback targeting the smallest visible clickable node
+         * (climbing up to 4 parent levels) whose screen bounds contain (x, y).
+         */
+        fun performActionClickAtPoint(x: Float, y: Float): Boolean {
+            val svc = instance ?: return false
+            val root = runCatching { svc.rootInActiveWindow }.getOrNull() ?: return false
+            val rootRect = android.graphics.Rect()
+            runCatching { root.getBoundsInScreen(rootRect) }
+            val rootArea = (rootRect.width().coerceAtLeast(1) * rootRect.height().coerceAtLeast(1))
+            val ix = x.toInt()
+            val iy = y.toInt()
+
+            var bestNode: AccessibilityNodeInfo? = null
+            var bestArea = Int.MAX_VALUE
+            val queue = ArrayDeque<AccessibilityNodeInfo>()
+            queue.add(root)
+            val rect = android.graphics.Rect()
+            val ancRect = android.graphics.Rect()
+            var visited = 0
+            while (queue.isNotEmpty() && visited < 220) {
+                val node = queue.removeFirst()
+                visited++
+                runCatching {
+                    for (i in 0 until node.childCount) {
+                        node.getChild(i)?.let { queue.add(it) }
+                    }
+                    if (!node.isVisibleToUser) return@runCatching
+                    node.getBoundsInScreen(rect)
+                    if (!rect.contains(ix, iy) || rect.width() <= 0 || rect.height() <= 0) return@runCatching
+                    var candidate: AccessibilityNodeInfo? = if (node.isClickable) node else null
+                    var candArea = rect.width() * rect.height()
+                    if (candidate == null) {
+                        var parent = node.parent
+                        var depth = 0
+                        while (parent != null && depth < 4) {
+                            if (parent.isClickable && parent.isVisibleToUser) {
+                                parent.getBoundsInScreen(ancRect)
+                                val a = ancRect.width().coerceAtLeast(0) * ancRect.height().coerceAtLeast(0)
+                                if (a in 1..(rootArea * 3 / 4)) {
+                                    candidate = parent
+                                    candArea = a
+                                    break
+                                }
+                            }
+                            parent = parent.parent
+                            depth++
+                        }
+                    }
+                    if (candidate != null && candArea in 1 until bestArea && candArea <= (rootArea * 3 / 4)) {
+                        bestNode = candidate
+                        bestArea = candArea
+                    }
+                }
+            }
+            val target = bestNode ?: run {
+                android.util.Log.w("VenomCursor", "actionClickFallback target=null xy=($ix,$iy)")
+                return false
+            }
+            val clicked = runCatching { target.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)
+            android.util.Log.i(
+                "VenomCursor",
+                "actionClickFallback ok=$clicked xy=($ix,$iy) id=${target.viewIdResourceName} label=${target.contentDescription ?: target.text}"
+            )
+            return clicked
         }
 
         fun dispatchCursorTapGesture(x: Float, y: Float, durationMs: Long = 95L): Boolean {

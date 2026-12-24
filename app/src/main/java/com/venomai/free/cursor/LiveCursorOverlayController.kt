@@ -174,7 +174,7 @@ object LiveCursorOverlayController {
 
     /**
      * Temporarily makes the active turn-taking shield pass-through (FLAG_NOT_TOUCHABLE)
-     * strictly during AccessibilityService.dispatchGesture() so Android 15 delivers Venom's own
+     * strictly during AccessibilityService.dispatchGesture() so Android 15 routes Venom's own
      * tap/swipe straight to the underlying app (YouTube/Chrome/WhatsApp) instead of our shield.
      */
     fun setShieldGesturePassThrough(passThrough: Boolean) {
@@ -185,7 +185,7 @@ object LiveCursorOverlayController {
             touchShieldController.endGesturePassThrough()
         }
         if (!changed) return
-        runOnMainSyncOrPost(waitMs = 100L) {
+        runOnMainSyncOrPost(waitMs = 150L) {
             val sv = shieldView ?: return@runOnMainSyncOrPost
             val sp = shieldParams ?: return@runOnMainSyncOrPost
             val wm = windowManager ?: return@runOnMainSyncOrPost
@@ -196,9 +196,11 @@ object LiveCursorOverlayController {
                 sp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             }
             runCatching { wm.updateViewLayout(sv, sp) }
-            Log.i(TAG, "shield passThrough=$passThrough t=${System.currentTimeMillis()}")
+            Log.i(TAG, "shield state=${touchShieldController.state} passThrough=$passThrough t=${System.currentTimeMillis()}")
         }
     }
+
+    fun getShieldStateName(): String = touchShieldController.state.name
 
     /**
      * Hard fail-safe release usable from finally blocks, emergency stops, and lifecycle callbacks.

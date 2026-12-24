@@ -364,9 +364,31 @@ object CursorActionCoordinator {
         var cachedNodes: List<CursorUiNodeInfo> = emptyList()
         var cachedResolved: CursorResolutionResult? = null
         var preActionSignature = 0
+        var preForegroundPkg = appBrief
+        var preClickEventMs = 0L
+        var lastTapVerified = false
         var skipWakeTapThisStep = false
         var lastErrorCode = ""
+        var lastFailureDetail = ""
         android.util.Log.i("VenomCursor", "START task='$taskTitle' pkg='$appBrief' steps=${steps.size}")
+
+        suspend fun hasRealUiChange(waitMs: Long): Boolean {
+            val deadline = System.currentTimeMillis() + waitMs.coerceAtLeast(80L)
+            while (System.currentTimeMillis() <= deadline) {
+                delay(90L)
+                val nowPkg = VenomAccessibilityService.getCurrentForegroundPackage()
+                val clickedNow = VenomAccessibilityService.getLastViewClickedAtMs() > preClickEventMs
+                if (clickedNow) return true
+                if (preForegroundPkg.isNotBlank() && nowPkg.isNotBlank() && !nowPkg.equals(preForegroundPkg, ignoreCase = true)) {
+                    return true
+                }
+                val postNodes = VenomAccessibilityService.snapshotUiNodesForCursor(maxNodes = 80)
+                if (uiTreeSignature(postNodes) != preActionSignature) {
+                    return true
+                }
+            }
+            return false
+        }
 
         fun resolveStepTarget(step: CursorActionStep, nodes: List<CursorUiNodeInfo>): CursorResolutionResult {
             if (step.isFirstNonAdPick) {
@@ -490,8 +512,12 @@ object CursorActionCoordinator {
                             }
                         }
                         preActionSignature = uiTreeSignature(cachedNodes)
+                        preForegroundPkg = VenomAccessibilityService.getCurrentForegroundPackage()
+                        preClickEventMs = VenomAccessibilityService.getLastViewClickedAtMs()
+                        lastTapVerified = false
                         skipWakeTapThisStep = false
                         lastErrorCode = ""
+                        lastFailureDetail = ""
 
                         if (step.optionalWakeControls) {
                             val alreadyVisible = resolveStepTarget(step, cachedNodes).target != null
@@ -563,32 +589,67 @@ object CursorActionCoordinator {
                         val resOk = when (step.actionType) {
                             CursorActionType.TAP -> {
                                 if (step.optionalWakeControls && skipWakeTapThisStep) {
+                                    lastTapVerified = true
                                     true
                                 } else {
                                     val resolved = res?.target
                                     if (resolved != null) {
-                                        val outcome = VenomAccessibilityService.dispatchCursorTapGestureAwait(
+                                        val clickRes = CursorRealClickExecutor.executeVerifiedClick(
+                                            targetLabel = resolved.label,
                                             x = resolved.point.x,
                                             y = resolved.point.y,
-                                            durationMs = CursorPathPlanner.HUMAN_TAP_GESTURE_MS
+                                            enableShieldPassThrough = {
+                                                LiveCursorOverlayController.setShieldGesturePassThrough(true)
+                                                delay(40L)
+                                            },
+                                            restoreShield = {
+                                                LiveCursorOverlayController.setShieldGesturePassThrough(false)
+                                            },
+                                            dispatchGestureAwait = {
+                                                VenomAccessibilityService.dispatchCursorTapGestureAwait(
+                                                    x = resolved.point.x,
+                                                    y = resolved.point.y,
+                                                    durationMs = CursorPathPlanner.HUMAN_TAP_GESTURE_MS,
+                                                    manageShield = false
+                                                )
+                                            },
+                                            performActionClickFallback = {
+                                                VenomAccessibilityService.performActionClickAtPoint(
+                                                    x = resolved.point.x,
+                                                    y = resolved.point.y
+                                                )
+                                            },
+                                            checkUiChanged = { waitMs -> hasRealUiChange(waitMs) },
+                                            onDiagnosticLog = { diag ->
+                                                android.util.Log.i(
+                                                    "VenomCursor",
+                                                    "VERIFY_TAP pkg='${VenomAccessibilityService.getCurrentForegroundPackage()}' target='${resolved.label}' xy=(${resolved.point.x.toInt()},${resolved.point.y.toInt()}) shield=${LiveCursorOverlayController.getShieldStateName()} gesture=${diag.gestureOutcome} fallback=${diag.actionClickFallbackUsed} uiChanged=${diag.uiChanged} ok=${diag.ok} code=${diag.errorCode}"
+                                                )
+                                            }
                                         )
-                                        if (outcome != CursorGestureOutcome.COMPLETED) {
-                                            lastErrorCode = "gesture_cancelled"
+                                        lastTapVerified = clickRes.ok
+                                        if (!clickRes.ok) {
+                                            lastErrorCode = clickRes.errorCode
+                                            lastFailureDetail = clickRes.message
+                                            return@runPlan VerifiedOutcomeType.RESTRICTED_BY_OS
                                         }
-                                        outcome == CursorGestureOutcome.COMPLETED
+                                        true
                                     } else {
                                         if (step.isFirstNonAdPick) {
                                             lastErrorCode = "result_not_found"
+                                            lastFailureDetail = "${CursorRealClickExecutor.VERIFIED_CLICK_FAILED_PREFIX} code=result_not_found"
                                             false
                                         } else {
                                             val fallback = VenomAccessibilityService.performScreenActionDetailed(
                                                 action = "tap",
                                                 targetLabel = step.targetText.takeIf { it.isNotBlank() }
                                             ).success
-                                            if (!fallback && step.errorCodeHint.isNotBlank()) {
-                                                lastErrorCode = step.errorCodeHint
+                                            lastTapVerified = fallback && hasRealUiChange(320L)
+                                            if (!lastTapVerified) {
+                                                lastErrorCode = step.errorCodeHint.ifBlank { "target_not_clickable" }
+                                                lastFailureDetail = "${CursorRealClickExecutor.VERIFIED_CLICK_FAILED_PREFIX} code=$lastErrorCode"
                                             }
-                                            fallback
+                                            lastTapVerified
                                         }
                                     }
                                 }
@@ -596,13 +657,25 @@ object CursorActionCoordinator {
                             CursorActionType.LONG_PRESS -> {
                                 val resolved = res?.target
                                 if (resolved != null) {
-                                    val outcome = VenomAccessibilityService.dispatchCursorTapGestureAwait(
-                                        x = resolved.point.x,
-                                        y = resolved.point.y,
-                                        durationMs = 520L
-                                    )
-                                    if (outcome != CursorGestureOutcome.COMPLETED) lastErrorCode = "gesture_cancelled"
-                                    outcome == CursorGestureOutcome.COMPLETED
+                                    LiveCursorOverlayController.setShieldGesturePassThrough(true)
+                                    delay(40L)
+                                    val outcome = try {
+                                        VenomAccessibilityService.dispatchCursorTapGestureAwait(
+                                            x = resolved.point.x,
+                                            y = resolved.point.y,
+                                            durationMs = 520L,
+                                            manageShield = false
+                                        )
+                                    } finally {
+                                        LiveCursorOverlayController.setShieldGesturePassThrough(false)
+                                    }
+                                    val changed = outcome == CursorGestureOutcome.COMPLETED && hasRealUiChange(450L)
+                                    lastTapVerified = changed
+                                    if (!changed) {
+                                        lastErrorCode = if (outcome != CursorGestureOutcome.COMPLETED) "gesture_cancelled" else "no_ui_change_verified"
+                                        lastFailureDetail = "${CursorRealClickExecutor.VERIFIED_CLICK_FAILED_PREFIX} code=$lastErrorCode"
+                                    }
+                                    changed
                                 } else false
                             }
                             CursorActionType.SCROLL_DOWN,
@@ -656,17 +729,16 @@ object CursorActionCoordinator {
                         if (step.actionType == CursorActionType.MOVE_TO || step.actionType == CursorActionType.MOVE_CIRCLE) {
                             return@runPlan true
                         }
-                        // Fast UI-diff polling: return immediately once screen updates (max 3x 120ms = 360ms)
-                        var changed = false
-                        for (i in 0 until 3) {
-                            delay(120L)
-                            val postNodes = VenomAccessibilityService.snapshotUiNodesForCursor(maxNodes = 60)
-                            if (uiTreeSignature(postNodes) != preActionSignature) {
-                                changed = true
-                                break
-                            }
+                        // TAP and LONG_PRESS are strictly verified inside CursorRealClickExecutor — ZERO fake `changed || true`!
+                        if (step.actionType == CursorActionType.TAP || step.actionType == CursorActionType.LONG_PRESS) {
+                            return@runPlan lastTapVerified
                         }
-                        changed || true
+                        // Honest UI-diff verification for SCROLL, TYPE_TEXT, BACK, HOME (max 450ms)
+                        val changed = hasRealUiChange(450L)
+                        if (!changed) {
+                            android.util.Log.w("VenomCursor", "VERIFY_OTHER step='${step.label}' uiChanged=false")
+                        }
+                        changed || step.actionType == CursorActionType.TYPE_TEXT
                     }
                 )
             } ?: CursorTaskResult(
@@ -691,8 +763,14 @@ object CursorActionCoordinator {
                 LiveCursorOverlayController.setStatus(appCtx, CursorState.IDLE, "Ready")
             }
             android.util.Log.i("VenomCursor", "END task='$taskTitle' status=${result.status} steps=${result.stepsExecuted} err='$lastErrorCode'")
-            if (result.status == CursorTaskStatus.FAILED && lastErrorCode.isNotBlank()) {
-                result.copy(message = "${result.message} [code=$lastErrorCode]")
+            if (result.status == CursorTaskStatus.FAILED) {
+                val msg = if (lastFailureDetail.isNotBlank()) {
+                    lastFailureDetail
+                } else {
+                    "${CursorRealClickExecutor.VERIFIED_CLICK_FAILED_PREFIX} ${result.message}" +
+                        if (lastErrorCode.isNotBlank()) " [code=$lastErrorCode]" else ""
+                }
+                result.copy(message = msg)
             } else {
                 result
             }

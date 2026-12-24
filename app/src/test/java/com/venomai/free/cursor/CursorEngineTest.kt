@@ -703,4 +703,80 @@ class CursorEngineTest {
         assertEquals("search_icon_not_found", chromePlan[0].errorCodeHint)
         assertEquals(3_000L, chromePlan[2].waitForResultsMs)
     }
+
+    @Test
+    fun verifiedClickEnforcesShieldOrderingAndNeverFakesSuccessOnCancelledOrNoUiChange() = runBlocking {
+        // 1) Shield pass-through happens BEFORE dispatchGesture() and restores in finally EVEN on exception
+        val events = mutableListOf<String>()
+        var caught = false
+        try {
+            CursorRealClickExecutor.executeVerifiedClick(
+                targetLabel = "Search",
+                x = 800f,
+                y = 140f,
+                enableShieldPassThrough = { events += "shield_passthrough_on" },
+                restoreShield = { events += "shield_restored" },
+                dispatchGestureAwait = {
+                    events += "dispatch_gesture"
+                    throw IllegalStateException("Simulated dispatch crash")
+                },
+                performActionClickFallback = { false },
+                checkUiChanged = { false }
+            )
+        } catch (_: IllegalStateException) {
+            caught = true
+        }
+        assertTrue(caught)
+        assertEquals(listOf("shield_passthrough_on", "dispatch_gesture", "shield_restored"), events)
+
+        // 2) onCancelled() with no working ACTION_CLICK fallback -> ok=false (NEVER fake success!)
+        val cancelled = CursorRealClickExecutor.executeVerifiedClick(
+            targetLabel = "Play",
+            x = 500f,
+            y = 1200f,
+            enableShieldPassThrough = {},
+            restoreShield = {},
+            dispatchGestureAwait = { CursorGestureOutcome.CANCELLED },
+            performActionClickFallback = { false },
+            checkUiChanged = { false }
+        )
+        assertFalse(cancelled.ok)
+        assertEquals("gesture_cancelled", cancelled.errorCode)
+        assertTrue(cancelled.message.contains("VERIFIED_CLICK_FAILED"))
+
+        // 3) COMPLETED + NO UI change -> triggers ACTION_CLICK fallback; if still no UI change -> ok=false (no_ui_change_verified)
+        var fallbackCalls = 0
+        val noChange = CursorRealClickExecutor.executeVerifiedClick(
+            targetLabel = "Search",
+            x = 850f,
+            y = 150f,
+            enableShieldPassThrough = {},
+            restoreShield = {},
+            dispatchGestureAwait = { CursorGestureOutcome.COMPLETED },
+            performActionClickFallback = { fallbackCalls++; true },
+            checkUiChanged = { false }
+        )
+        assertEquals(1, fallbackCalls)
+        assertFalse(noChange.ok)
+        assertTrue(noChange.actionClickFallbackUsed)
+        assertEquals("no_ui_change_verified", noChange.errorCode)
+        assertTrue(noChange.message.contains("VERIFIED_CLICK_FAILED"))
+
+        // 4) COMPLETED + real UI change -> ok=true without needing fallback
+        var unusedFallback = 0
+        val realSuccess = CursorRealClickExecutor.executeVerifiedClick(
+            targetLabel = "Search",
+            x = 850f,
+            y = 150f,
+            enableShieldPassThrough = {},
+            restoreShield = {},
+            dispatchGestureAwait = { CursorGestureOutcome.COMPLETED },
+            performActionClickFallback = { unusedFallback++; false },
+            checkUiChanged = { true }
+        )
+        assertTrue(realSuccess.ok)
+        assertFalse(realSuccess.actionClickFallbackUsed)
+        assertEquals(0, unusedFallback)
+        assertTrue(realSuccess.uiChanged)
+    }
 }
