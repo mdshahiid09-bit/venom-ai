@@ -139,7 +139,7 @@ fun SettingsScreen(
         SettingsCategoryMeta(
             id = "comms_social_bots",
             title = "Comms & Social Bots",
-            subtitle = "WhatsApp Automation pairing, auto-reply & anti-ban health",
+            subtitle = "Native Accessibility voice notes with Venom AI HD voice",
             iconRes = R.drawable.ic_send,
             accent = VenomColors.EmeraldAccent,
             badge = "1 ITEM"

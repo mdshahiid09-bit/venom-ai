@@ -369,7 +369,7 @@ object EdgeVisionOverlayController {
         autoHideJob = null
         previewOverrideStyleIdFlow.value = null
         showWatchingPillFlow.value = false
-        mainHandler.post {
+        val removeBlock = Runnable {
             val view = edgeView
             val owner = lifecycleOwner
             val wm = windowManager
@@ -389,6 +389,11 @@ object EdgeVisionOverlayController {
                     .onFailure { runCatching { wm?.removeView(view) } }
                 owner?.onDestroy()
             }
+        }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            removeBlock.run()
+        } else {
+            mainHandler.post(removeBlock)
         }
     }
 

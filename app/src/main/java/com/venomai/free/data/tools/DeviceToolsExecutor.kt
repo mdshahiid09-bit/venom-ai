@@ -2964,7 +2964,7 @@ class DeviceToolsExecutor(
 
         val waPackage = detectWhatsAppPackage()
             ?: return ToolExecutionResult(
-                responseText = "WhatsApp Linked Device is not connected and WhatsApp app is not installed on this phone.",
+                responseText = "NOT_SENT: WhatsApp app is not installed on this phone.",
                 chatNotice = "WhatsApp not available",
                 isError = true
             )
@@ -2976,7 +2976,7 @@ class DeviceToolsExecutor(
                 )
             } catch (_: Exception) {}
             return ToolExecutionResult(
-                responseText = "NOT_SENT: WhatsApp Linked Device is not active, and app auto-send requires Venom AI Accessibility Service. Opened Accessibility settings — DO NOT claim the message was sent.",
+                responseText = "NOT_SENT: Direct WhatsApp send needs Venom AI Accessibility Service enabled. Opened Accessibility settings — DO NOT claim the message was sent, and DO NOT mention cloud bridge.",
                 chatNotice = "Enable Accessibility",
                 isError = true
             )

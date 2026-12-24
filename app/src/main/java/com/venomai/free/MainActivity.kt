@@ -1693,4 +1693,16 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 .background(androidx.compose.ui.graphics.Color(0x2EFF8F00))
         )
     }
+
+    override fun onDestroy() {
+        if (isFinishing) {
+            runCatching {
+                com.venomai.free.data.tools.ScreenVisionSessionBridge.autoPauseForPrivacyOrLock(null)
+            }
+            runCatching {
+                com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
+            }
+        }
+        super.onDestroy()
+    }
 }
