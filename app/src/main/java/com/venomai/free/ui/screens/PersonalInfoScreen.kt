@@ -113,6 +113,24 @@ fun PersonalInfoScreen(
     val hasChanges = draft.sanitized() != saved.sanitized() ||
         (dobTrimmed.isNotEmpty() && dobTrimmed != saved.dateOfBirth)
 
+    com.venomai.free.ui.components.VenomUnsavedChangesBackGuard(
+        hasUnsavedChanges = hasChanges,
+        hasOpenOverlay = showClearAllDialog || showSignOutDialog,
+        onCloseOverlay = {
+            showClearAllDialog = false
+            showSignOutDialog = false
+        },
+        onSaveAndBack = {
+            if (!isDobError) {
+                onSaveProfile(draft.sanitized())
+            }
+            onBack()
+        },
+        onDiscardAndBack = onBack,
+        title = "Save Profile Changes?",
+        message = "You have unsaved personal info changes. Save before going back?"
+    )
+
     SectionScaffold(
         title = "Personal Information",
         subtitle = "Google account identity & private local profile",
