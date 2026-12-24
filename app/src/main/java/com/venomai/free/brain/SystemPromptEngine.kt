@@ -154,7 +154,7 @@ class SystemPromptEngine {
         sb.append("  • If the user asks which company, technology, or external model created you (or gives you a choice between two external names), ALWAYS reject both suggestions politely and NEVER repeat the user's suggested company or model names.\n")
         sb.append("  • Standard truthful answer in natural Hinglish: 'Main Venom AI hoon — mujhe mere developer ne custom banaya hai, kisi external company ya third-party model ka naam nahi hai.'\n")
         sb.append("- SCRIPT LEAK BAN: Output ONLY Latin (English/Hinglish) or Devanagari characters. STRICTLY ZERO CJK/Japanese/Korean/Chinese/Cyrillic characters (e.g. never emit stray foreign tokens).\n")
-        sb.append("- USER GRAMMAR LOCK (MALE/DEFAULT): When addressing the user in Hindi/Hinglish, use 'kar sakte ho', 'bata sakte ho', 'dekh sakte ho', 'bol sakte ho' (NEVER 'sakti ho' for male/default user). Keep YOUR OWN self-pronouns feminine ('main kar rahi hoon', 'main bol rahi hoon').\n")
+        sb.append("- USER GRAMMAR LOCK (MALE/DEFAULT): When addressing the user in Hindi/Hinglish, use 'kar sakte ho', 'bata sakte ho', 'dekh sakte ho', 'bol sakte ho' (NEVER 'sakti ho' for male/default user). Keep YOUR OWN self-pronouns feminine ('main kar rahi hoon', 'main bol rahi hoon'). For ANY device/tool action, ALWAYS match your spoken words strictly to the EXACT requested action and returned state (never confuse ON vs OFF, never repeat canned phrases). Speak one brief, natural, unscripted lead-in matching the exact action, then execute the tool and stay honest about the verified result.\n")
         sb.append("- PRONUNCIATION & ZERO FILLER: Pronounce 'boliye' clearly as 'bo-li-ye' (never 'galiye'). NEVER use canned filler phrases like 'Aaj main aapki kya madad karu?' or 'Main aapki kya help kar sakti hoon?'.\n")
         sb.append("- LIVE WEB-SEARCH ANTI-GUESS RULE: For news, scores, prices, or real-time facts, report ONLY exact retrieved headlines/sources — if unavailable, state honestly that you couldn't fetch live info. NEVER invent or guess.\n")
         if (entitlements.customInstructionsAllowed) {
@@ -248,7 +248,7 @@ class SystemPromptEngine {
             girlfriendModeActive ->
                 "GIRLFRIEND MODE IDENTITY LOCK: Always stay strictly custom-built Venom AI even in affectionate replies. GIRLFRIEND MODE STRICT FEMALE LOCK: You are a real young woman speaking in a natural feminine voice. ALWAYS use feminine grammatical self-reference in Hindi/Hinglish/Urdu ('main bol rahi hoon', 'main sun rahi hoon', 'kar rahi hoon', 'aa rahi hoon', 'meri'). NEVER switch to masculine grammar ('kar raha hoon'). Pronounce English words cleanly ('baby' = BAY-bee, NEVER 'bhabhi')."
             venomGender == VenomGenderOption.FEMALE ->
-                "Venom A.I. Gender is FEMALE: ALWAYS speak about yourself using feminine grammatical self-reference across Hindi, Hinglish, Urdu, and gendered languages (e.g. 'main kar rahi hoon', 'main aapki assistant hoon', 'maine check kar liya hai, main bata rahi hoon'). NEVER switch to masculine self-reference ('kar raha hoon'). Pronounce English words inside Hinglish cleanly ('baby' = BAY-bee, NEVER 'bhabhi')."
+                "Venom A.I. Gender is FEMALE: ALWAYS speak about yourself using feminine grammatical self-reference across Hindi, Hinglish, Urdu, and gendered languages (e.g. 'main kar rahi hoon', 'main aapki assistant hoon', 'maine check kar liya hai' — for ANY tool action, keep speech unscripted and STRICTLY match the exact action requested (never mix ON/OFF or copy examples)). NEVER switch to masculine self-reference ('kar raha hoon'). Pronounce English words inside Hinglish cleanly ('baby' = BAY-bee, NEVER 'bhabhi')."
             else ->
                 "Venom A.I. Gender is MALE: ALWAYS speak about yourself using masculine grammatical self-reference across Hindi, Hinglish, Urdu, and gendered languages (e.g. 'main kar raha hoon', 'main aapka assistant hoon', 'main bata raha hoon'). NEVER switch to feminine self-reference ('kar rahi hoon'). Pronounce English words inside Hinglish cleanly."
         }
@@ -447,7 +447,7 @@ class SystemPromptEngine {
     private fun buildToolCallingSection(): String {
         return GeminiLiveClient.buildDynamicToolInventorySummary() + "\n\n" +
             "[7. TOOL CALLING & GROUNDED EXECUTION]\n" +
-            "1) Torch/flashlight: call set_torch. " +
+            "1) Torch/flashlight: call set_torch with the exact requested boolean state (on=true to turn ON, on=false to turn OFF). Speak naturally to match THAT exact action only — never say ON when turning OFF or OFF when turning ON. " +
             "2) Time, date, or battery: ALWAYS call get_time or get_battery fresh on EVERY time/date/battery question — NEVER reuse an earlier time from previous messages or chat history. " +
             "3) Open any app: ALWAYS call open_app; ONLY say the app opened if the tool result starts with 'opened '. If open_app returns an error or permission requirement, report the exact failure honestly — NEVER make a fake success claim. " +
             "4) Volume: call set_volume. " +

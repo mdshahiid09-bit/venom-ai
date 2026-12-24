@@ -3227,7 +3227,19 @@ internal fun VenomViewModel.speakWithGeminiLive(announcementText: String) {
     val state = _uiState.value
     val prompt = "Announce this short alert naturally in your voice in 1 short Hinglish sentence (no extra filler): $clean"
     if (isLiveSessionActive(state.connectionState)) {
-        liveClient.sendTextMessage(prompt)
+        com.venomai.free.data.live.BusySpeechQueue.enqueue(
+            prompt = prompt,
+            scope = viewModelScope,
+            isBusy = {
+                val cur = _uiState.value
+                cur.outputAmplitude > 0.03f || cur.inputAmplitude > 0.04f
+            },
+            dispatch = { queuedPrompt ->
+                if (isLiveSessionActive(_uiState.value.connectionState)) {
+                    liveClient.sendTextMessage(queuedPrompt)
+                }
+            }
+        )
         return
     }
     if (state.settings.apiKey.isBlank()) {
@@ -3243,7 +3255,7 @@ internal fun VenomViewModel.speakWithGeminiLive(announcementText: String) {
 
 
 internal fun VenomViewModel.testSpeakMessageAlertWithGeminiLiveImpl() {
-    speakWithGeminiLive("WhatsApp se test message aaya hai. Venom Gemini Live alerts bilkul theek kaam kar rahe hain.")
+    speakWithGeminiLive("WhatsApp se test message aaya hai. Venom Live voice alerts bilkul theek kaam kar rahe hain.")
     showSnackbar("Speaking via Gemini Live voice...")
 }
 
