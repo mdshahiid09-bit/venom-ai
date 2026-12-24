@@ -1314,7 +1314,7 @@ class DeviceToolsExecutor(
             runCatching { android.util.Log.i("VenomTorch", "Delayed set_torch($turnOn) waited ${waitedMs}ms before hardware call") }
         } else {
             // Natural speak-first sync: let the model's unscripted lead-in begin before toggling hardware
-            kotlinx.coroutines.delay(900L)
+            com.venomai.free.data.live.LiveSpeechPlaybackSync.awaitSpeechFinished()
         }
         return try {
             val cameraManager = appContext.getSystemService(Context.CAMERA_SERVICE) as CameraManager
