@@ -3612,21 +3612,93 @@ class DeviceToolsExecutor(
         }
     }
 
+    private suspend fun openWhatsAppChatForVoiceNote(recipient: String): Boolean {
+        if (VenomAccessibilityService.isWhatsAppChatOpenFor(recipient)) return true
+        val waPackage = detectWhatsAppPackage() ?: return false
+
+        // 1. Check Favorite Contacts first
+        val favRepo = favoriteContactsRepo
+        val favMatch = favRepo?.takeIf { it.getSettings().moduleEnabled }
+            ?.findMatchingContacts(recipient)
+            ?.let { list ->
+                list.firstOrNull { it.name.equals(recipient.trim(), ignoreCase = true) }
+                    ?: list.singleOrNull()
+            }
+        var waDigits = favMatch?.effectiveWhatsAppNumber()?.filter { it.isDigit() }
+            ?.takeIf { it.length >= 7 }
+            ?.let { normalizeToWhatsAppNumber(it) }
+            .orEmpty()
+
+        // 2. Direct phone number
+        if (waDigits.length < 7) {
+            val direct = recipient.filter { it.isDigit() }
+            if (direct.length >= 10) waDigits = normalizeToWhatsAppNumber(direct)
+        }
+
+        // 3. Phone Contacts lookup (when READ_CONTACTS granted)
+        if (waDigits.length < 7 && ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.READ_CONTACTS
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            val matches = findDeduplicatedContacts(recipient, allowFuzzy = false)
+                .ifEmpty { findDeduplicatedContacts(recipient, allowFuzzy = true) }
+            val selected = matches.firstOrNull { it.displayName.trim().equals(recipient.trim(), ignoreCase = true) }
+                ?: matches.singleOrNull()
+            if (selected != null) {
+                waDigits = selected.phoneDigits
+            }
+        }
+
+        // Open direct chat via wa.me deep-link if we have a phone number
+        if (waDigits.length >= 7) {
+            val deepLinkIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$waDigits")).apply {
+                setPackage(waPackage)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (launchIntentSafelyOnMain(deepLinkIntent).isSuccess) {
+                val deadline = System.currentTimeMillis() + 5_500L
+                while (System.currentTimeMillis() < deadline) {
+                    kotlinx.coroutines.delay(350L)
+                    VenomAccessibilityService.dismissWhatsAppCallErrorDialog(maxAttempts = 1)
+                    if (VenomAccessibilityService.isWhatsAppChatOpenFor(recipient) ||
+                        VenomAccessibilityService.isWhatsAppChatOpenFor(waDigits.takeLast(10))
+                    ) {
+                        return true
+                    }
+                }
+            }
+        }
+
+        // 4. Fallback: launch WhatsApp app & search/open recipient chat via Accessibility
+        val launchIntent = appContext.packageManager.getLaunchIntentForPackage(waPackage)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } ?: return false
+        if (launchIntentSafelyOnMain(launchIntent).isFailure) return false
+        return VenomAccessibilityService.searchAndOpenWhatsAppChat(recipient)
+    }
+
     private suspend fun executeSendWhatsAppAiVoiceNote(args: JsonObject): ToolExecutionResult {
         val recipient = args["recipient"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         val script = args["spoken_script"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         val tone = args["tone"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { "Auto Active" }
         val directSend = args["direct_send"]?.jsonPrimitive?.booleanOrNull ?: false
         if (recipient.isEmpty() || script.isEmpty()) {
-            val msg = "Missing recipient or spoken_script for WhatsApp AI voice note."
+            val msg = "NOT_SENT: Missing recipient or spoken_script for WhatsApp AI voice note."
             return ToolExecutionResult(msg, msg, isError = true)
         }
+        val isPaidOrAdmin = com.venomai.free.wavoice.WhatsAppVoiceNoteController.activeEntitlementChecker?.invoke() ?: false
         val safety = com.venomai.free.wavoice.WhatsAppVoiceNoteController.checkLiveSafety(
             context = context,
-            isPaidOrAdmin = true
+            isPaidOrAdmin = isPaidOrAdmin
         )
         if (!safety.allowed) {
-            return ToolExecutionResult(safety.userMessage, safety.userMessage, isError = true)
+            val msg = com.venomai.free.wavoice.WhatsAppVoiceNoteEngine.formatExecutionStatusMessage(
+                sent = false,
+                contactName = recipient,
+                detail = safety.userMessage
+            )
+            return ToolExecutionResult(msg, safety.userMessage, isError = true)
         }
         if (!directSend && !com.venomai.free.wavoice.WhatsAppVoiceNoteEngine.shouldDirectSend(script, true)) {
             val msg = "AI voice note ready for $recipient ($tone): \"$script\". Say 'turant bhej do' or confirm to hold mic and send."
@@ -3637,7 +3709,8 @@ class DeviceToolsExecutor(
             contactName = recipient,
             spokenScript = script,
             toneLabel = tone,
-            isPaidOrAdmin = true,
+            isPaidOrAdmin = isPaidOrAdmin,
+            openChatAction = { target -> openWhatsAppChatForVoiceNote(target) },
             speakAction = { text ->
                 com.venomai.free.wavoice.WhatsAppVoiceNoteController.activeSpeakHook?.invoke(text) ?: false
             }

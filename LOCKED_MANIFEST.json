@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "policy": "ZERO_TAMPER_MAX_STRICT",
-  "updated_at_utc": "2026-12-24T21:28:13Z",
+  "updated_at_utc": "2026-12-24T21:43:20Z",
   "app_version": {
     "version_name": "1.0.447",
     "version_code": 448
@@ -248,9 +248,9 @@
           "lines": 751
         },
         "app/src/main/java/com/venomai/free/data/tools/VenomAccessibilityService.kt": {
-          "sha256": "8d9ea436568d077a5de56a8feb4bd1db316024053dfa1bf56f0a8f71af56837b",
-          "bytes": 75271,
-          "lines": 1665
+          "sha256": "3f91f981169ea8c075c4895bea792df4cf9c1fb8a9446b6b3de681fd5c59d179",
+          "bytes": 100240,
+          "lines": 2187
         }
       }
     },
@@ -309,9 +309,9 @@
           "lines": 2597
         },
         "app/src/main/java/com/venomai/free/data/tools/DeviceToolsExecutor.kt": {
-          "sha256": "b6cc7e24a30e83344355387cc1bd85fd37ea15130665110b2ebfda73b0f65583",
-          "bytes": 192273,
-          "lines": 3647
+          "sha256": "33182ccb2bd6afdc0f7eddea2b2fd1e0aad65732312b35158f17851e7671594a",
+          "bytes": 195870,
+          "lines": 3720
         },
         "app/src/main/java/com/venomai/free/data/tools/DynamicToolCatalog.kt": {
           "sha256": "7b5734e7a272baa3e82d90d805ef6b445d84b07ee8b19c3d5c3c1aa0e0fe4c5c",
@@ -324,14 +324,14 @@
           "lines": 229
         },
         "app/src/main/java/com/venomai/free/viewmodel/VenomViewModel.kt": {
-          "sha256": "7e7cdd85a74ccea3a2b33453a57b08505317cd00343a1cc820d02d0ec17c1418",
-          "bytes": 224037,
-          "lines": 3996
+          "sha256": "250c77805418cf174af814305b1e1c6f82dac2130fb5d8d4a5c41e76cca68016",
+          "bytes": 224074,
+          "lines": 3997
         },
         "app/src/main/java/com/venomai/free/viewmodel/VenomViewModelStudiosAndTools.kt": {
-          "sha256": "84853a92fdf33fc3259f1a86d0222f0dbedcfe83f70d839ad4cffc14325a40aa",
-          "bytes": 163459,
-          "lines": 3655
+          "sha256": "116d2197f18359632d2f086c774a67dfbda3a49c0628e541f3568bfd9324a136",
+          "bytes": 166211,
+          "lines": 3716
         },
         "app/src/main/java/com/venomai/free/viewmodel/VenomViewModelVoiceAndChat.kt": {
           "sha256": "fe17fc16cac77d666c08273a78a557676b6c3b4248c5ffa751c2e9ab6702e1c5",

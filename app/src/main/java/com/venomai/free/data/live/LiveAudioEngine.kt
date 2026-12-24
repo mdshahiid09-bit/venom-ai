@@ -101,6 +101,17 @@ class LiveAudioEngine(
     private val enrolledOwnersRef = AtomicReference<List<OwnerVoiceProfile>>(emptyList())
     private val voiceGuardianEngineRef = AtomicReference<com.venomai.free.voiceguardian.VoiceGuardianEngine?>(null)
     private val bluetoothMicActiveFlag = AtomicBoolean(false)
+    private val isPausedForExternalMic = AtomicBoolean(false)
+    @Volatile private var lastLoudspeakerEnabled: Boolean = true
+    @Volatile private var lastMicGainBoostEnabled: Boolean = true
+
+    data class ExternalMicAudioSnapshot(
+        val wasRunning: Boolean,
+        val prevMode: Int,
+        val prevSpeakerphone: Boolean,
+        val prevLoudspeakerEnabled: Boolean,
+        val prevMicGainBoostEnabled: Boolean
+    )
 
     @SuppressLint("MissingPermission")
     fun start(
@@ -112,6 +123,9 @@ class LiveAudioEngine(
         bargeInCooldownMs: Int = 420
     ) {
         if (!isRunning.compareAndSet(false, true)) return
+        isPausedForExternalMic.set(false)
+        lastLoudspeakerEnabled = loudspeakerEnabled
+        lastMicGainBoostEnabled = micGainBoostEnabled
         bargeInEnabledFlag.set(bargeInEnabled)
         antiSelfInterruptGuardFlag.set(antiSelfInterruptGuard)
         bargeInSensitivityRef.set(bargeInSensitivity)
@@ -122,6 +136,12 @@ class LiveAudioEngine(
         vad.reset()
         adaptiveBargeInGate.reset()
         voiceGate.reset()
+
+        startAudioPipeline(loudspeakerEnabled, micGainBoostEnabled)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startAudioPipeline(loudspeakerEnabled: Boolean, micGainBoostEnabled: Boolean) {
 
         try {
             configureCommunicationRouting(loudspeakerEnabled)
@@ -234,6 +254,7 @@ class LiveAudioEngine(
                 .setAcceptsDelayedFocusGain(false)
                 .setWillPauseWhenDucked(false)
                 .setOnAudioFocusChangeListener { focusChange ->
+                    if (isPausedForExternalMic.get()) return@setOnAudioFocusChangeListener
                     val currentMode = runCatching { audioManager.mode }.getOrDefault(AudioManager.MODE_NORMAL)
                     val isPhoneCall = currentMode == AudioManager.MODE_IN_CALL ||
                         currentMode == AudioManager.MODE_RINGTONE
@@ -1156,7 +1177,62 @@ class LiveAudioEngine(
         }
     }
 
+    /**
+     * 3-layer mic/audio release for external recording (e.g., WhatsApp voice note mic hold):
+     * 1) Stop & release AudioRecord + hardware effects + active AudioTrack playback.
+     * 2) Abandon AudioFocusRequest so OS releases communication audio ownership.
+     * 3) Clear communication device and switch AudioManager to MODE_NORMAL.
+     */
+    @Suppress("DEPRECATION")
+    fun pauseAndReleaseForExternalMic(): ExternalMicAudioSnapshot {
+        val wasRunning = isRunning.get()
+        val prevMode = runCatching { audioManager.mode }.getOrDefault(AudioManager.MODE_NORMAL)
+        val prevSpeaker = runCatching { audioManager.isSpeakerphoneOn }.getOrDefault(false)
+        val snap = ExternalMicAudioSnapshot(
+            wasRunning = wasRunning,
+            prevMode = prevMode,
+            prevSpeakerphone = prevSpeaker,
+            prevLoudspeakerEnabled = lastLoudspeakerEnabled,
+            prevMicGainBoostEnabled = lastMicGainBoostEnabled
+        )
+        isPausedForExternalMic.set(true)
+        captureJob?.cancel()
+        captureJob = null
+        playbackJob?.cancel()
+        playbackJob = null
+        playbackGeneration.incrementAndGet()
+        playbackQueue.clear()
+        lastPlaybackActiveMs.set(0L)
+        lastOutputRmsBits.set(0)
+        onInputAmplitude(0f)
+        onOutputAmplitude(0f)
+        cleanupHardware()
+        restoreAudioRouting()
+        return snap
+    }
+
+    /**
+     * Restores AudioFocus, communication routing, speakerphone, AudioTrack, and AudioRecord
+     * capture after external mic recording finishes — ONLY if LiveAudioEngine was running before
+     * and has not been explicitly stopped in the meantime.
+     */
+    @Suppress("DEPRECATION")
+    fun resumeAfterExternalMic(snapshot: ExternalMicAudioSnapshot) {
+        if (!snapshot.wasRunning || !isRunning.get()) {
+            isPausedForExternalMic.set(false)
+            return
+        }
+        if (!isPausedForExternalMic.compareAndSet(true, false)) return
+        vad.reset()
+        adaptiveBargeInGate.reset()
+        voiceGate.reset()
+        lastUserSpeechAtMs.set(0L)
+        bargeInHoldUntilMs.set(0L)
+        startAudioPipeline(snapshot.prevLoudspeakerEnabled, snapshot.prevMicGainBoostEnabled)
+    }
+
     fun stop() {
+        isPausedForExternalMic.set(false)
         if (!isRunning.compareAndSet(true, false)) {
             cleanupHardware()
             restoreAudioRouting()

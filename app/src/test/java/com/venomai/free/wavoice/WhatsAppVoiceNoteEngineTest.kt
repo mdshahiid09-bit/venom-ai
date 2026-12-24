@@ -90,4 +90,66 @@ class WhatsAppVoiceNoteEngineTest {
         assertEquals(7, WhatsAppVoiceNoteEngine.computeSafeMediaVolume(15, 20))
         assertEquals(15, WhatsAppVoiceNoteEngine.computeSafeMediaVolume(15, 150))
     }
+
+    @Test
+    fun isRealPhoneCallMode_ignoresGeminiLiveCommunicationMode() {
+        assertFalse(WhatsAppVoiceNoteEngine.isRealPhoneCallMode(0)) // MODE_NORMAL
+        assertTrue(WhatsAppVoiceNoteEngine.isRealPhoneCallMode(1))  // MODE_RINGTONE
+        assertTrue(WhatsAppVoiceNoteEngine.isRealPhoneCallMode(2))  // MODE_IN_CALL
+        assertFalse(WhatsAppVoiceNoteEngine.isRealPhoneCallMode(3)) // MODE_IN_COMMUNICATION
+    }
+
+    @Test
+    fun computeMicLockSwipeDistancePx_scalesWithHeightAndClamps() {
+        assertEquals(180f, WhatsAppVoiceNoteEngine.computeMicLockSwipeDistancePx(1000), 0.01f)
+        assertEquals(336f, WhatsAppVoiceNoteEngine.computeMicLockSwipeDistancePx(2400), 0.01f)
+        assertEquals(380f, WhatsAppVoiceNoteEngine.computeMicLockSwipeDistancePx(3200), 0.01f)
+    }
+
+    @Test
+    fun isCallErrorDialogText_detectsEnglishAndHindiPopups() {
+        assertTrue(WhatsAppVoiceNoteEngine.isCallErrorDialogText("Can't record voice messages during a phone call."))
+        assertTrue(WhatsAppVoiceNoteEngine.isCallErrorDialogText("Can't record voice right now"))
+        assertTrue(WhatsAppVoiceNoteEngine.isCallErrorDialogText("कॉल के दौरान वॉइस मैसेज रिकॉर्ड नहीं कर सकते"))
+        assertFalse(WhatsAppVoiceNoteEngine.isCallErrorDialogText("Message sent successfully"))
+    }
+
+    @Test
+    fun formatExecutionStatusMessage_usesVerifiedSentAndNotSentPrefixes() {
+        val ok = WhatsAppVoiceNoteEngine.formatExecutionStatusMessage(true, "Rahul", "AI voice note sent to Rahul.")
+        assertTrue(ok.startsWith("VERIFIED_SENT:"))
+        val fail = WhatsAppVoiceNoteEngine.formatExecutionStatusMessage(false, "Rahul", "Mic not found.")
+        assertTrue(fail.startsWith("NOT_SENT:"))
+        val alreadyPrefixed = WhatsAppVoiceNoteEngine.formatExecutionStatusMessage(false, "Rahul", "NOT_SENT: Cancelled.")
+        assertEquals("NOT_SENT: Cancelled.", alreadyPrefixed)
+    }
+
+    @Test
+    fun sourceInvariants_zeroTtsAndNoLegacyBridgeDirectionsAndNoFalseCallMode() {
+        val projectRoot = generateSequence(java.io.File(System.getProperty("user.dir") ?: ".")) { it.parentFile }
+            .firstOrNull { java.io.File(it, "app/src/main/java/com/venomai/free/wavoice").exists() }
+            ?: return
+
+        val waVoiceDir = java.io.File(projectRoot, "app/src/main/java/com/venomai/free/wavoice")
+        waVoiceDir.listFiles { f -> f.extension == "kt" }.orEmpty().forEach { f ->
+            val src = f.readText()
+            assertFalse("${f.name} must NOT import/use local Android TextToSpeech", src.contains("android.speech.tts.TextToSpeech"))
+        }
+
+        val screenSrc = java.io.File(waVoiceDir, "WhatsAppVoiceNoteScreen.kt").readText()
+        assertFalse(
+            "WhatsAppVoiceNoteScreen must NOT treat MODE_IN_COMMUNICATION as active phone call",
+            screenSrc.contains("MODE_IN_COMMUNICATION")
+        )
+
+        val gatewaySrc = java.io.File(projectRoot, "app/src/main/java/com/venomai/free/whatsapp/WhatsAppVoiceGateway.kt").readText()
+        assertFalse(
+            "WhatsAppVoiceGateway must NOT direct users to Settings -> WhatsApp Automation",
+            gatewaySrc.contains("Settings -> WhatsApp Automation") || gatewaySrc.contains("Settings -> Automations and Management")
+        )
+        assertFalse(
+            "WhatsAppVoiceGateway must NOT ask users to pair with an 8-digit code",
+            gatewaySrc.contains("Please pair your WhatsApp")
+        )
+    }
 }

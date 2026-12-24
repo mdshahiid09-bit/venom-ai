@@ -1380,6 +1380,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             handleAppInstallMonitorDirective(directive, allowIdleVoice)
         }
         bindVenomKeyboardBridgeHooks()
+        bindWhatsAppVoiceNoteHooks()
         viewModelScope.launch {
             voiceGuardianAssetManager.status.collect { status ->
                 _voiceGuardianUiState.update { it.copy(modelStatus = status) }

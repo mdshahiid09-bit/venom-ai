@@ -85,7 +85,7 @@ fun WhatsAppVoiceNoteScreen(
             it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
                 it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
         }
-        val callActive = am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION
+        val callActive = WhatsAppVoiceNoteEngine.isRealPhoneCallMode(am.mode)
         val silent = am.ringerMode == AudioManager.RINGER_MODE_SILENT
         WhatsAppVoiceNoteEngine.evaluateSafety(
             isPaidOrAdmin = isPaidOrAdmin,

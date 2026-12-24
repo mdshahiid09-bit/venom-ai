@@ -54,6 +54,41 @@ object WhatsAppVoiceNoteEngine {
         return (listOf(entry) + existing).take(maxItems.coerceAtLeast(1))
     }
 
+    fun isRealPhoneCallMode(audioMode: Int): Boolean {
+        // AudioManager.MODE_RINGTONE = 1, MODE_IN_CALL = 2.
+        // Never treat MODE_IN_COMMUNICATION (3, used by Gemini Live) as an active phone call.
+        return audioMode == 1 || audioMode == 2
+    }
+
+    fun computeMicLockSwipeDistancePx(screenHeightPx: Int): Float {
+        return (screenHeightPx * 0.14f).coerceIn(180f, 380f)
+    }
+
+    fun isCallErrorDialogText(text: String): Boolean {
+        val lower = text.lowercase()
+        return lower.contains("can't record voice messages during a phone call") ||
+            lower.contains("can't record voice") ||
+            lower.contains("cannot record voice") ||
+            lower.contains("during a phone call") ||
+            lower.contains("कॉल के दौरान वॉइस")
+    }
+
+    fun formatExecutionStatusMessage(
+        sent: Boolean,
+        contactName: String,
+        detail: String
+    ): String {
+        val safeContact = contactName.ifBlank { "WhatsApp Chat" }
+        val cleanDetail = detail.trim()
+        return if (sent) {
+            if (cleanDetail.isNotEmpty()) "VERIFIED_SENT: $cleanDetail"
+            else "VERIFIED_SENT: AI voice note sent to $safeContact."
+        } else {
+            if (cleanDetail.startsWith("NOT_SENT:")) cleanDetail
+            else "NOT_SENT: ${cleanDetail.ifEmpty { "Could not send AI voice note to $safeContact." }}"
+        }
+    }
+
     fun computeSafeMediaVolume(currentMax: Int, desiredPercent: Int): Int {
         if (currentMax <= 0) return 0
         val pct = desiredPercent.coerceIn(50, 100)
