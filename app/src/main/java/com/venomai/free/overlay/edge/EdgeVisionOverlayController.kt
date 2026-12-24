@@ -163,6 +163,7 @@ object EdgeVisionOverlayController {
      */
     fun showPersistentForScreenVision(context: Context): Boolean {
         showWatchingPillFlow.value = true
+        com.venomai.free.cursor.LiveCursorOverlayController.syncWithScreenVision(context, true)
         return show(context = context, durationMs = 0L, overrideStyleId = null, forceShow = true)
     }
 
@@ -369,6 +370,7 @@ object EdgeVisionOverlayController {
         autoHideJob = null
         previewOverrideStyleIdFlow.value = null
         showWatchingPillFlow.value = false
+        com.venomai.free.cursor.LiveCursorOverlayController.hide()
         mainHandler.post {
             val view = edgeView
             val owner = lifecycleOwner

@@ -91,6 +91,8 @@ fun VenomLabScreen(
 ) {
     val context = LocalContext.current
     var showHumanControlStudio by remember { mutableStateOf(false) }
+    var showLiveCursorStudio by remember { mutableStateOf(false) }
+    val cursorSettings by com.venomai.free.cursor.CursorSettingsStore.settingsFlow.collectAsState()
     val humanConfig by HumanAccessibilityControlStore.config.collectAsState()
     var a11yEnabled by remember { mutableStateOf(false) }
     var hudCanOverlay by remember { mutableStateOf(false) }
@@ -841,6 +843,73 @@ fun VenomLabScreen(
             }
         }
 
+        // Flagship Module: Live Visual AI Cursor (PRO / MAX + Admin exclusive)
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { showLiveCursorStudio = true },
+            borderAccent = VENOM_GOLD_LIGHT.copy(alpha = 0.72f)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(VenomColors.CyanAccent.copy(alpha = 0.14f))
+                        .border(1.dp, VENOM_GOLD_LIGHT.copy(alpha = 0.65f), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_bolt),
+                        contentDescription = null,
+                        tint = VenomColors.CyanAccent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Live Visual AI Cursor",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = VenomColors.TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        VenomLabPremiumBadge(if (isPaidPlan || isAdmin) "READY" else "PRO / MAX")
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "Click-through neon Bezier pointer, tap ripple, 'Ruko'/'Stop' pause & banking guard",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextSecondary,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "${if (cursorSettings.masterEnabled) "ON" else "OFF"} • ${cursorSettings.speedPreset.label} • ${cursorSettings.idleVisibility.label}",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (cursorSettings.masterEnabled) VenomColors.EmeraldAccent else VenomColors.AmberAccent,
+                        maxLines = 1
+                    )
+                }
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_chevron_right),
+                    contentDescription = "Open",
+                    tint = VenomColors.TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
         val emeraldAccent = Color(0xFF10B981)
         val amberAccent = Color(0xFFFFB300)
         val humanStatusColor = if (a11yEnabled) emeraldAccent else amberAccent
@@ -924,5 +993,12 @@ fun VenomLabScreen(
     }
     if (showHumanControlStudio) {
         HumanAccessibilityControlDialog(onDismiss = { showHumanControlStudio = false })
+    }
+    if (showLiveCursorStudio) {
+        com.venomai.free.cursor.LiveCursorSettingsDialog(
+            isPaidPlan = isPaidPlan,
+            isAdmin = isAdmin,
+            onDismiss = { showLiveCursorStudio = false }
+        )
     }
 }

@@ -20,6 +20,10 @@
 >    - Never force-push `main`.
 >    - Keep `VenomViewModel.kt` strictly under `4,000` lines.
 
+> **Live Visual AI Cursor (`v1.0.451`, Build `452` — `feat/live-visual-ai-cursor`)**
+> - **Isolated Module (`com.venomai.free.cursor`):** Click-through `TYPE_APPLICATION_OVERLAY` + `FLAG_NOT_TOUCHABLE` neon Bezier pointer (`CursorModels.kt`, `CursorSettingsStore.kt`, `CursorPathPlanner.kt`, `LiveCursorOverlayController.kt`, `CursorActionCoordinator.kt`, `LiveCursorSettingsScreen.kt`) with PRO/MAX + Admin Golden badge inside **Venom Lab → Live Visual AI Cursor**.
+> - **Locked Safety Guards:** Max `8` steps/task & `2` retries/step, voice `"Ruko"`/`"Stop"` & manual touch emergency pause, amber/red warning + pause on Banking/UPI/OTP/`FLAG_SECURE` screens (keeping cursor visible), mandatory confirm before `Send`/`Pay`/`Delete`/`Uninstall`/`Settings reset`, orientation reset & lifecycle cleanup.
+
 > **Bento Split-Card Dashboard Home Header (`v1.0.421`, Build `422` — `ui/home-header-bento-split`)**
 > - **Style B Bento Split-Card Header (`VenomHomeHeroHeader.kt`, `HomeScreen.kt`):** Clean 1-line top bar (`Menu` · `VENOM AI` · compact `40dp` `Shortcuts`, `Live Camera`, `Settings`) plus 2 symmetrical Bento mini-cards (Left: live dot + status/timer + Active Model + Owner Lock/Barge-In; Right: Plan/Quota + animated horizontal gradient progress bar + compact `GF`, `Alarm`, `ADMIN` tags). Auto-adapts to System/App theme (Light Clay Pastel ↔ Dark Obsidian Glass).
 

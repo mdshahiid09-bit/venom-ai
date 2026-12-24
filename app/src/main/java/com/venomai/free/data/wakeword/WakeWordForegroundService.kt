@@ -959,6 +959,9 @@ class WakeWordForegroundService : Service() {
                 if (WakeWordMatcher.isVoiceCloseCommand(fullUser) && isSleepingTransition.compareAndSet(false, true)) {
                     initiateGracefulSleep(settings)
                 }
+                if (com.venomai.free.cursor.CursorPathPlanner.isEmergencyStopCommand(fullUser)) {
+                    com.venomai.free.cursor.LiveCursorOverlayController.pauseFromEmergencyStop("Paused")
+                }
             }
 
             override fun onOutputTranscription(text: String) {
@@ -1940,6 +1943,7 @@ class WakeWordForegroundService : Service() {
         } catch (_: Throwable) {}
         try {
             com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
+            com.venomai.free.cursor.LiveCursorOverlayController.release()
         } catch (_: Throwable) {}
         super.onTaskRemoved(rootIntent)
         val settings = try { SecurePreferences(this).loadSettings() } catch (_: Throwable) { null }
@@ -1958,6 +1962,7 @@ class WakeWordForegroundService : Service() {
         setPersistentWakeLock(false, refreshNotif = false)
         teardownLiveSession()
         com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
+        com.venomai.free.cursor.LiveCursorOverlayController.release()
         VenomOverlayController.dismiss("service_destroy")
         VenomAssistantBridge.sessionActiveFlag.set(false)
         sessionInProgress.set(false)
