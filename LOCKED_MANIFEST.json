@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "policy": "ZERO_TAMPER_MAX_STRICT",
-  "updated_at_utc": "2026-12-24T17:56:17Z",
+  "updated_at_utc": "2026-12-24T18:04:45Z",
   "app_version": {
     "version_name": "1.0.447",
     "version_code": 448
@@ -309,9 +309,9 @@
           "lines": 2531
         },
         "app/src/main/java/com/venomai/free/data/tools/DeviceToolsExecutor.kt": {
-          "sha256": "9efaf8819bf6ce7584434562aa51906a568127682b8a20216e104988463351a6",
-          "bytes": 192256,
-          "lines": 3650
+          "sha256": "e603d198a75ab5b66771dd7c15ea95e26645a77d1efd594ba7cb64742e1565b0",
+          "bytes": 192304,
+          "lines": 3647
         },
         "app/src/main/java/com/venomai/free/data/tools/DynamicToolCatalog.kt": {
           "sha256": "d0af3daaf79cb14d5454919fc40b7b00ae8fb752541966d83f13e87246f42451",
