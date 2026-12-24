@@ -2448,7 +2448,7 @@ class GeminiLiveClient(
             forceNonBlockingAllTools: Boolean = false
         ): JsonArray {
             val essentialNames = setOf(
-                "get_time", "get_battery", "open_app", "play_youtube", "send_whatsapp_message", "send_whatsapp_ai_voice_note", "productivity_media_gateway",
+                "get_time", "get_battery", "open_app", "play_youtube", "send_whatsapp_message", "send_whatsapp_ai_voice_note", "productivity_media_gateway", "send_whatsapp_ai_voice_note", "productivity_media_gateway",
                 "call_contact", "search_contact", "set_torch", "set_brightness", "set_volume",
                 "set_wifi", "set_bluetooth", "set_dnd", "open_system_settings_panel", "read_screen_tool",
                 "screen_action_tool", "remember", "list_memories", "web_search_tool", "get_calendar_agenda",

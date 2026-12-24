@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "policy": "ZERO_TAMPER_MAX_STRICT",
-  "updated_at_utc": "2026-12-24T20:06:44Z",
+  "updated_at_utc": "2026-12-24T20:11:20Z",
   "app_version": {
     "version_name": "1.0.447",
     "version_code": 448
@@ -304,8 +304,8 @@
       ],
       "files": {
         "app/src/main/java/com/venomai/free/data/live/GeminiLiveClient.kt": {
-          "sha256": "7d5050d6fd01c3ff0b64f32cb56782b29021e8807c53220e84509ca1c68df0fc",
-          "bytes": 166744,
+          "sha256": "41545fb88f136acf37bb06183f96cef2b289cda4eb41523983f20c1ce93c534c",
+          "bytes": 166805,
           "lines": 2597
         },
         "app/src/main/java/com/venomai/free/data/tools/DeviceToolsExecutor.kt": {
