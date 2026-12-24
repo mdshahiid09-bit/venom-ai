@@ -366,9 +366,14 @@ object TimedActionSchedulerEngine {
         activeJobs.add(job)
         job.invokeOnCompletion { activeJobs.remove(job) }
 
+        val firstDelaySec = ((steps.getOrNull(1)?.delayBeforeMs ?: 0L) / 1000L).toInt()
+        val timingHint = if (firstDelaySec > 0) " Scheduled follow-up in ${formatDuration(firstDelaySec)}." else ""
         return ToolExecutionResult(
-            responseText = "CHAIN_STARTED: Running '$chainTitle' ($total steps). Say ONLY one short acknowledgment (max 6 words). Do NOT call set_torch again or repeat completion — the runner handles timing and announces completion once.",
-            chatNotice = "Running $total steps..."
+            responseText = "CHAIN_STARTED: '$chainTitle' ($total steps) is now running with live countdown monitoring.$timingHint " +
+                "Tell the user ONE crisp Hinglish sentence in COMPLETED tense for step 1 if it already ran " +
+                "(e.g. 'Torch on kar di hai — ${if (firstDelaySec > 0) formatDuration(firstDelaySec) + " baad" else "time pe"} off kar dungi.'). " +
+                "NEVER say 'main kar rahi hoon' for a torch that is already ON, and do NOT call set_torch again.",
+            chatNotice = "Monitoring $total steps..."
         )
     }
 
@@ -390,9 +395,19 @@ object TimedActionSchedulerEngine {
             val isPureDelayStep = toolLower == "wait" || toolLower == "delay" || toolLower == "sleep"
             if (waitMs > 0L && !isPureDelayStep) {
                 val waitStartMs = monotonicClockMs()
+                val deadlineMs = waitStartMs + waitMs
                 logInfo("CHAIN_WAIT_START step=$stepNum/$total tool='${step.toolName}' parsedDelayMs=$waitMs startMonotonicMs=$waitStartMs")
-                onProgress(stepNum, total, "Waiting ${formatDuration(((waitMs + 999L) / 1000L).toInt())} -> ${step.label}")
-                delayFn(waitMs)
+                while (true) {
+                    val remainingMs = deadlineMs - monotonicClockMs()
+                    if (remainingMs <= 0L) break
+                    val remSec = ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+                    onProgress(stepNum, total, "Countdown ${formatDuration(remSec)} -> ${step.label}")
+                    val chunkMs = when {
+                        remainingMs <= 120_000L -> minOf(remainingMs, 1_000L)
+                        else -> minOf(remainingMs, 5_000L)
+                    }
+                    delayFn(chunkMs)
+                }
                 val waitEndMs = monotonicClockMs()
                 logInfo("CHAIN_WAIT_END step=$stepNum/$total tool='${step.toolName}' endMonotonicMs=$waitEndMs elapsedMs=${waitEndMs - waitStartMs}")
             }
@@ -401,16 +416,22 @@ object TimedActionSchedulerEngine {
 
             val outcome: ToolExecutionResult = when {
                 isPureDelayStep -> {
-                    val argMs = readLongFlex(step.args, "delay_ms", "delayMs")
-                    val argSec = readIntFlex(step.args, "seconds", "delay_seconds", "wait_seconds", "duration", "delay")
-                    val totalWaitMs = (argMs ?: argSec?.let { it * 1000L } ?: waitMs).coerceIn(1_000L, 3_600_000L)
+                    val totalWaitMs = resolveFlexibleDelayMs(step.args, waitMs).coerceIn(1_000L, 86_400_000L)
                     val waitStartMs = monotonicClockMs()
+                    val deadlineMs = waitStartMs + totalWaitMs
                     logInfo("CHAIN_DELAY_STEP_START step=$stepNum/$total parsedDelayMs=$totalWaitMs startMonotonicMs=$waitStartMs")
-                    delayFn(totalWaitMs)
+                    while (true) {
+                        val remainingMs = deadlineMs - monotonicClockMs()
+                        if (remainingMs <= 0L) break
+                        val remSec = ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+                        onProgress(stepNum, total, "Waiting ${formatDuration(remSec)}...")
+                        val chunkMs = if (remainingMs <= 120_000L) minOf(remainingMs, 1_000L) else minOf(remainingMs, 5_000L)
+                        delayFn(chunkMs)
+                    }
                     val waitEndMs = monotonicClockMs()
                     logInfo("CHAIN_DELAY_STEP_END step=$stepNum/$total endMonotonicMs=$waitEndMs elapsedMs=${waitEndMs - waitStartMs}")
                     val secDisplay = ((totalWaitMs + 500L) / 1000L).toInt()
-                    ToolExecutionResult("Waited ${formatDuration(secDisplay)}", "Waited ${secDisplay}s")
+                    ToolExecutionResult("Waited ${formatDuration(secDisplay)}", "Waited ${formatDuration(secDisplay)}")
                 }
                 toolLower == "voice_wakeup" || toolLower == "notify_voice" || toolLower == "speak_alert" -> {
                     val msg = step.args["message"]?.jsonPrimitive?.contentOrNull?.trim()
@@ -474,7 +495,7 @@ object TimedActionSchedulerEngine {
                     ?: obj["tool_name"]?.jsonPrimitive?.contentOrNull?.trim()
                     ?: return@mapNotNull null
                 val stepArgs = runCatching { obj["args"]?.jsonObject }.getOrNull() ?: buildJsonObject {}
-                val explicitMs = readLongFlex(obj, "delay_ms", "delayMs")
+                val explicitMs = resolveFlexibleDelayMs(obj, 0L).takeIf { it > 0L } ?: (obj["args"] as? JsonObject)?.let { resolveFlexibleDelayMs(it, 0L).takeIf { d -> d > 0L } }
                 val delaySec = readIntFlex(obj, "delay_seconds", "delaySeconds", "delay", "wait_seconds", "seconds")
                 val resolvedMs = when {
                     explicitMs != null -> explicitMs.coerceIn(0L, 86_400_000L)
@@ -576,4 +597,38 @@ object TimedActionSchedulerEngine {
             else -> "${sec / 60}m ${sec % 60}s"
         }
     }
+
+    internal fun resolveFlexibleDelayMs(obj: JsonObject, fallbackMs: Long = 0L): Long {
+        readLongFlex(obj, "delay_ms", "delayMs")?.takeIf { it > 0L }?.let { return it }
+        readIntFlex(obj, "delay_hours", "delayHours", "hours", "hour", "wait_hours")?.takeIf { it > 0 }?.let {
+            return it * 3_600_000L
+        }
+        readIntFlex(obj, "delay_minutes", "delayMinutes", "minutes", "minute", "mins", "min", "wait_minutes")?.takeIf { it > 0 }?.let {
+            return it * 60_000L
+        }
+        readIntFlex(obj, "delay_seconds", "delaySeconds", "wait_seconds", "seconds", "second", "sec", "delay", "duration")?.takeIf { it > 0 }?.let {
+            return it * 1_000L
+        }
+        // Parse string durations like "10s", "10 second", "5 min", "2m", "1 hour"
+        val rawStr = listOf("delay", "duration", "after", "wait", "time")
+            .firstNotNullOfOrNull { key -> obj[key]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase() }
+        if (!rawStr.isNullOrBlank()) {
+            val m = Regex("""^(\d+(?:\.\d+)?)\s*(ms|millisecond|milliseconds|s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)$""")
+                .find(rawStr)
+            if (m != null) {
+                val value = m.groupValues[1].toDoubleOrNull() ?: 0.0
+                val unit = m.groupValues[2]
+                val mult = when {
+                    unit.startsWith("ms") || unit.startsWith("milli") -> 1.0
+                    unit.startsWith("h") -> 3_600_000.0
+                    unit.startsWith("m") -> 60_000.0
+                    else -> 1_000.0
+                }
+                val computed = (value * mult).toLong()
+                if (computed > 0L) return computed
+            }
+        }
+        return fallbackMs.coerceAtLeast(0L)
+    }
+
 }
