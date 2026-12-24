@@ -67,7 +67,12 @@ class Phases3To8UpgradeTest {
             "task_agent_gateway",
             "hidden_terminal_gateway",
             "image_generate",
-            "whatsapp_automation_gateway"
+            "whatsapp_automation_gateway",
+            "set_alarm",
+            "set_timer",
+            "add_note",
+            "search_notes",
+            "list_notes"
         )
         assertEquals(expected, VenomToolRegistry.GATEWAY_TOOL_NAMES)
     }
