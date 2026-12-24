@@ -41,7 +41,7 @@ fun MenuHubScreen(
     telegramBadge: String = "PRO",
     extraBottomPadding: androidx.compose.ui.unit.Dp = 16.dp
 ) {
-    var selectedCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedCategoryId = VenomCategoryHubState.menuCategoryId
 
     val systemCount = if (isVerifiedMasterAdmin) 5 else 4
     val categories = listOf(
@@ -126,21 +126,24 @@ fun MenuHubScreen(
     val activeCategory = categories.firstOrNull { it.id == selectedCategoryId }
 
     BackHandler(enabled = activeCategory != null) {
-        selectedCategoryId = null
+        VenomCategoryHubState.returnToMenuHub()
     }
 
     val flags = uiState.rtdbState.snapshot.featureFlags
     val isAdminUnlimited = uiState.licenseState.isAdminLicense() || uiState.currentEntitlements().isAdminUnlimited
 
+    androidx.compose.runtime.key(activeCategory?.id ?: "menu_hub_root") {
     SectionScaffold(
         title = activeCategory?.title ?: "Command Modules",
         subtitle = activeCategory?.subtitle ?: "Dedicated production sections & upgrade hub",
         onBack = if (activeCategory != null) {
-            { selectedCategoryId = null }
+            { VenomCategoryHubState.returnToMenuHub() }
         } else {
             onBack
         },
-        extraBottomPadding = extraBottomPadding
+        extraBottomPadding = extraBottomPadding,
+        smoothReturnToTop = activeCategory == null && VenomCategoryHubState.pendingMenuSmoothTop,
+        onSmoothReturnHandled = { VenomCategoryHubState.pendingMenuSmoothTop = false }
     ) {
         if (activeCategory == null) {
             VenomSectionHeroBanner(
@@ -158,7 +161,7 @@ fun MenuHubScreen(
                     title = category.title,
                     subtitle = category.subtitle,
                     badge = category.badge,
-                    onClick = { selectedCategoryId = category.id }
+                    onClick = { VenomCategoryHubState.menuCategoryId = category.id }
                 )
             }
         } else {
@@ -523,7 +526,7 @@ fun MenuHubScreen(
                             iconRes = R.drawable.ic_shield,
                             accent = Color(0xFFF59E0B),
                             title = "Admin Command Center",
-                            subtitle = "Creator Master Dashboard • Health Score, Plan Preview, Experimental Lab, Logs & Roadmap.",
+                            subtitle = "Master Dashboard • Health, Plans, Lab & Logs.",
                             badge = "ADMIN",
                             onClick = { onNavigateSection(AppScreen.AdminCommandCenterSection) }
                         )
@@ -567,7 +570,7 @@ fun MenuHubScreen(
                     SectionNavCard(
                         iconRes = R.drawable.ic_update,
                         accent = VenomColors.AmberAccent,
-                        title = "Software Update Center",
+                        title = "Software Updates",
                         subtitle = "Check GitHub Releases for Venom Ai upgrades beyond v${BuildConfig.VERSION_NAME}.",
                         badge = "v${BuildConfig.VERSION_NAME}",
                         onClick = { onNavigateSection(AppScreen.UpdatesSection) }
@@ -577,5 +580,6 @@ fun MenuHubScreen(
         }
 
         Spacer(modifier = Modifier.height(116.dp))
+    }
     }
 }

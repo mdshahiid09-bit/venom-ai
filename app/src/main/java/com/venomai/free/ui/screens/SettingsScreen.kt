@@ -76,7 +76,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var refreshTick by remember { mutableIntStateOf(0) }
-    var selectedCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedCategoryId = VenomCategoryHubState.settingsCategoryId
 
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, event ->
@@ -181,17 +181,20 @@ fun SettingsScreen(
     val activeCategory = categories.firstOrNull { it.id == selectedCategoryId }
 
     BackHandler(enabled = activeCategory != null) {
-        selectedCategoryId = null
+        VenomCategoryHubState.returnToSettingsHub()
     }
 
+    androidx.compose.runtime.key(activeCategory?.id ?: "settings_hub_root") {
     SectionScaffold(
         title = activeCategory?.title ?: "Settings",
         subtitle = activeCategory?.subtitle ?: "Configure voice, API key, memory & automation",
         onBack = if (activeCategory != null) {
-            { selectedCategoryId = null }
+            { VenomCategoryHubState.returnToSettingsHub() }
         } else {
             onBack
-        }
+        },
+        smoothReturnToTop = activeCategory == null && VenomCategoryHubState.pendingSettingsSmoothTop,
+        onSmoothReturnHandled = { VenomCategoryHubState.pendingSettingsSmoothTop = false }
     ) {
         if (activeCategory == null) {
             categories.forEach { category ->
@@ -201,7 +204,7 @@ fun SettingsScreen(
                     title = category.title,
                     subtitle = category.subtitle,
                     badge = category.badge,
-                    onClick = { selectedCategoryId = category.id }
+                    onClick = { VenomCategoryHubState.settingsCategoryId = category.id }
                 )
             }
         } else {
@@ -691,5 +694,6 @@ fun SettingsScreen(
                 }
             }
         }
+    }
     }
 }
