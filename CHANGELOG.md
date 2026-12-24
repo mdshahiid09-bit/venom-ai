@@ -1,3 +1,8 @@
+## v1.0.445 (Build 446) — Lean Intelligent Orchestrator (Phases O1–O3)
+- Phase O1 (`ScheduledTaskRegistry.kt`): Local persistent task queue with smart dedup/in-place reschedule by `targetKey`, cancel, and reboot recovery filtering (zero Firebase dependency).
+- Phase O2 (`HybridTaskScheduler.kt`): Hybrid execution router (`<15s` foreground countdown, `>=15s` `AlarmManager.setExactAndAllowWhileIdle` with honest fallback) + `ScheduledTaskAlarmReceiver` (`BOOT_COMPLETED`).
+- Phase O3 (`OrchestratorRoleModules.kt`): Typed `VerifiedToolOutcome`, bounded `TaskErrorRecoveryModule` (max 2 retries), `TaskSecurityGuard`, and real-time `DeviceHardwareTruthMonitor` (`CameraManager.TorchCallback`, Battery, Volume/Ringer, DND, Wi-Fi/BT read-only, Screen/Music).
+
 # Changelog — Venom AI (`com.venomai.free`)
 
 ## v1.0.371 (Build 372) — Persistent Session Memory, Auto-Summary & Long-Term Brain v2
