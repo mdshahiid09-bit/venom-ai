@@ -371,7 +371,7 @@ object TimedActionSchedulerEngine {
         val timingHint = if (firstDelaySec > 0) " Scheduled follow-up in ${formatDuration(firstDelaySec)}." else ""
         return ToolExecutionResult(
             responseText = "CHAIN_STARTED: '$chainTitle' ($total steps) is now running with live countdown monitoring.$timingHint " +
-                "Tell the user ONE crisp Hinglish sentence in COMPLETED tense for step 1 if it already ran " +
+                "Stay SILENT or say at most 1 short word (like 'Done') — the runner speaks the exact verified Hinglish confirmation immediately after hardware executes each step. " +
                 "(e.g. 'Torch on kar di hai — ${if (firstDelaySec > 0) formatDuration(firstDelaySec) + " baad" else "time pe"} off kar dungi.'). " +
                 "NEVER say 'main kar rahi hoon' for a torch that is already ON, and do NOT call set_torch again.",
             chatNotice = "Monitoring $total steps..."
