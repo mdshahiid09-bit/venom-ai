@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "policy": "ZERO_TAMPER_MAX_STRICT",
-  "updated_at_utc": "2026-12-24T19:22:51Z",
+  "updated_at_utc": "2026-12-24T20:06:44Z",
   "app_version": {
     "version_name": "1.0.447",
     "version_code": 448
@@ -304,8 +304,8 @@
       ],
       "files": {
         "app/src/main/java/com/venomai/free/data/live/GeminiLiveClient.kt": {
-          "sha256": "b54ffa3b19df0f34031e99f87a80463d874872341a0f009afdf2cfc99ce543b4",
-          "bytes": 166683,
+          "sha256": "7d5050d6fd01c3ff0b64f32cb56782b29021e8807c53220e84509ca1c68df0fc",
+          "bytes": 166744,
           "lines": 2597
         },
         "app/src/main/java/com/venomai/free/data/tools/DeviceToolsExecutor.kt": {
@@ -314,8 +314,8 @@
           "lines": 3647
         },
         "app/src/main/java/com/venomai/free/data/tools/DynamicToolCatalog.kt": {
-          "sha256": "10a825a7e3d9ed3a38f003ebe52b0a5a2192294f89902279dc179835149fa2a9",
-          "bytes": 41184,
+          "sha256": "02d74861909c22cca272d069b7243b587cd39793cce1db96a1ff3adf9183d464",
+          "bytes": 41199,
           "lines": 317
         },
         "app/src/main/java/com/venomai/free/data/tools/DynamicToolGateway.kt": {
