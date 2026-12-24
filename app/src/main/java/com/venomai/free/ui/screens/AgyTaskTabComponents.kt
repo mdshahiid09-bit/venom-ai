@@ -940,6 +940,7 @@ fun AgyDrawerOverlay(
     onRenameSession: (AgySessionRecord) -> Unit,
     onDeleteSession: (AgySessionRecord) -> Unit,
     onOpenSavedContext: () -> Unit,
+    onOpenAgentMonitor: () -> Unit = {},
     onOpenProjectFiles: () -> Unit,
     onOpenPendingDiffs: () -> Unit,
     onOpenGitBranchStatus: () -> Unit,
@@ -1122,17 +1123,19 @@ fun AgyDrawerOverlay(
                     }
                 }
 
-                // 2. Agents (Phase 3 multi-agent placeholder slot)
+                // 2. Agents — Real working Agent Monitor (zero placeholders!)
                 item(key = "cat_agents") {
                     DrawerCategoryLabel("AGENTS")
                 }
                 item(key = "agents_active") {
+                    val activeCount = taskState.runningSessionIds.size
                     DrawerActionItem(
                         iconRes = R.drawable.ic_layers,
-                        label = "Active Agent View",
-                        subtitle = if (taskState.isRunning) "Agy is working..." else "Single agent • Phase 3 multi-agent soon",
-                        badge = if (taskState.isRunning) "LIVE" else "1"
+                        label = "Agent Monitor",
+                        subtitle = if (activeCount > 0) "$activeCount active • Tap to switch or stop" else "History, status & switch",
+                        badge = if (activeCount > 0) "$activeCount LIVE" else "${taskState.sessions.size}"
                     ) {
+                        onOpenAgentMonitor()
                         onDismiss()
                     }
                 }

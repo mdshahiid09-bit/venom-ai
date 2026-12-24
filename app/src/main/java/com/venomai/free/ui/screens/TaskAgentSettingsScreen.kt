@@ -74,6 +74,7 @@ private enum class TaskSettingsPage(val title: String, val subtitle: String, val
     AGY_EXTENSIONS("Agents, MCP & Plugins", "Manage agents, MCP servers, plugins and CLI console", "CLI"),
     LINUX_ENGINE("Built-In Linux Engine", "ARM64 RootFS, PRoot runtime and zero-redownload repair", "Linux"),
     CODING_MEMORY("Workspace & Memory", "Sandbox or custom project folder and coding memory", "Memory"),
+    RULES_MANAGER("Rules Manager", "Global ~/.gemini & workspace .agents/rules/*.md", "Rules"),
     MEDIA_GEN("Image & Video Studio", "Google Flow, Veo, Imagen, Flux and custom media APIs", "Studio"),
     WORKSPACE("Storage Paths", "Default storage root and protected directory rules", "Storage"),
     SAFETY("Safety & Guards", "Delete or overwrite confirmation and blocked commands", "Guard"),
@@ -214,6 +215,8 @@ fun TaskAgentSettingsScreen(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        val permMode = com.venomai.free.taskagent.AgyPermissionMode.fromWire(cfg.agyMode)
+                        val quotaPct = agy.quotaMetrics.firstOrNull { it.percent != null }?.percent
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -243,23 +246,65 @@ fun TaskAgentSettingsScreen(
                                 )
                             }
                             Text(
-                                text = cfg.agyMode.uppercase(),
+                                text = permMode.badge,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = VenomColors.CyanAccent,
+                                color = when (permMode) {
+                                    com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS -> VenomColors.AmberAccent
+                                    com.venomai.free.taskagent.AgyPermissionMode.ASK -> VenomColors.EmeraldAccent
+                                    else -> VenomColors.CyanAccent
+                                },
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(VenomColors.GlassFillStrong)
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    .clickable {
+                                        val next = when (permMode) {
+                                            com.venomai.free.taskagent.AgyPermissionMode.ASK -> com.venomai.free.taskagent.AgyPermissionMode.AUTO
+                                            com.venomai.free.taskagent.AgyPermissionMode.AUTO -> com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS
+                                            com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS -> com.venomai.free.taskagent.AgyPermissionMode.ASK
+                                        }
+                                        onUpdateConfig { it.copy(agyMode = next.wireMode) }
+                                        onFeedback("Permission mode: ${next.label}")
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
                             )
                         }
 
                         Text(
-                            text = "Model: ${cfg.primaryModel.ifBlank { "Auto / Syncing..." }}  •  Effort: ${cfg.agyEffort.uppercase()}",
+                            text = "Model: ${cfg.primaryModel.ifBlank { "Auto / Syncing..." }}  •  ${permMode.label}",
                             style = MaterialTheme.typography.bodySmall,
                             color = VenomColors.TextSecondary,
                             fontWeight = FontWeight.Medium
                         )
+
+                        // Live Quota bar
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    text = "Quota",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VenomColors.TextMuted
+                                )
+                                Text(
+                                    text = quotaPct?.let { "$it% used" } ?: agy.quotaText.take(28).ifBlank { if (agy.authenticated) "Active" else "Sign in required" },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VenomColors.TextSecondary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { ((quotaPct ?: 0) / 100f).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+                                color = when {
+                                    (quotaPct ?: 0) >= 85 -> VenomColors.CrimsonAccent
+                                    (quotaPct ?: 0) >= 65 -> VenomColors.AmberAccent
+                                    else -> VenomColors.EmeraldAccent
+                                },
+                                trackColor = ClayColors.SurfaceSoft
+                            )
+                        }
 
                         // 3 Quick-Jump Production Studio Tiles
                         Row(
@@ -297,6 +342,7 @@ fun TaskAgentSettingsScreen(
                             TaskSettingsPage.LINUX_ENGINE
                         ),
                         "DEVELOPER & CLI" to listOf(
+                            TaskSettingsPage.RULES_MANAGER,
                             TaskSettingsPage.AGY_EXTENSIONS,
                             TaskSettingsPage.CODING_MEMORY,
                             TaskSettingsPage.TERMINAL,
@@ -420,6 +466,11 @@ fun TaskAgentSettingsScreen(
                 TaskSettingsPage.LINUX_ENGINE -> BuiltInLinuxEnginePage(
                     taskState = taskState,
                     onUpdateConfig = onUpdateConfig,
+                    onFeedback = onFeedback
+                )
+
+                TaskSettingsPage.RULES_MANAGER -> AgyRulesManagerScreen(
+                    customWorkspacePath = cfg.customCodingWorkspacePath,
                     onFeedback = onFeedback
                 )
 

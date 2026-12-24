@@ -247,6 +247,13 @@ private class TasksTabUiHolder(
     var rootfsInstalledRoot by mutableStateOf(true)
     var queuedMessages by mutableStateOf<List<Pair<String, List<ChatAttachment>>>>(emptyList())
     var messageMenuId by mutableStateOf<String?>(null)
+    var showAgentMonitor by mutableStateOf(false)
+    var lastShellExitCode by mutableStateOf<Int?>(null)
+    var showCliUpdateDialog by mutableStateOf(false)
+    var cliUpdateLatestVersion by mutableStateOf("")
+    var cliUpdateBusy by mutableStateOf(false)
+    var cliUpdateStatusText by mutableStateOf<String?>(null)
+    var cliUpdateRolledBack by mutableStateOf(false)
 
     fun appendTerminalOutput(block: String) {
         logRingBuffer.appendBlock(block)
@@ -311,6 +318,28 @@ fun TasksTabBody(
     }
     LaunchedEffect(Unit) {
         com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.silentRestoreAndRefreshAgyAuth()
+    }
+    // Silent 1x/day CLI update check (disables silent background auto-update!)
+    LaunchedEffect(taskState.agyBridgeStatus.bridgeOnline, taskState.agyBridgeStatus.cliVersion) {
+        val curVer = taskState.agyBridgeStatus.cliVersion.trim()
+        if (taskState.agyBridgeStatus.bridgeOnline && curVer.isNotEmpty()) {
+            val prefs = context.getSharedPreferences("venom_agy_update_prefs", android.content.Context.MODE_PRIVATE)
+            val lastCheck = prefs.getLong("last_check_ms", 0L)
+            val skippedVer = prefs.getString("skipped_version", "").orEmpty()
+            val now = System.currentTimeMillis()
+            if (com.venomai.free.taskagent.AgyCliUpdatePolicy.shouldCheckUpdateNow(lastCheck, now)) {
+                prefs.edit().putLong("last_check_ms", now).apply()
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.runAgyCliCommand("agy changelog | head -n 5") { out ->
+                    val latest = Regex("(\\d+\\.\\d+\\.\\d+)").find(out)?.groupValues?.get(1).orEmpty()
+                    if (com.venomai.free.taskagent.AgyCliUpdatePolicy.shouldShowUpdatePopup(curVer, latest, skippedVer)) {
+                        ui.cliUpdateLatestVersion = latest
+                        ui.cliUpdateRolledBack = false
+                        ui.cliUpdateStatusText = null
+                        ui.showCliUpdateDialog = true
+                    }
+                }
+            }
+        }
     }
     LaunchedEffect(taskState.isRunning, ui.queuedMessages.size) {
         if (!taskState.isRunning && ui.queuedMessages.isNotEmpty()) {
@@ -714,6 +743,48 @@ private fun TasksTabDialogsHost(
     TasksTabModelDialog(ui = ui, taskState = taskState, onFeedback = onFeedback)
     TasksTabDeleteAndSessionsDialogs(ui = ui, taskState = taskState, onFeedback = onFeedback)
     TasksTabBigWorkspaceDialog(ui = ui, onFeedback = onFeedback)
+    if (ui.showAgentMonitor) {
+        AgyAgentMonitorDialog(
+            taskState = taskState,
+            onSwitchSession = { id -> com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.switchSession(id) },
+            onStopSession = { id -> com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopSession(id) },
+            onNewAgentSession = { com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.createNewSession() },
+            onDismiss = { ui.showAgentMonitor = false }
+        )
+    }
+    if (ui.showCliUpdateDialog) {
+        val ctx = LocalContext.current
+        AgyCliUpdateDialog(
+            currentVersion = taskState.agyBridgeStatus.cliVersion.ifBlank { "current" },
+            latestVersion = ui.cliUpdateLatestVersion.ifBlank { "latest" },
+            isUpdating = ui.cliUpdateBusy,
+            statusText = ui.cliUpdateStatusText,
+            rolledBack = ui.cliUpdateRolledBack,
+            onUpdateNow = {
+                ui.cliUpdateBusy = true
+                ui.cliUpdateStatusText = "Backing up working binary & updating..."
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateAgyCli { msg ->
+                    ui.cliUpdateBusy = false
+                    val rolled = msg.contains("rolled back", ignoreCase = true)
+                    ui.cliUpdateRolledBack = rolled
+                    ui.cliUpdateStatusText = msg
+                    if (!rolled) {
+                        ui.showCliUpdateDialog = false
+                        onFeedback(msg)
+                    }
+                }
+            },
+            onSkipVersion = {
+                ctx.getSharedPreferences("venom_agy_update_prefs", android.content.Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("skipped_version", ui.cliUpdateLatestVersion)
+                    .apply()
+                ui.showCliUpdateDialog = false
+                onFeedback("Skipped v${ui.cliUpdateLatestVersion}. Next newer release will notify you.")
+            },
+            onDismiss = { ui.showCliUpdateDialog = false }
+        )
+    }
     TasksTabArtifactDialogs(
         ui = ui,
         taskState = taskState,
@@ -872,140 +943,37 @@ private fun TasksTabTerminalDialog(
 ) {
     if (ui.showTerminalDrawer) {
         val bridgeLogsState by com.venomai.free.terminal.VenomBridgeService.state.collectAsStateWithLifecycle()
-        val consoleEntries by remember(ui.terminalLogLines, taskState.liveWorkSteps, bridgeLogsState.engineLogs) {
+        val agyLogEntries by remember(taskState.liveWorkSteps, bridgeLogsState.engineLogs) {
             derivedStateOf {
-                val combined = ArrayList<LogLineEntry>(minOf(ui.terminalLogLines.size + 40, 560))
-                combined.addAll(ui.terminalLogLines)
-                if (taskState.liveWorkSteps.isNotEmpty()) {
-                    combined.add(LogLineEntry(-1L, "── Live Agy Steps ──"))
-                    taskState.liveWorkSteps.takeLast(12).forEachIndexed { idx, s ->
-                        val line = "• ${s.title}" + if (s.detail.isNotBlank()) ": ${s.detail}" else ""
-                        combined.add(LogLineEntry(-100L - idx, line))
-                    }
+                val list = ArrayList<LogLineEntry>(32)
+                taskState.liveWorkSteps.takeLast(20).forEachIndexed { idx, s ->
+                    list.add(LogLineEntry(-100L - idx, "• ${s.title}" + if (s.detail.isNotBlank()) ": ${s.detail}" else ""))
                 }
-                if (bridgeLogsState.engineLogs.isNotEmpty()) {
-                    combined.add(LogLineEntry(-2L, "── Engine Logs ──"))
-                    bridgeLogsState.engineLogs.takeLast(12).forEachIndexed { idx, log ->
-                        combined.add(LogLineEntry(-200L - idx, log))
-                    }
+                bridgeLogsState.engineLogs.takeLast(20).forEachIndexed { idx, log ->
+                    list.add(LogLineEntry(-200L - idx, log))
                 }
-                if (combined.isEmpty()) {
-                    listOf(LogLineEntry(-999L, "Terminal ready. Enter any shell or agy command below."))
-                } else {
-                    combined
-                }
+                list
             }
         }
-        val hasConsoleError by remember(ui.terminalLogLines) {
-            derivedStateOf {
-                ui.terminalLogLines.takeLast(40).any {
-                    it.text.contains("error", ignoreCase = true) ||
-                        it.text.contains("failed", ignoreCase = true) ||
-                        it.text.contains("exception", ignoreCase = true)
-                }
-            }
-        }
-
-        AlertDialog(
-            onDismissRequest = { ui.showTerminalDrawer = false },
-            containerColor = ClayColors.SurfaceWhite,
-            titleContentColor = VenomColors.TextPrimary,
-            textContentColor = VenomColors.TextSecondary,
-            title = {
-                Text(
-                    text = "Live Terminal Console",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = VenomColors.TextPrimary,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 160.dp, max = 280.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ClayColors.SurfaceSoft)
-                            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(12.dp))
-                            .padding(10.dp)
-                    ) {
-                        items(consoleEntries, key = { it.id }) { entry ->
-                            Text(
-                                text = entry.text,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = VenomColors.EmeraldAccent,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = ui.terminalCmdInput,
-                            onValueChange = { ui.terminalCmdInput = it },
-                            placeholder = { Text("e.g. ls -la or git status", color = VenomColors.TextMuted) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = VenomColors.TextPrimary,
-                                unfocusedTextColor = VenomColors.TextPrimary,
-                                focusedContainerColor = ClayColors.SurfaceSoft,
-                                unfocusedContainerColor = ClayColors.SurfaceSoft,
-                                focusedBorderColor = VenomColors.CyanAccent,
-                                unfocusedBorderColor = VenomColors.GlassBorderSubtle
-                            )
-                        )
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (ui.isRunningTerminalCmd) VenomColors.GlassFillStrong else VenomColors.VioletAccent)
-                                .clickable(enabled = !ui.isRunningTerminalCmd && ui.terminalCmdInput.isNotBlank()) {
-                                    val cmd = ui.terminalCmdInput.trim()
-                                    ui.terminalCmdInput = ""
-                                    ui.isRunningTerminalCmd = true
-                                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.runAgyCliCommand(cmd) { out ->
-                                        ui.appendTerminalOutput("$ $cmd\n$out")
-                                        ui.isRunningTerminalCmd = false
-                                    }
-                                }
-                                .padding(horizontal = 12.dp, vertical = 14.dp)
-                        ) {
-                            Text(if (ui.isRunningTerminalCmd) "..." else "Run", style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    if (hasConsoleError) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(VenomColors.AmberAccent.copy(alpha = 0.16f))
-                                .border(1.dp, VenomColors.AmberAccent, RoundedCornerShape(10.dp))
-                                .clickable {
-                                    val errSnippet = ui.terminalLogLines.takeLast(40).joinToString("\n") { it.text }.take(1200)
-                                    ui.showTerminalDrawer = false
-                                    onSubmitTask("Fix this exact terminal/build error in the workspace and verify:\n\n$errSnippet", emptyList())
-                                }
-                                .padding(vertical = 9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("Fix with Agy", style = MaterialTheme.typography.labelMedium, color = VenomColors.AmberAccent, fontWeight = FontWeight.Bold)
-                        }
-                    }
+        AgyMultiTabConsoleDialog(
+            agyLogEntries = agyLogEntries,
+            shellEntries = ui.terminalLogLines,
+            isRunning = ui.isRunningTerminalCmd,
+            lastExitCode = ui.lastShellExitCode,
+            onRunCommand = { cmd ->
+                ui.isRunningTerminalCmd = true
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.runAgyCliCommand(cmd) { out ->
+                    val failed = out.contains("Command error:", ignoreCase = true) || out.contains("not found", ignoreCase = true)
+                    ui.lastShellExitCode = if (failed) 1 else 0
+                    ui.appendTerminalOutput("$ $cmd\n$out")
+                    ui.isRunningTerminalCmd = false
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { ui.showTerminalDrawer = false }) {
-                    Text("Close", color = Color(0xFF38BDF8))
-                }
-            }
+            onFixErrorWithAgy = { errSnippet ->
+                onSubmitTask("Fix this exact terminal/build error in the workspace and verify:\n\n$errSnippet", emptyList())
+            },
+            onDismiss = { ui.showTerminalDrawer = false },
+            onFeedback = { }
         )
     }
 
@@ -1353,15 +1321,10 @@ private fun TasksTabDeleteAndSessionsDialogs(
 @Composable
 private fun TasksTabBigWorkspaceDialog(ui: TasksTabUiHolder, onFeedback: (String) -> Unit) {
     if (ui.showBigWorkspaceModal) {
-        BigWorkspaceExplorerDialog(
-            rootDir = File(ui.workspaceSummary.rootPath),
-            summary = ui.workspaceSummary,
+        AgyWorkspaceManagerDialog(
+            rootDir = File(ui.workspaceSummary.rootPath.ifBlank { "/storage/emulated/0" }),
             onDismiss = { ui.showBigWorkspaceModal = false },
             onChanged = { ui.workspaceRefreshTick++ },
-            onAskAgyOnFolder = { folderPath ->
-                ui.showBigWorkspaceModal = false
-                ui.inputText = "Open workspace folder $folderPath and inspect all files."
-            },
             onFeedback = onFeedback
         )
     }
@@ -2278,6 +2241,9 @@ private fun TasksTabDrawerHost(
             } else {
                 onOpenTaskSettings()
             }
+        },
+        onOpenAgentMonitor = {
+            ui.showAgentMonitor = true
         },
         onOpenProjectFiles = {
             ui.workspaceRefreshTick++
