@@ -44,7 +44,7 @@ object WhatsAppVoiceNoteController {
             it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
                 it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
         }
-        val callActive = am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION
+        val callActive = am.mode == AudioManager.MODE_IN_CALL
         val silent = am.ringerMode == AudioManager.RINGER_MODE_SILENT
         return WhatsAppVoiceNoteEngine.evaluateSafety(
             isPaidOrAdmin = isPaidOrAdmin,
