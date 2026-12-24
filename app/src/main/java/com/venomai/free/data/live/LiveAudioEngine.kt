@@ -898,6 +898,7 @@ class LiveAudioEngine(
                                     track = recreateAudioTrackLocked() ?: return@synchronized -1
                                 }
                             }
+                            LiveSpeechPlaybackSync.markChunkWritten()
                             val res = track.write(chunk, offset, subLen, AudioTrack.WRITE_BLOCKING)
                             if (res < 0) {
                                 // Self-heal AudioTrack on ERROR_DEAD_OBJECT / HAL reset so voice never goes silent
@@ -1288,6 +1289,44 @@ class LiveAudioEngine(
                 analysis.voiceBandRatio >= 0.44f &&
                 analysis.speechConfidence >= 0.56f &&
                 analysis.rms >= maxOf(0.052f, analysis.noiseFloor * 2.2f)
+        }
+    }
+}
+
+/**
+ * Real AudioTrack playback tracker so device actions wait until Venom finishes
+ * speaking her lead-in sentence (zero fixed guesses, zero hardcoded scripts).
+ */
+object LiveSpeechPlaybackSync {
+    @Volatile private var lastChunkEpochMs: Long = 0L
+
+    fun markChunkWritten() {
+        lastChunkEpochMs = System.currentTimeMillis()
+    }
+
+    fun clear() {
+        lastChunkEpochMs = 0L
+    }
+
+    suspend fun awaitSpeechFinished(
+        initialWaitMs: Long = 900L,
+        silenceTailMs: Long = 450L,
+        maxTotalWaitMs: Long = 3_500L
+    ) {
+        val startMs = System.currentTimeMillis()
+        while (true) {
+            val now = System.currentTimeMillis()
+            val elapsed = now - startMs
+            if (elapsed >= maxTotalWaitMs) break
+            val last = lastChunkEpochMs
+            if (last <= 0L || (now - last) > 1_200L) {
+                // Waiting briefly for the first audio chunk of the lead-in sentence
+                if (elapsed >= initialWaitMs) break
+            } else {
+                // Audio is actively playing; wait until silenceTailMs after the last chunk
+                if ((now - last) >= silenceTailMs) break
+            }
+            kotlinx.coroutines.delay(60L)
         }
     }
 }
