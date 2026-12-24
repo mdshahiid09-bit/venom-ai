@@ -192,6 +192,66 @@ private object TasksUiTokens {
     val RadiusComposer = 28.dp
 }
 
+private class TasksTabUiHolder(
+    initialWorkspace: VenomLinuxSandbox.BigWorkspaceSummary = VenomLinuxSandbox.BigWorkspaceSummary(
+        rootPath = "",
+        isExternalStorage = false,
+        totalFiles = 0,
+        totalFolders = 0,
+        usedBytes = 0L
+    )
+) {
+    val logRingBuffer = BoundedLogRingBuffer(maxLines = BoundedLogRingBuffer.DEFAULT_MAX_LINES)
+
+    var inputText by mutableStateOf("")
+    var pendingAttachments by mutableStateOf<List<ChatAttachment>>(emptyList())
+    var showModeMenu by mutableStateOf(false)
+    var showMacrosRow by mutableStateOf(false)
+    var isProcessingAttachment by mutableStateOf(false)
+    var attachNotice by mutableStateOf<String?>(null)
+    var pendingCameraUri by mutableStateOf<Uri?>(null)
+    var previewArtifact by mutableStateOf<TaskMediaArtifact?>(null)
+    var showBigWorkspaceModal by mutableStateOf(false)
+    var showSessionsModal by mutableStateOf(false)
+    var showHistoryDrawer by mutableStateOf(false)
+    var showOverflowMenu by mutableStateOf(false)
+    var infoArtifact by mutableStateOf<TaskMediaArtifact?>(null)
+    var drawerMenuSessionId by mutableStateOf<String?>(null)
+    var pendingDeleteSession by mutableStateOf<com.venomai.free.taskagent.AgySessionRecord?>(null)
+    var isComposerFocused by mutableStateOf(false)
+    var linuxSetupDismissed by mutableStateOf(false)
+    var showInlineLogsExpanded by mutableStateOf(false)
+    var showAuthCardOverride by mutableStateOf(false)
+    var authCardState by mutableStateOf(com.venomai.free.taskagent.AgyAuthCardState())
+    var authVerifyJob by mutableStateOf<kotlinx.coroutines.Job?>(null)
+    var isLaunchingAuthBrowser by mutableStateOf(false)
+    var saveToastArtifact by mutableStateOf<TaskMediaArtifact?>(null)
+    var historySearchQuery by mutableStateOf("")
+    var renameTargetSession by mutableStateOf<com.venomai.free.taskagent.AgySessionRecord?>(null)
+    var renameDraftText by mutableStateOf("")
+    var folderTargetSession by mutableStateOf<com.venomai.free.taskagent.AgySessionRecord?>(null)
+    var folderDraftText by mutableStateOf("")
+    var modelTargetSession by mutableStateOf<com.venomai.free.taskagent.AgySessionRecord?>(null)
+    var sessionClockNowMs by mutableStateOf(System.currentTimeMillis())
+    var showTerminalDrawer by mutableStateOf(false)
+    var terminalCmdInput by mutableStateOf("")
+    var terminalLogLines by mutableStateOf<List<LogLineEntry>>(emptyList())
+    var isRunningTerminalCmd by mutableStateOf(false)
+    var codePreviewPath by mutableStateOf<String?>(null)
+    var codePreviewResult by mutableStateOf<com.venomai.free.taskagent.TaskProviderClient.FileCodeDiffResult?>(null)
+    var codePreviewTruncated by mutableStateOf<TruncatedPreview?>(null)
+    var codePreviewLoading by mutableStateOf(false)
+    var codePreviewTab by mutableStateOf("CODE")
+    var workspaceRefreshTick by mutableStateOf(0)
+    var workspaceSummary by mutableStateOf(initialWorkspace)
+    var rootfsInstalledRoot by mutableStateOf(true)
+
+    fun appendTerminalOutput(block: String) {
+        logRingBuffer.appendBlock(block)
+        terminalLogLines = logRingBuffer.snapshot()
+    }
+}
+
 @Composable
 fun TasksTabBody(
     taskState: TaskAgentUiState,
@@ -212,150 +272,460 @@ fun TasksTabBody(
     externalOverflowOpenRequest: Int = 0,
     modifier: Modifier = Modifier
 ) {
+    val ui = remember { TasksTabUiHolder() }
     val initialTasksScroll = remember { SectionScrollRegistry.getLazyState("tasks_tab_list") }
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = initialTasksScroll.first,
         initialFirstVisibleItemScrollOffset = initialTasksScroll.second
     )
-    androidx.compose.runtime.DisposableEffect(Unit) {
+    val context = LocalContext.current
+
+    DisposableEffect(Unit) {
         onDispose {
             SectionScrollRegistry.putLazyState(
                 "tasks_tab_list",
                 listState.firstVisibleItemIndex,
                 listState.firstVisibleItemScrollOffset
             )
+            ui.authVerifyJob?.cancel()
+            ui.authVerifyJob = null
         }
     }
+
+    TasksTabEffectsHost(
+        ui = ui,
+        taskState = taskState,
+        listState = listState,
+        externalDrawerOpenRequest = externalDrawerOpenRequest,
+        externalOverflowOpenRequest = externalOverflowOpenRequest
+    )
+
+    val bridgeSvcRoot by com.venomai.free.terminal.VenomBridgeService.state.collectAsStateWithLifecycle()
+    val linuxEnvRoot by com.venomai.free.terminal.VenomLinuxEnvManager.state.collectAsStateWithLifecycle()
+    LaunchedEffect(linuxEnvRoot.status) {
+        ui.rootfsInstalledRoot = withContext(Dispatchers.IO) {
+            com.venomai.free.terminal.VenomLinuxEnvManager.isInstalled(context)
+        }
+    }
+
+    val agyOnlineRoot by remember(taskState.agyBridgeStatus.bridgeOnline, bridgeSvcRoot.bridgeReachable) {
+        derivedStateOf { taskState.agyBridgeStatus.bridgeOnline || bridgeSvcRoot.bridgeReachable }
+    }
+    val activeSessionRecRoot = taskState.sessions.firstOrNull { it.id == taskState.activeSessionId }
+    val activeModelRoot = activeSessionRecRoot?.modelId?.takeIf { it.isNotBlank() }
+        ?: taskState.config.primaryModel.ifBlank { taskState.config.primaryProvider.displayName }.removePrefix("models/")
+
+    val isAgyProvider = taskState.config.primaryProvider == com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI
+    val showLinuxSetupGate = isAgyProvider && !ui.linuxSetupDismissed && (
+        !ui.rootfsInstalledRoot ||
+            linuxEnvRoot.status == com.venomai.free.terminal.LinuxEnvStatus.DOWNLOADING ||
+            linuxEnvRoot.status == com.venomai.free.terminal.LinuxEnvStatus.EXTRACTING ||
+            linuxEnvRoot.status == com.venomai.free.terminal.LinuxEnvStatus.ERROR
+        )
+    val showGoogleAuthGate = isAgyProvider && ui.rootfsInstalledRoot && !showLinuxSetupGate && (
+        !taskState.agyBridgeStatus.authenticated ||
+            ui.showAuthCardOverride ||
+            ui.authCardState.phase == com.venomai.free.taskagent.AgyAuthCardPhase.SUCCESS
+        )
+
+    TasksTabBackHandler(ui, taskState.isRunning, onFeedback, onNavigateBackToTranscript)
+    TasksTabDialogsHost(
+        ui = ui,
+        taskState = taskState,
+        activeModelRoot = activeModelRoot,
+        activeSessionRecRoot = activeSessionRecRoot,
+        onSubmitTask = onSubmitTask,
+        onModifyFileWithAi = onModifyFileWithAi,
+        onRegenerateMedia = onRegenerateMedia,
+        onFeedback = onFeedback
+    )
+
+    TasksFilePickerHost(ui = ui) { onPickPhoto, onPickFile, onRequestCamera ->
+        Box(modifier = modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (showLinuxSetupGate) {
+                    AgyLinuxSetupCard(
+                        linuxEnv = linuxEnvRoot,
+                        onInstallOrRetry = { com.venomai.free.terminal.VenomLinuxEnvManager.startInstall(context) },
+                        onLater = { ui.linuxSetupDismissed = true },
+                        modifier = Modifier.weight(1f)
+                    )
+                } else if (showGoogleAuthGate) {
+                    TasksTabGoogleAuthHost(
+                        ui = ui,
+                        bridgeOnline = agyOnlineRoot,
+                        onFeedback = onFeedback,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    TasksTabWorkspaceContent(
+                        ui = ui,
+                        taskState = taskState,
+                        engineLogs = bridgeSvcRoot.engineLogs,
+                        isAgyProvider = isAgyProvider,
+                        listState = listState,
+                        onSubmitTask = onSubmitTask,
+                        onSelectInputMode = onSelectInputMode,
+                        onConfirmPending = onConfirmPending,
+                        onCancelPending = onCancelPending,
+                        onRunMacro = onRunMacro,
+                        onPickPhoto = onPickPhoto,
+                        onPickFile = onPickFile,
+                        onRequestCamera = onRequestCamera,
+                        onFeedback = onFeedback,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            TasksTabDrawerHost(
+                ui = ui,
+                taskState = taskState,
+                agyOnlineRoot = agyOnlineRoot,
+                isVerifiedMasterAdmin = isVerifiedMasterAdmin,
+                onOpenTaskSettings = onOpenTaskSettings,
+                onOpenAdminCenter = onOpenAdminCenter,
+                onFeedback = onFeedback
+            )
+            TasksTabOverflowMenu(
+                ui = ui,
+                taskState = taskState,
+                activeModelRoot = activeModelRoot,
+                activeSessionRecRoot = activeSessionRecRoot,
+                isVerifiedMasterAdmin = isVerifiedMasterAdmin,
+                onOpenTaskSettings = onOpenTaskSettings,
+                onClearTaskChat = onClearTaskChat
+            )
+        }
+    }
+}
+
+@Composable
+private fun TasksTabEffectsHost(
+    ui: TasksTabUiHolder,
+    taskState: TaskAgentUiState,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    externalDrawerOpenRequest: Int,
+    externalOverflowOpenRequest: Int
+) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    val scope = rememberCoroutineScope()
-
-    var inputText by remember { mutableStateOf("") }
-    var pendingAttachments by remember { mutableStateOf<List<ChatAttachment>>(emptyList()) }
-    var showModeMenu by remember { mutableStateOf(false) }
-    var showMacrosRow by remember { mutableStateOf(false) }
-    var isProcessingAttachment by remember { mutableStateOf(false) }
-    var attachNotice by remember { mutableStateOf<String?>(null) }
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
-    var previewArtifact by remember { mutableStateOf<TaskMediaArtifact?>(null) }
-    var showBigWorkspaceModal by remember { mutableStateOf(false) }
-    var showSessionsModal by remember { mutableStateOf(false) }
-    var showHistoryDrawer by remember { mutableStateOf(false) }
-    var showOverflowMenu by remember { mutableStateOf(false) }
-    var infoArtifact by remember { mutableStateOf<TaskMediaArtifact?>(null) }
-    var drawerMenuSessionId by remember { mutableStateOf<String?>(null) }
-    var pendingDeleteSession by remember { mutableStateOf<com.venomai.free.taskagent.AgySessionRecord?>(null) }
-    var isComposerFocused by remember { mutableStateOf(false) }
-    var linuxSetupDismissed by remember { mutableStateOf(false) }
-    var showInlineLogsExpanded by remember { mutableStateOf(false) }
-    var showAuthCardOverride by remember { mutableStateOf(false) }
-    var authCardState by remember { mutableStateOf(com.venomai.free.taskagent.AgyAuthCardState()) }
-    var authVerifyJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    var isLaunchingAuthBrowser by remember { mutableStateOf(false) }
-    val customTabToolbarColor = VenomColors.MidnightSurface.toArgb()
-    var saveToastArtifact by remember { mutableStateOf<TaskMediaArtifact?>(null) }
-    var favRefreshTick by remember { mutableStateOf(0) }
-    LaunchedEffect(saveToastArtifact) {
-        if (saveToastArtifact != null) {
+    LaunchedEffect(ui.saveToastArtifact) {
+        if (ui.saveToastArtifact != null) {
             kotlinx.coroutines.delay(3500L)
-            saveToastArtifact = null
+            ui.saveToastArtifact = null
         }
     }
-
     LaunchedEffect(externalDrawerOpenRequest) {
-        if (externalDrawerOpenRequest > 0) showHistoryDrawer = true
+        if (externalDrawerOpenRequest > 0) ui.showHistoryDrawer = true
     }
     LaunchedEffect(externalOverflowOpenRequest) {
-        if (externalOverflowOpenRequest > 0) showOverflowMenu = true
+        if (externalOverflowOpenRequest > 0) ui.showOverflowMenu = true
     }
-    var historySearchQuery by remember { mutableStateOf("") }
-    var renameTargetSession by remember { mutableStateOf<com.venomai.free.taskagent.AgySessionRecord?>(null) }
-    var renameDraftText by remember { mutableStateOf("") }
-    var folderTargetSession by remember { mutableStateOf<com.venomai.free.taskagent.AgySessionRecord?>(null) }
-    var folderDraftText by remember { mutableStateOf("") }
-    var modelTargetSession by remember { mutableStateOf<com.venomai.free.taskagent.AgySessionRecord?>(null) }
-    var sessionClockNowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(showHistoryDrawer && taskState.runningSessionIds.isNotEmpty()) {
-        while (showHistoryDrawer && taskState.runningSessionIds.isNotEmpty()) {
-            sessionClockNowMs = System.currentTimeMillis()
+    LaunchedEffect(ui.showHistoryDrawer && taskState.runningSessionIds.isNotEmpty()) {
+        while (ui.showHistoryDrawer && taskState.runningSessionIds.isNotEmpty()) {
+            ui.sessionClockNowMs = System.currentTimeMillis()
             kotlinx.coroutines.delay(1000L)
         }
     }
-    DisposableEffect(Unit) {
-        onDispose {
-            authVerifyJob?.cancel()
-            authVerifyJob = null
-        }
-    }
-    var showTerminalDrawer by remember { mutableStateOf(false) }
-    var terminalCmdInput by remember { mutableStateOf("") }
-    val logRingBuffer = remember { BoundedLogRingBuffer(maxLines = BoundedLogRingBuffer.DEFAULT_MAX_LINES) }
-    var terminalLogLines by remember { mutableStateOf<List<LogLineEntry>>(emptyList()) }
-    val appendTerminalOutput: (String) -> Unit = remember {
-        { block ->
-            logRingBuffer.appendBlock(block)
-            terminalLogLines = logRingBuffer.snapshot()
-        }
-    }
-    var isRunningTerminalCmd by remember { mutableStateOf(false) }
-    var codePreviewPath by remember { mutableStateOf<String?>(null) }
-    var codePreviewResult by remember { mutableStateOf<com.venomai.free.taskagent.TaskProviderClient.FileCodeDiffResult?>(null) }
-    var codePreviewTruncated by remember { mutableStateOf<TruncatedPreview?>(null) }
-    var codePreviewLoading by remember { mutableStateOf(false) }
-    var codePreviewTab by remember { mutableStateOf("CODE") }
-    var workspaceRefreshTick by remember { mutableStateOf(0) }
-    var workspaceSummary by remember {
-        mutableStateOf(
-            VenomLinuxSandbox.BigWorkspaceSummary(
-                rootPath = "",
-                isExternalStorage = false,
-                totalFiles = 0,
-                totalFolders = 0,
-                usedBytes = 0L
-            )
-        )
-    }
-    LaunchedEffect(workspaceRefreshTick, taskState.isRunning) {
-        workspaceSummary = withContext(Dispatchers.IO) {
+    LaunchedEffect(ui.workspaceRefreshTick, taskState.isRunning) {
+        ui.workspaceSummary = withContext(Dispatchers.IO) {
             VenomLinuxSandbox.inspectBigWorkspace(context)
         }
     }
+    LaunchedEffect(taskState.messages.size, taskState.isRunning, taskState.liveWorkSteps.size) {
+        val total = listState.layoutInfo.totalItemsCount
+        if (total > 0) {
+            listState.animateScrollToItem(total - 1)
+        }
+    }
+}
 
+@Composable
+private fun TasksTabBackHandler(
+    ui: TasksTabUiHolder,
+    isRunning: Boolean,
+    onFeedback: (String) -> Unit,
+    onNavigateBackToTranscript: () -> Unit
+) {
     BackHandler(enabled = true) {
         when {
-            previewArtifact != null -> previewArtifact = null
-            codePreviewPath != null -> { codePreviewPath = null; codePreviewResult = null }
-            showTerminalDrawer -> showTerminalDrawer = false
-            modelTargetSession != null -> modelTargetSession = null
-            folderTargetSession != null -> folderTargetSession = null
-            renameTargetSession != null -> renameTargetSession = null
-            infoArtifact != null -> infoArtifact = null
-            pendingDeleteSession != null -> pendingDeleteSession = null
-            showOverflowMenu -> showOverflowMenu = false
-            showHistoryDrawer -> showHistoryDrawer = false
-            showSessionsModal -> showSessionsModal = false
-            showBigWorkspaceModal -> showBigWorkspaceModal = false
-            showModeMenu -> showModeMenu = false
-            showMacrosRow -> showMacrosRow = false
-            taskState.isRunning -> {
+            ui.previewArtifact != null -> ui.previewArtifact = null
+            ui.codePreviewPath != null -> { ui.codePreviewPath = null; ui.codePreviewResult = null }
+            ui.showTerminalDrawer -> ui.showTerminalDrawer = false
+            ui.modelTargetSession != null -> ui.modelTargetSession = null
+            ui.folderTargetSession != null -> ui.folderTargetSession = null
+            ui.renameTargetSession != null -> ui.renameTargetSession = null
+            ui.infoArtifact != null -> ui.infoArtifact = null
+            ui.pendingDeleteSession != null -> ui.pendingDeleteSession = null
+            ui.showOverflowMenu -> ui.showOverflowMenu = false
+            ui.showHistoryDrawer -> ui.showHistoryDrawer = false
+            ui.showSessionsModal -> ui.showSessionsModal = false
+            ui.showBigWorkspaceModal -> ui.showBigWorkspaceModal = false
+            ui.showModeMenu -> ui.showModeMenu = false
+            ui.showMacrosRow -> ui.showMacrosRow = false
+            isRunning -> {
                 onFeedback("Agy is running in the background — switching to Home.")
                 onNavigateBackToTranscript()
             }
             else -> onNavigateBackToTranscript()
         }
     }
+}
 
-    codePreviewPath?.let { targetPath ->
+@Composable
+private fun TasksFilePickerHost(
+    ui: TasksTabUiHolder,
+    content: @Composable (onPickPhoto: () -> Unit, onPickFile: () -> Unit, onRequestCamera: () -> Unit) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        ui.showModeMenu = false
+        if (uris.isNotEmpty()) {
+            ui.isProcessingAttachment = true
+            ui.attachNotice = null
+            scope.launch {
+                val loaded = withContext(Dispatchers.IO) {
+                    uris.take(4).mapNotNull { loadTaskAttachmentFromUri(context, it, forceImage = true) }
+                }
+                ui.isProcessingAttachment = false
+                if (loaded.isNotEmpty()) {
+                    ui.pendingAttachments = (ui.pendingAttachments + loaded).takeLast(4)
+                } else {
+                    ui.attachNotice = "Could not load photo."
+                }
+            }
+        }
+    }
+
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        ui.showModeMenu = false
+        if (uri != null) {
+            ui.isProcessingAttachment = true
+            ui.attachNotice = null
+            scope.launch {
+                val loaded = withContext(Dispatchers.IO) {
+                    loadTaskAttachmentFromUri(context, uri, forceImage = false)
+                }
+                ui.isProcessingAttachment = false
+                if (loaded != null) {
+                    ui.pendingAttachments = (ui.pendingAttachments + loaded).takeLast(4)
+                } else {
+                    ui.attachNotice = "Could not read file."
+                }
+            }
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { ok ->
+        ui.showModeMenu = false
+        val uri = ui.pendingCameraUri
+        ui.pendingCameraUri = null
+        if (ok && uri != null) {
+            ui.isProcessingAttachment = true
+            scope.launch {
+                val loaded = withContext(Dispatchers.IO) {
+                    loadTaskAttachmentFromUri(context, uri, forceImage = true)
+                }
+                ui.isProcessingAttachment = false
+                if (loaded != null) ui.pendingAttachments = (ui.pendingAttachments + loaded).takeLast(4)
+            }
+        }
+    }
+
+    val launchCamera: () -> Unit = {
+        runCatching {
+            val dir = File(context.cacheDir, "task_camera").apply { mkdirs() }
+            val photo = File(dir, "task_cam_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photo)
+            ui.pendingCameraUri = uri
+            cameraLauncher.launch(uri)
+        }.onFailure { ui.attachNotice = "Could not open camera." }
+    }
+
+    val cameraPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) launchCamera() else ui.attachNotice = "Camera permission is required."
+    }
+
+
+    content(
+        { imagePicker.launch("image/*") },
+        { filePicker.launch(arrayOf("*/*")) },
+        {
+            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            if (granted) launchCamera() else cameraPermLauncher.launch(Manifest.permission.CAMERA)
+        }
+    )
+}
+
+@Composable
+private fun TasksTabGoogleAuthHost(
+    ui: TasksTabUiHolder,
+    bridgeOnline: Boolean,
+    onFeedback: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val customTabToolbarColor = VenomColors.MidnightSurface.toArgb()
+
+    val startAuthVerification: (String) -> Unit = { rawInput ->
+        val extracted = com.venomai.free.taskagent.AgyAuthStateMachine.extractAuthorizeCode(rawInput)
+        if (!com.venomai.free.taskagent.AgyAuthStateMachine.isValidLookingAuthCode(extracted)) {
+            ui.authCardState = com.venomai.free.taskagent.AgyAuthStateMachine.onVerifyFailed(
+                ui.authCardState,
+                "Invalid Authorize code format. Copy the full code from Google's browser page and paste it again."
+            )
+        } else {
+            ui.authVerifyJob?.cancel()
+            ui.authCardState = com.venomai.free.taskagent.AgyAuthStateMachine.onVerifyStarted(ui.authCardState)
+            ui.authVerifyJob = scope.launch {
+                val orch = com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator
+                if (orch == null) {
+                    ui.authCardState = com.venomai.free.taskagent.AgyAuthStateMachine.onVerifyFailed(
+                        ui.authCardState,
+                        "Antigravity engine is unavailable. Restart the engine and retry."
+                    )
+                    return@launch
+                }
+                val outcome = try {
+                    kotlinx.coroutines.withTimeoutOrNull(35_000L) {
+                        kotlinx.coroutines.suspendCancellableCoroutine<Pair<Boolean, String>> { cont ->
+                            orch.submitAgyAuthCode(extracted) { authed, msg ->
+                                if (cont.isActive) cont.resumeWith(Result.success(authed to msg))
+                            }
+                        }
+                    } ?: (false to "Request timed out while verifying Authorize code. Check internet and retry.")
+                } catch (_: kotlinx.coroutines.CancellationException) {
+                    return@launch
+                }
+                if (outcome.first) {
+                    ui.authCardState = com.venomai.free.taskagent.AgyAuthStateMachine.onVerifySucceeded(ui.authCardState)
+                    onFeedback("Signed in to Google successfully!")
+                    kotlinx.coroutines.delay(850L)
+                    ui.showAuthCardOverride = false
+                    ui.authCardState = com.venomai.free.taskagent.AgyAuthCardState()
+                } else {
+                    ui.authCardState = com.venomai.free.taskagent.AgyAuthStateMachine.onVerifyFailed(
+                        ui.authCardState,
+                        outcome.second
+                    )
+                }
+            }
+        }
+    }
+
+    val launchGoogleOAuthBrowser: () -> Unit = {
+        val orch = com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator
+        if (orch == null) {
+            ui.authCardState = com.venomai.free.taskagent.AgyAuthStateMachine.onVerifyFailed(
+                ui.authCardState,
+                "Engine is offline — start the Linux Engine first."
+            )
+        } else {
+            ui.isLaunchingAuthBrowser = true
+            orch.triggerAgyLogin { authUrl, msg ->
+                ui.isLaunchingAuthBrowser = false
+                if (authUrl.isNotBlank()) {
+                    val opened = openInCustomTabOrBrowser(context, authUrl, customTabToolbarColor)
+                    ui.authCardState = com.venomai.free.taskagent.AgyAuthStateMachine.onBrowserOpened(ui.authCardState, authUrl)
+                    if (!opened) {
+                        onFeedback("Could not open browser automatically. Check your default browser.")
+                    }
+                } else {
+                    ui.authCardState = com.venomai.free.taskagent.AgyAuthStateMachine.onVerifyFailed(
+                        ui.authCardState,
+                        msg.ifBlank { "Could not generate Google Sign-In URL. Check connection and retry." }
+                    )
+                }
+            }
+        }
+    }
+
+    AgyGoogleAuthCard(
+        authState = ui.authCardState,
+        bridgeOnline = bridgeOnline,
+        isLaunchingBrowser = ui.isLaunchingAuthBrowser,
+        onSignInClick = launchGoogleOAuthBrowser,
+        onCodeChanged = { newText ->
+            val (nextState, shouldAutoVerify) = com.venomai.free.taskagent.AgyAuthStateMachine.onCodeChanged(ui.authCardState, newText)
+            ui.authCardState = nextState
+            if (shouldAutoVerify) startAuthVerification(newText)
+        },
+        onManualVerifyClick = { startAuthVerification(ui.authCardState.codeInput) },
+        onCancelVerify = {
+            ui.authVerifyJob?.cancel()
+            ui.authVerifyJob = null
+            ui.authCardState = com.venomai.free.taskagent.AgyAuthStateMachine.onVerifyCancelled(ui.authCardState)
+        },
+        onRetry = {
+            if (ui.authCardState.codeInput.isNotBlank() &&
+                com.venomai.free.taskagent.AgyAuthStateMachine.isValidLookingAuthCode(ui.authCardState.codeInput)
+            ) {
+                startAuthVerification(ui.authCardState.codeInput)
+            } else {
+                ui.authCardState = com.venomai.free.taskagent.AgyAuthStateMachine.onRetry(ui.authCardState)
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+            }
+        },
+        onStartEngineClick = {
+            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startOrRestartBridgeService()
+            onFeedback("Starting Linux Engine...")
+        },
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun TasksTabDialogsHost(
+    ui: TasksTabUiHolder,
+    taskState: TaskAgentUiState,
+    activeModelRoot: String,
+    activeSessionRecRoot: com.venomai.free.taskagent.AgySessionRecord?,
+    onSubmitTask: (String, List<ChatAttachment>) -> Unit,
+    onModifyFileWithAi: (TaskMediaArtifact, String) -> Unit,
+    onRegenerateMedia: (TaskMediaArtifact, String) -> Unit,
+    onFeedback: (String) -> Unit
+) {
+    TasksTabCodePreviewDialog(ui = ui, onFeedback = onFeedback)
+    TasksTabTerminalDialog(ui = ui, taskState = taskState, onSubmitTask = onSubmitTask)
+    TasksTabRenameAndFolderDialogs(ui = ui, onFeedback = onFeedback)
+    TasksTabModelDialog(ui = ui, taskState = taskState, onFeedback = onFeedback)
+    TasksTabDeleteAndSessionsDialogs(ui = ui, taskState = taskState, onFeedback = onFeedback)
+    TasksTabBigWorkspaceDialog(ui = ui, onFeedback = onFeedback)
+    TasksTabArtifactDialogs(
+        ui = ui,
+        taskState = taskState,
+        activeModelRoot = activeModelRoot,
+        activeSessionRecRoot = activeSessionRecRoot,
+        onSubmitTask = onSubmitTask,
+        onModifyFileWithAi = onModifyFileWithAi,
+        onRegenerateMedia = onRegenerateMedia,
+        onFeedback = onFeedback
+    )
+}
+
+@Composable
+private fun TasksTabCodePreviewDialog(ui: TasksTabUiHolder, onFeedback: (String) -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    ui.codePreviewPath?.let { targetPath ->
         LaunchedEffect(targetPath) {
-            codePreviewLoading = true
-            codePreviewTab = "CODE"
+            ui.codePreviewLoading = true
+            ui.codePreviewTab = "CODE"
             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.readFileAndDiff(targetPath) { res ->
-                codePreviewResult = res.getOrNull()
-                codePreviewLoading = false
+                ui.codePreviewResult = res.getOrNull()
+                ui.codePreviewLoading = false
             }
         }
         AlertDialog(
-            onDismissRequest = { codePreviewPath = null; codePreviewResult = null },
+            onDismissRequest = { ui.codePreviewPath = null; ui.codePreviewResult = null },
             containerColor = ClayColors.SurfaceWhite,
             titleContentColor = VenomColors.TextPrimary,
             textContentColor = VenomColors.TextSecondary,
@@ -368,7 +738,7 @@ fun TasksTabBody(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = codePreviewResult?.let { "${it.lineCount} lines • ${TerminalFormatters.formatBytes(it.sizeBytes)}" } ?: targetPath,
+                        text = ui.codePreviewResult?.let { "${it.lineCount} lines • ${TerminalFormatters.formatBytes(it.sizeBytes)}" } ?: targetPath,
                         style = MaterialTheme.typography.labelSmall,
                         color = VenomColors.TextSecondary
                     )
@@ -383,8 +753,8 @@ fun TasksTabBody(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (codePreviewTab == "CODE") Color(0xFF2563EB) else Color(0xFF172033))
-                                .clickable { codePreviewTab = "CODE" }
+                                .background(if (ui.codePreviewTab == "CODE") Color(0xFF2563EB) else Color(0xFF172033))
+                                .clickable { ui.codePreviewTab = "CODE" }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text("Code", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
@@ -392,19 +762,19 @@ fun TasksTabBody(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (codePreviewTab == "DIFF") Color(0xFF2563EB) else Color(0xFF172033))
-                                .clickable { codePreviewTab = "DIFF" }
+                                .background(if (ui.codePreviewTab == "DIFF") Color(0xFF2563EB) else Color(0xFF172033))
+                                .clickable { ui.codePreviewTab = "DIFF" }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text("Git Diff", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
-                    LaunchedEffect(codePreviewResult, codePreviewTab) {
-                        val preview = codePreviewResult
-                        codePreviewTruncated = if (preview == null) {
+                    LaunchedEffect(ui.codePreviewResult, ui.codePreviewTab) {
+                        val preview = ui.codePreviewResult
+                        ui.codePreviewTruncated = if (preview == null) {
                             null
                         } else {
-                            val rawText = if (codePreviewTab == "DIFF") {
+                            val rawText = if (ui.codePreviewTab == "DIFF") {
                                 preview.diff.ifBlank { "No uncommitted git diff for this file." }
                             } else {
                                 preview.content.ifBlank { "(Empty file)" }
@@ -423,12 +793,12 @@ fun TasksTabBody(
                             .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(12.dp))
                             .padding(10.dp)
                     ) {
-                        val parsed = codePreviewTruncated
+                        val parsed = ui.codePreviewTruncated
                         when {
-                            codePreviewLoading -> {
+                            ui.codePreviewLoading -> {
                                 Text("Loading file...", style = MaterialTheme.typography.bodySmall, color = VenomColors.TextSecondary, fontFamily = FontFamily.Monospace)
                             }
-                            codePreviewResult == null || parsed == null -> {
+                            ui.codePreviewResult == null || parsed == null -> {
                                 Text("Could not read file.", style = MaterialTheme.typography.bodySmall, color = VenomColors.TextSecondary, fontFamily = FontFamily.Monospace)
                             }
                             else -> {
@@ -437,7 +807,7 @@ fun TasksTabBody(
                                         Text(
                                             text = line.text,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = if (codePreviewTab == "DIFF") VenomColors.EmeraldAccent else VenomColors.TextPrimary,
+                                            color = if (ui.codePreviewTab == "DIFF") VenomColors.EmeraldAccent else VenomColors.TextPrimary,
                                             fontFamily = FontFamily.Monospace
                                         )
                                     }
@@ -461,7 +831,7 @@ fun TasksTabBody(
             confirmButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = {
-                        val txt = if (codePreviewTab == "DIFF") codePreviewResult?.diff.orEmpty() else codePreviewResult?.content.orEmpty()
+                        val txt = if (ui.codePreviewTab == "DIFF") ui.codePreviewResult?.diff.orEmpty() else ui.codePreviewResult?.content.orEmpty()
                         if (txt.isNotBlank()) {
                             clipboard.setText(androidx.compose.ui.text.AnnotatedString(txt))
                             onFeedback("Copied to clipboard.")
@@ -469,7 +839,7 @@ fun TasksTabBody(
                     }) {
                         Text("Copy", color = Color(0xFF38BDF8))
                     }
-                    TextButton(onClick = { codePreviewPath = null; codePreviewResult = null }) {
+                    TextButton(onClick = { ui.codePreviewPath = null; ui.codePreviewResult = null }) {
                         Text("Close", color = VenomColors.TextSecondary)
                     }
                 }
@@ -477,12 +847,21 @@ fun TasksTabBody(
         )
     }
 
-    if (showTerminalDrawer) {
+
+}
+
+@Composable
+private fun TasksTabTerminalDialog(
+    ui: TasksTabUiHolder,
+    taskState: TaskAgentUiState,
+    onSubmitTask: (String, List<ChatAttachment>) -> Unit
+) {
+    if (ui.showTerminalDrawer) {
         val bridgeLogsState by com.venomai.free.terminal.VenomBridgeService.state.collectAsStateWithLifecycle()
-        val consoleEntries by remember(terminalLogLines, taskState.liveWorkSteps, bridgeLogsState.engineLogs) {
+        val consoleEntries by remember(ui.terminalLogLines, taskState.liveWorkSteps, bridgeLogsState.engineLogs) {
             derivedStateOf {
-                val combined = ArrayList<LogLineEntry>(minOf(terminalLogLines.size + 40, 560))
-                combined.addAll(terminalLogLines)
+                val combined = ArrayList<LogLineEntry>(minOf(ui.terminalLogLines.size + 40, 560))
+                combined.addAll(ui.terminalLogLines)
                 if (taskState.liveWorkSteps.isNotEmpty()) {
                     combined.add(LogLineEntry(-1L, "── Live Agy Steps ──"))
                     taskState.liveWorkSteps.takeLast(12).forEachIndexed { idx, s ->
@@ -503,9 +882,9 @@ fun TasksTabBody(
                 }
             }
         }
-        val hasConsoleError by remember(terminalLogLines) {
+        val hasConsoleError by remember(ui.terminalLogLines) {
             derivedStateOf {
-                terminalLogLines.takeLast(40).any {
+                ui.terminalLogLines.takeLast(40).any {
                     it.text.contains("error", ignoreCase = true) ||
                         it.text.contains("failed", ignoreCase = true) ||
                         it.text.contains("exception", ignoreCase = true)
@@ -514,7 +893,7 @@ fun TasksTabBody(
         }
 
         AlertDialog(
-            onDismissRequest = { showTerminalDrawer = false },
+            onDismissRequest = { ui.showTerminalDrawer = false },
             containerColor = ClayColors.SurfaceWhite,
             titleContentColor = VenomColors.TextPrimary,
             textContentColor = VenomColors.TextSecondary,
@@ -555,8 +934,8 @@ fun TasksTabBody(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         OutlinedTextField(
-                            value = terminalCmdInput,
-                            onValueChange = { terminalCmdInput = it },
+                            value = ui.terminalCmdInput,
+                            onValueChange = { ui.terminalCmdInput = it },
                             placeholder = { Text("e.g. ls -la or git status", color = VenomColors.TextMuted) },
                             singleLine = true,
                             shape = RoundedCornerShape(10.dp),
@@ -573,19 +952,19 @@ fun TasksTabBody(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (isRunningTerminalCmd) VenomColors.GlassFillStrong else VenomColors.VioletAccent)
-                                .clickable(enabled = !isRunningTerminalCmd && terminalCmdInput.isNotBlank()) {
-                                    val cmd = terminalCmdInput.trim()
-                                    terminalCmdInput = ""
-                                    isRunningTerminalCmd = true
+                                .background(if (ui.isRunningTerminalCmd) VenomColors.GlassFillStrong else VenomColors.VioletAccent)
+                                .clickable(enabled = !ui.isRunningTerminalCmd && ui.terminalCmdInput.isNotBlank()) {
+                                    val cmd = ui.terminalCmdInput.trim()
+                                    ui.terminalCmdInput = ""
+                                    ui.isRunningTerminalCmd = true
                                     com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.runAgyCliCommand(cmd) { out ->
-                                        appendTerminalOutput("$ $cmd\n$out")
-                                        isRunningTerminalCmd = false
+                                        ui.appendTerminalOutput("$ $cmd\n$out")
+                                        ui.isRunningTerminalCmd = false
                                     }
                                 }
                                 .padding(horizontal = 12.dp, vertical = 14.dp)
                         ) {
-                            Text(if (isRunningTerminalCmd) "..." else "Run", style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(if (ui.isRunningTerminalCmd) "..." else "Run", style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
                     if (hasConsoleError) {
@@ -596,8 +975,8 @@ fun TasksTabBody(
                                 .background(VenomColors.AmberAccent.copy(alpha = 0.16f))
                                 .border(1.dp, VenomColors.AmberAccent, RoundedCornerShape(10.dp))
                                 .clickable {
-                                    val errSnippet = terminalLogLines.takeLast(40).joinToString("\n") { it.text }.take(1200)
-                                    showTerminalDrawer = false
+                                    val errSnippet = ui.terminalLogLines.takeLast(40).joinToString("\n") { it.text }.take(1200)
+                                    ui.showTerminalDrawer = false
                                     onSubmitTask("Fix this exact terminal/build error in the workspace and verify:\n\n$errSnippet", emptyList())
                                 }
                                 .padding(vertical = 9.dp),
@@ -609,24 +988,29 @@ fun TasksTabBody(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showTerminalDrawer = false }) {
+                TextButton(onClick = { ui.showTerminalDrawer = false }) {
                     Text("Close", color = Color(0xFF38BDF8))
                 }
             }
         )
     }
 
-    renameTargetSession?.let { target ->
+
+}
+
+@Composable
+private fun TasksTabRenameAndFolderDialogs(ui: TasksTabUiHolder, onFeedback: (String) -> Unit) {
+    ui.renameTargetSession?.let { target ->
         AlertDialog(
-            onDismissRequest = { renameTargetSession = null },
+            onDismissRequest = { ui.renameTargetSession = null },
             containerColor = ClayColors.SurfaceWhite,
             titleContentColor = VenomColors.TextPrimary,
             textContentColor = VenomColors.TextSecondary,
             title = { Text("Rename Session", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
-                    value = renameDraftText,
-                    onValueChange = { renameDraftText = it },
+                    value = ui.renameDraftText,
+                    onValueChange = { ui.renameDraftText = it },
                     singleLine = true,
                     placeholder = { Text("Session title", color = VenomColors.TextMuted) },
                     modifier = Modifier.fillMaxWidth(),
@@ -642,23 +1026,23 @@ fun TasksTabBody(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val clean = renameDraftText.trim()
+                    val clean = ui.renameDraftText.trim()
                     if (clean.isNotBlank()) {
                         com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.renameSession(target.id, clean)
                         onFeedback("Renamed session to $clean")
                     }
-                    renameTargetSession = null
+                    ui.renameTargetSession = null
                 }) { Text("Save", color = Color(0xFF38BDF8)) }
             },
             dismissButton = {
-                TextButton(onClick = { renameTargetSession = null }) { Text("Cancel", color = VenomColors.TextSecondary) }
+                TextButton(onClick = { ui.renameTargetSession = null }) { Text("Cancel", color = VenomColors.TextSecondary) }
             }
         )
     }
 
-    folderTargetSession?.let { target ->
+    ui.folderTargetSession?.let { target ->
         AlertDialog(
-            onDismissRequest = { folderTargetSession = null },
+            onDismissRequest = { ui.folderTargetSession = null },
             containerColor = ClayColors.SurfaceWhite,
             titleContentColor = VenomColors.TextPrimary,
             textContentColor = VenomColors.TextSecondary,
@@ -671,8 +1055,8 @@ fun TasksTabBody(
                         color = VenomColors.TextSecondary
                     )
                     OutlinedTextField(
-                        value = folderDraftText,
-                        onValueChange = { folderDraftText = it },
+                        value = ui.folderDraftText,
+                        onValueChange = { ui.folderDraftText = it },
                         singleLine = true,
                         placeholder = { Text("/storage/emulated/0/Venom Ai/venom-ai", color = VenomColors.TextMuted) },
                         modifier = Modifier.fillMaxWidth(),
@@ -698,7 +1082,7 @@ fun TasksTabBody(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(VenomColors.GlassFillStrong)
-                                    .clickable { folderDraftText = pathVal }
+                                    .clickable { ui.folderDraftText = pathVal }
                                     .padding(horizontal = 9.dp, vertical = 5.dp)
                             ) {
                                 Text(label, style = MaterialTheme.typography.labelSmall, color = Color(0xFF38BDF8), softWrap = false)
@@ -709,25 +1093,34 @@ fun TasksTabBody(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateSessionWorkspace(target.id, folderDraftText)
-                    onFeedback(if (folderDraftText.isBlank()) "Session reset to global workspace." else "Session folder updated.")
-                    folderTargetSession = null
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateSessionWorkspace(target.id, ui.folderDraftText)
+                    onFeedback(if (ui.folderDraftText.isBlank()) "Session reset to global workspace." else "Session folder updated.")
+                    ui.folderTargetSession = null
                 }) { Text("Apply", color = Color(0xFF38BDF8)) }
             },
             dismissButton = {
-                TextButton(onClick = { folderTargetSession = null }) { Text("Cancel", color = VenomColors.TextSecondary) }
+                TextButton(onClick = { ui.folderTargetSession = null }) { Text("Cancel", color = VenomColors.TextSecondary) }
             }
         )
     }
 
-    modelTargetSession?.let { target ->
+
+}
+
+@Composable
+private fun TasksTabModelDialog(
+    ui: TasksTabUiHolder,
+    taskState: TaskAgentUiState,
+    onFeedback: (String) -> Unit
+) {
+    ui.modelTargetSession?.let { target ->
         val liveModels = taskState.agyBridgeStatus.models.ifEmpty {
             listOf("gemini-helium-high", "gemini-helium-xhigh", "gemini-4-neon-high", "gemini-4-carbon-high")
         }
         var pickedModel by remember(target.id) { mutableStateOf(target.modelId) }
         var pickedEffort by remember(target.id) { mutableStateOf(target.effort) }
         AlertDialog(
-            onDismissRequest = { modelTargetSession = null },
+            onDismissRequest = { ui.modelTargetSession = null },
             containerColor = ClayColors.SurfaceWhite,
             titleContentColor = VenomColors.TextPrimary,
             textContentColor = VenomColors.TextSecondary,
@@ -787,19 +1180,28 @@ fun TasksTabBody(
                 TextButton(onClick = {
                     com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateSessionModel(target.id, pickedModel, pickedEffort)
                     onFeedback("Session model updated.")
-                    modelTargetSession = null
+                    ui.modelTargetSession = null
                 }) { Text("Save", color = Color(0xFF38BDF8)) }
             },
             dismissButton = {
-                TextButton(onClick = { modelTargetSession = null }) { Text("Cancel", color = VenomColors.TextSecondary) }
+                TextButton(onClick = { ui.modelTargetSession = null }) { Text("Cancel", color = VenomColors.TextSecondary) }
             }
         )
     }
 
     // V2: Left Slide-In Glass History Drawer is rendered as an overlay Box wrapping TasksTabBody content below.
-    pendingDeleteSession?.let { delTarget ->
+
+}
+
+@Composable
+private fun TasksTabDeleteAndSessionsDialogs(
+    ui: TasksTabUiHolder,
+    taskState: TaskAgentUiState,
+    onFeedback: (String) -> Unit
+) {
+    ui.pendingDeleteSession?.let { delTarget ->
         AlertDialog(
-            onDismissRequest = { pendingDeleteSession = null },
+            onDismissRequest = { ui.pendingDeleteSession = null },
             containerColor = ClayColors.SurfaceWhite,
             title = { Text("Delete session?", color = TasksUiTokens.TextPrimary, fontWeight = FontWeight.SemiBold) },
             text = {
@@ -813,24 +1215,24 @@ fun TasksTabBody(
                 TextButton(
                     onClick = {
                         com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.deleteSession(delTarget.id)
-                        pendingDeleteSession = null
+                        ui.pendingDeleteSession = null
                     }
                 ) { Text("Delete", color = TasksUiTokens.ErrorRed, fontWeight = FontWeight.SemiBold) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteSession = null }) {
+                TextButton(onClick = { ui.pendingDeleteSession = null }) {
                     Text("Cancel", color = TasksUiTokens.TextSecondary)
                 }
             }
         )
     }
 
-    if (showSessionsModal) {
+    if (ui.showSessionsModal) {
         LaunchedEffect(Unit) {
             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyExtensions()
         }
         AlertDialog(
-            onDismissRequest = { showSessionsModal = false },
+            onDismissRequest = { ui.showSessionsModal = false },
             containerColor = ClayColors.SurfaceWhite,
             titleContentColor = VenomColors.TextPrimary,
             textContentColor = VenomColors.TextSecondary,
@@ -858,7 +1260,7 @@ fun TasksTabBody(
                                 .background(Color(0xFF2563EB))
                                 .clickable {
                                     com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startFreshAgySession { onFeedback(it) }
-                                    showSessionsModal = false
+                                    ui.showSessionsModal = false
                                 }
                                 .padding(vertical = 9.dp),
                             contentAlignment = Alignment.Center
@@ -906,7 +1308,7 @@ fun TasksTabBody(
                                                 it.copy(agyContinueSession = true)
                                             }
                                             onFeedback("Session context enabled: $sessionLine")
-                                            showSessionsModal = false
+                                            ui.showSessionsModal = false
                                         }
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -924,263 +1326,119 @@ fun TasksTabBody(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showSessionsModal = false }) {
+                TextButton(onClick = { ui.showSessionsModal = false }) {
                     Text("Close", color = Color(0xFF38BDF8))
                 }
             }
         )
     }
 
-    if (showBigWorkspaceModal) {
+
+}
+
+@Composable
+private fun TasksTabBigWorkspaceDialog(ui: TasksTabUiHolder, onFeedback: (String) -> Unit) {
+    if (ui.showBigWorkspaceModal) {
         BigWorkspaceExplorerDialog(
-            rootDir = File(workspaceSummary.rootPath),
-            summary = workspaceSummary,
-            onDismiss = { showBigWorkspaceModal = false },
-            onChanged = { workspaceRefreshTick++ },
+            rootDir = File(ui.workspaceSummary.rootPath),
+            summary = ui.workspaceSummary,
+            onDismiss = { ui.showBigWorkspaceModal = false },
+            onChanged = { ui.workspaceRefreshTick++ },
             onAskAgyOnFolder = { folderPath ->
-                showBigWorkspaceModal = false
-                inputText = "Open workspace folder $folderPath and inspect all files."
+                ui.showBigWorkspaceModal = false
+                ui.inputText = "Open workspace folder $folderPath and inspect all files."
             },
             onFeedback = onFeedback
         )
     }
 
-    val imagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetMultipleContents()
-    ) { uris ->
-        showModeMenu = false
-        if (uris.isNotEmpty()) {
-            isProcessingAttachment = true
-            attachNotice = null
-            scope.launch {
-                val loaded = withContext(Dispatchers.IO) {
-                    uris.take(4).mapNotNull { loadTaskAttachmentFromUri(context, it, forceImage = true) }
-                }
-                isProcessingAttachment = false
-                if (loaded.isNotEmpty()) {
-                    pendingAttachments = (pendingAttachments + loaded).takeLast(4)
-                } else {
-                    attachNotice = "Could not load photo."
-                }
-            }
-        }
-    }
 
-    val filePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        showModeMenu = false
-        if (uri != null) {
-            isProcessingAttachment = true
-            attachNotice = null
-            scope.launch {
-                val loaded = withContext(Dispatchers.IO) {
-                    loadTaskAttachmentFromUri(context, uri, forceImage = false)
-                }
-                isProcessingAttachment = false
-                if (loaded != null) {
-                    pendingAttachments = (pendingAttachments + loaded).takeLast(4)
-                } else {
-                    attachNotice = "Could not read file."
-                }
-            }
-        }
-    }
+}
 
-    val cameraLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicture()
-    ) { ok ->
-        showModeMenu = false
-        val uri = pendingCameraUri
-        pendingCameraUri = null
-        if (ok && uri != null) {
-            isProcessingAttachment = true
-            scope.launch {
-                val loaded = withContext(Dispatchers.IO) {
-                    loadTaskAttachmentFromUri(context, uri, forceImage = true)
-                }
-                isProcessingAttachment = false
-                if (loaded != null) pendingAttachments = (pendingAttachments + loaded).takeLast(4)
-            }
-        }
-    }
-
-    val launchCamera: () -> Unit = {
-        runCatching {
-            val dir = File(context.cacheDir, "task_camera").apply { mkdirs() }
-            val photo = File(dir, "task_cam_${System.currentTimeMillis()}.jpg")
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photo)
-            pendingCameraUri = uri
-            cameraLauncher.launch(uri)
-        }.onFailure { attachNotice = "Could not open camera." }
-    }
-
-    val cameraPermLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) launchCamera() else attachNotice = "Camera permission is required."
-    }
-
-    LaunchedEffect(taskState.messages.size, taskState.isRunning, taskState.liveWorkSteps.size) {
-        val total = listState.layoutInfo.totalItemsCount
-        if (total > 0) {
-            listState.animateScrollToItem(total - 1)
-        }
-    }
-
-    val agyRoot = taskState.agyBridgeStatus
-    val bridgeSvcRoot by com.venomai.free.terminal.VenomBridgeService.state.collectAsStateWithLifecycle()
-    val linuxEnvRoot by com.venomai.free.terminal.VenomLinuxEnvManager.state.collectAsStateWithLifecycle()
-    val agyOnlineRoot by remember(agyRoot.bridgeOnline, bridgeSvcRoot.bridgeReachable) {
-        derivedStateOf { agyRoot.bridgeOnline || bridgeSvcRoot.bridgeReachable }
-    }
-    var rootfsInstalledRoot by remember { mutableStateOf(true) }
-    LaunchedEffect(linuxEnvRoot.status) {
-        rootfsInstalledRoot = withContext(Dispatchers.IO) {
-            com.venomai.free.terminal.VenomLinuxEnvManager.isInstalled(context)
-        }
-    }
-    val isAgyProvider = taskState.config.primaryProvider == com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI
-    val showLinuxSetupGate = isAgyProvider && !linuxSetupDismissed && (
-        !rootfsInstalledRoot ||
-            linuxEnvRoot.status == com.venomai.free.terminal.LinuxEnvStatus.DOWNLOADING ||
-            linuxEnvRoot.status == com.venomai.free.terminal.LinuxEnvStatus.EXTRACTING ||
-            linuxEnvRoot.status == com.venomai.free.terminal.LinuxEnvStatus.ERROR
-        )
-    val showGoogleAuthGate = isAgyProvider && rootfsInstalledRoot && !showLinuxSetupGate && (
-        !agyRoot.authenticated || showAuthCardOverride || authCardState.phase == com.venomai.free.taskagent.AgyAuthCardPhase.SUCCESS
-        )
-    val activeSessionRecRoot = taskState.sessions.firstOrNull { it.id == taskState.activeSessionId }
-    val activeModelRoot = activeSessionRecRoot?.modelId?.takeIf { it.isNotBlank() }
-        ?: taskState.config.primaryModel.ifBlank { taskState.config.primaryProvider.displayName }.removePrefix("models/")
-
-    val startAuthVerification: (String) -> Unit = { rawInput ->
-        val extracted = com.venomai.free.taskagent.AgyAuthStateMachine.extractAuthorizeCode(rawInput)
-        if (!com.venomai.free.taskagent.AgyAuthStateMachine.isValidLookingAuthCode(extracted)) {
-            authCardState = com.venomai.free.taskagent.AgyAuthStateMachine.onVerifyFailed(
-                authCardState,
-                "Invalid Authorize code format. Copy the full code from Google's browser page and paste it again."
-            )
-        } else {
-            authVerifyJob?.cancel()
-            authCardState = com.venomai.free.taskagent.AgyAuthStateMachine.onVerifyStarted(authCardState)
-            authVerifyJob = scope.launch {
-                val orch = com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator
-                if (orch == null) {
-                    authCardState = com.venomai.free.taskagent.AgyAuthStateMachine.onVerifyFailed(
-                        authCardState,
-                        "Antigravity engine is unavailable. Restart the engine and retry."
-                    )
-                    return@launch
-                }
-                val outcome = try {
-                    kotlinx.coroutines.withTimeoutOrNull(35_000L) {
-                        kotlinx.coroutines.suspendCancellableCoroutine<Pair<Boolean, String>> { cont ->
-                            orch.submitAgyAuthCode(extracted) { authed, msg ->
-                                if (cont.isActive) cont.resumeWith(Result.success(authed to msg))
-                            }
+@Composable
+private fun TasksTabArtifactDialogs(
+    ui: TasksTabUiHolder,
+    taskState: TaskAgentUiState,
+    activeModelRoot: String,
+    activeSessionRecRoot: com.venomai.free.taskagent.AgySessionRecord?,
+    onSubmitTask: (String, List<ChatAttachment>) -> Unit,
+    onModifyFileWithAi: (TaskMediaArtifact, String) -> Unit,
+    onRegenerateMedia: (TaskMediaArtifact, String) -> Unit,
+    onFeedback: (String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    // Full-screen Media/File Preview, Download, Info & AI Modify Modal
+    val activeArt = ui.previewArtifact
+    if (activeArt != null) {
+        TaskArtifactPreviewDialog(
+            artifact = activeArt,
+            onDismiss = { ui.previewArtifact = null },
+            onFeedback = onFeedback,
+            onRegeneratePrompt = onRegenerateMedia,
+            onModifyFileWithAi = onModifyFileWithAi,
+            engineLabel = if (taskState.config.primaryProvider == com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI) "Antigravity CLI" else taskState.config.primaryProvider.displayName,
+            modelLabel = activeModelRoot,
+            effortLabel = activeSessionRecRoot?.effort?.takeIf { it.isNotBlank() },
+            modeLabel = taskState.inputMode.name.takeIf { it.isNotBlank() },
+            onSendImageStudioTask = { instruction, paths ->
+                scope.launch {
+                    val atts = withContext(Dispatchers.IO) {
+                        paths.mapNotNull { pathStr ->
+                            val f = File(pathStr)
+                            if (f.exists() && f.isFile) {
+                                val bytes = f.readBytes()
+                                ChatAttachment(
+                                    displayName = f.name,
+                                    mimeType = if (f.extension.equals("png", true)) "image/png" else "image/jpeg",
+                                    base64Data = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),
+                                    isImage = true,
+                                    sizeBytes = f.length(),
+                                    localFilePath = f.absolutePath
+                                )
+                            } else null
                         }
-                    } ?: (false to "Request timed out while verifying Authorize code. Check internet and retry.")
-                } catch (_: kotlinx.coroutines.CancellationException) {
-                    return@launch
-                }
-                if (outcome.first) {
-                    authCardState = com.venomai.free.taskagent.AgyAuthStateMachine.onVerifySucceeded(authCardState)
-                    onFeedback("Signed in to Google successfully!")
-                    kotlinx.coroutines.delay(850L)
-                    showAuthCardOverride = false
-                    authCardState = com.venomai.free.taskagent.AgyAuthCardState()
-                } else {
-                    authCardState = com.venomai.free.taskagent.AgyAuthStateMachine.onVerifyFailed(
-                        authCardState,
-                        outcome.second
-                    )
+                    }
+                    onSubmitTask(instruction, atts)
                 }
             }
-        }
+        )
     }
 
-    val launchGoogleOAuthBrowser: () -> Unit = {
-        val orch = com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator
-        if (orch == null) {
-            authCardState = com.venomai.free.taskagent.AgyAuthStateMachine.onVerifyFailed(
-                authCardState,
-                "Engine is offline — start the Linux Engine first."
-            )
-        } else {
-            isLaunchingAuthBrowser = true
-            orch.triggerAgyLogin { authUrl, msg ->
-                isLaunchingAuthBrowser = false
-                if (authUrl.isNotBlank()) {
-                    val opened = openInCustomTabOrBrowser(context, authUrl, customTabToolbarColor)
-                    authCardState = com.venomai.free.taskagent.AgyAuthStateMachine.onBrowserOpened(authCardState, authUrl)
-                    if (!opened) {
-                        onFeedback("Could not open browser automatically. Check your default browser.")
-                    }
-                } else {
-                    authCardState = com.venomai.free.taskagent.AgyAuthStateMachine.onVerifyFailed(
-                        authCardState,
-                        msg.ifBlank { "Could not generate Google Sign-In URL. Check connection and retry." }
-                    )
-                }
-            }
-        }
+    val activeInfoArt = ui.infoArtifact
+    if (activeInfoArt != null) {
+        TaskArtifactInfoDialog(
+            artifact = activeInfoArt,
+            engineLabel = if (taskState.config.primaryProvider == com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI) "Antigravity CLI" else taskState.config.primaryProvider.displayName,
+            modelLabel = activeModelRoot,
+            effortLabel = activeSessionRecRoot?.effort?.takeIf { it.isNotBlank() },
+            modeLabel = taskState.inputMode.name.takeIf { it.isNotBlank() },
+            onDismiss = { ui.infoArtifact = null }
+        )
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Phase 1 Redesign:
-        // - 1st-time Linux setup card triggers ONLY inside Chat -> Task Tab (never main onboarding).
-        // - Centered theme-native "Sign in with Google" Auth Card (Chrome Custom Tab + paste auto-verify).
-        // - Terminal logs collapsed by default into AgyCollapsibleTerminalCard.
-        // - Image/Video UI clutter removed from Task Tab UI (backend 100% preserved).
-        if (showLinuxSetupGate) {
-            AgyLinuxSetupCard(
-                linuxEnv = linuxEnvRoot,
-                onInstallOrRetry = {
-                    com.venomai.free.terminal.VenomLinuxEnvManager.startInstall(context)
-                },
-                onLater = { linuxSetupDismissed = true },
-                modifier = Modifier.weight(1f)
-            )
-        } else if (showGoogleAuthGate) {
-            AgyGoogleAuthCard(
-                authState = authCardState,
-                bridgeOnline = agyOnlineRoot,
-                isLaunchingBrowser = isLaunchingAuthBrowser,
-                onSignInClick = launchGoogleOAuthBrowser,
-                onCodeChanged = { newText ->
-                    val (nextState, shouldAutoVerify) = com.venomai.free.taskagent.AgyAuthStateMachine.onCodeChanged(authCardState, newText)
-                    authCardState = nextState
-                    if (shouldAutoVerify) {
-                        startAuthVerification(newText)
-                    }
-                },
-                onManualVerifyClick = { startAuthVerification(authCardState.codeInput) },
-                onCancelVerify = {
-                    authVerifyJob?.cancel()
-                    authVerifyJob = null
-                    authCardState = com.venomai.free.taskagent.AgyAuthStateMachine.onVerifyCancelled(authCardState)
-                },
-                onRetry = {
-                    if (authCardState.codeInput.isNotBlank() &&
-                        com.venomai.free.taskagent.AgyAuthStateMachine.isValidLookingAuthCode(authCardState.codeInput)
-                    ) {
-                        startAuthVerification(authCardState.codeInput)
-                    } else {
-                        authCardState = com.venomai.free.taskagent.AgyAuthStateMachine.onRetry(authCardState)
-                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
-                    }
-                },
-                onStartEngineClick = {
-                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startOrRestartBridgeService()
-                    onFeedback("Starting Linux Engine...")
-                },
-                modifier = Modifier.weight(1f)
-            )
-        } else {
-        // Subtle chip to re-open Linux setup later if user tapped "Later"
-        if (isAgyProvider && !rootfsInstalledRoot && linuxSetupDismissed) {
+}
+
+@Composable
+private fun TasksTabWorkspaceContent(
+    ui: TasksTabUiHolder,
+    taskState: TaskAgentUiState,
+    engineLogs: List<String>,
+    isAgyProvider: Boolean,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    onSubmitTask: (String, List<ChatAttachment>) -> Unit,
+    onSelectInputMode: (TaskInputMode) -> Unit,
+    onConfirmPending: () -> Unit,
+    onCancelPending: () -> Unit,
+    onRunMacro: (TaskMacro) -> Unit,
+    onPickPhoto: () -> Unit,
+    onPickFile: () -> Unit,
+    onRequestCamera: () -> Unit,
+    onFeedback: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val clipboard = LocalClipboardManager.current
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (isAgyProvider && !ui.rootfsInstalledRoot && ui.linuxSetupDismissed) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1188,7 +1446,7 @@ fun TasksTabBody(
                     .clip(RoundedCornerShape(14.dp))
                     .background(VenomColors.AmberAccent.copy(alpha = 0.12f))
                     .border(1.dp, VenomColors.AmberAccent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                    .clickable { linuxSetupDismissed = false }
+                    .clickable { ui.linuxSetupDismissed = false }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -1207,30 +1465,29 @@ fun TasksTabBody(
                 )
             }
         }
-
         // Sleek collapsible Terminal Logs chip/card (COLLAPSED by default, ring-buffer bounded!)
-        val compactLogEntries by remember(terminalLogLines, taskState.liveWorkSteps, bridgeSvcRoot.engineLogs) {
+        val compactLogEntries by remember(ui.terminalLogLines, taskState.liveWorkSteps, engineLogs) {
             derivedStateOf {
                 val list = ArrayList<LogLineEntry>(32)
-                terminalLogLines.takeLast(20).forEach { list.add(it) }
+                ui.terminalLogLines.takeLast(20).forEach { list.add(it) }
                 taskState.liveWorkSteps.takeLast(6).forEachIndexed { idx, s ->
                     list.add(LogLineEntry(-100L - idx, "• ${s.title}" + if (s.detail.isNotBlank()) ": ${s.detail}" else ""))
                 }
-                bridgeSvcRoot.engineLogs.takeLast(6).forEachIndexed { idx, line ->
+                engineLogs.takeLast(6).forEachIndexed { idx, line ->
                     list.add(LogLineEntry(-200L - idx, line))
                 }
                 list
             }
         }
         AgyCollapsibleTerminalCard(
-            expanded = showInlineLogsExpanded,
-            onToggleExpanded = { showInlineLogsExpanded = !showInlineLogsExpanded },
+            expanded = ui.showInlineLogsExpanded,
+            onToggleExpanded = { ui.showInlineLogsExpanded = !ui.showInlineLogsExpanded },
             isRunning = taskState.isRunning,
             statusLabel = taskState.subtleTerminalChip ?: taskState.activeStepLabel,
             terminalOutput = "",
             logLines = compactLogEntries,
             liveStepsCount = taskState.liveWorkSteps.size,
-            onOpenFullConsole = { showTerminalDrawer = true },
+            onOpenFullConsole = { ui.showTerminalDrawer = true },
             onCopyLogs = {
                 val txt = compactLogEntries.joinToString("\n") { it.text }.trim()
                 if (txt.isNotBlank()) {
@@ -1242,104 +1499,48 @@ fun TasksTabBody(
             }
         )
 
+
+        TasksTabMessagesSection(
+            ui = ui,
+            taskState = taskState,
+            listState = listState,
+            onFeedback = onFeedback,
+            modifier = Modifier.weight(1f)
+        )
+        TasksTabPendingConfirmCard(
+            pendingAction = taskState.pendingConfirmation,
+            onConfirmPending = onConfirmPending,
+            onCancelPending = onCancelPending
+        )
+        TasksTabComposerSection(
+            ui = ui,
+            taskState = taskState,
+            onSubmitTask = onSubmitTask,
+            onSelectInputMode = onSelectInputMode,
+            onRunMacro = onRunMacro,
+            onPickPhoto = onPickPhoto,
+            onPickFile = onPickFile,
+            onRequestCamera = onRequestCamera,
+            onFeedback = onFeedback
+        )
+    }
+}
+
+@Composable
+private fun TasksTabMessagesSection(
+    ui: TasksTabUiHolder,
+    taskState: TaskAgentUiState,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    onFeedback: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    Column(modifier = modifier.fillMaxWidth()) {
         // Messages Area (Exact same Transcript-style bubble & chip UI)
         if (taskState.messages.isEmpty() && !taskState.isRunning) {
-            val greeting = remember {
-                val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-                when (hour) {
-                    in 5..11 -> "Good morning"
-                    in 12..16 -> "Good afternoon"
-                    in 17..20 -> "Good evening"
-                    else -> "Good night"
-                }
-            }
-            val inf = rememberInfiniteTransition(label = "v2EmptyOrb")
-            val breathScale by inf.animateFloat(
-                initialValue = 0.94f,
-                targetValue = 1.06f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 4800, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "orbBreath"
-            )
-            val orbHighlightAngle by inf.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 9000, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "orbSpin"
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.padding(horizontal = 28.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(92.dp)
-                            .scale(breathScale),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val r = size.minDimension / 2f
-                            // Soft outer atmospheric radial glow
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(Color(0x3860A5FA), Color(0x143B82F6), Color.Transparent),
-                                    center = center,
-                                    radius = r
-                                ),
-                                radius = r
-                            )
-                            // Glass core sphere
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(Color(0x30FFFFFF), Color(0x1460A5FA), Color(0x0AFFFFFF)),
-                                    center = Offset(center.x - r * 0.16f, center.y - r * 0.18f),
-                                    radius = r * 0.68f
-                                ),
-                                radius = r * 0.62f
-                            )
-                            drawCircle(
-                                color = Color(0x28FFFFFF),
-                                radius = r * 0.62f,
-                                style = Stroke(width = 1.dp.toPx())
-                            )
-                            // Subtle orbiting highlight dot
-                            val rad = Math.toRadians(orbHighlightAngle.toDouble())
-                            val hx = center.x + (r * 0.62f * kotlin.math.cos(rad)).toFloat()
-                            val hy = center.y + (r * 0.62f * kotlin.math.sin(rad)).toFloat()
-                            drawCircle(
-                                color = Color(0xCC93C5FD),
-                                radius = 3.2.dp.toPx(),
-                                center = Offset(hx, hy)
-                            )
-                        }
-                    }
-                    Text(
-                        text = greeting,
-                        style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp),
-                        color = TasksUiTokens.TextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center
-                    )
-                    Text(
-                        text = "Kya banana hai aaj?",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
-                        color = TasksUiTokens.TextSecondary,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
+            TasksTabEmptyOrbHero(modifier = Modifier.weight(1f))
         } else {
             val displayEntries = remember(taskState.messages) {
                 groupTaskTimelineEntries(taskState.messages)
@@ -1372,16 +1573,16 @@ fun TasksTabBody(
                                 },
                                 onPreviewArtifact = { art ->
                                     if (art.mediaType == TaskMediaType.FILE && art.localPath.isNotBlank() && !art.localPath.endsWith(".pdf", ignoreCase = true) && !art.localPath.endsWith(".zip", ignoreCase = true)) {
-                                        codePreviewPath = art.localPath
+                                        ui.codePreviewPath = art.localPath
                                     } else {
-                                        previewArtifact = art
+                                        ui.previewArtifact = art
                                     }
                                 },
                                 onSaveArtifact = { art ->
                                     scope.launch {
                                         val res = TaskMediaExporter.saveToPublicStorage(context, art)
                                         if (res.isSuccess) {
-                                            if (art.mediaType == TaskMediaType.IMAGE) saveToastArtifact = art
+                                            if (art.mediaType == TaskMediaType.IMAGE) ui.saveToastArtifact = art
                                             onFeedback(res.getOrNull().orEmpty())
                                         } else {
                                             onFeedback("Save failed: ${res.exceptionOrNull()?.message}")
@@ -1392,7 +1593,7 @@ fun TasksTabBody(
                                     TaskMediaExporter.shareArtifact(context, art)
                                         .onFailure { onFeedback("Share failed: ${it.message}") }
                                 },
-                                onInfoArtifact = { art -> infoArtifact = art },
+                                onInfoArtifact = { art -> ui.infoArtifact = art },
                                 onStartFreshSession = {
                                     com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startFreshAgySession { msgOut ->
                                         onFeedback(msgOut)
@@ -1419,7 +1620,7 @@ fun TasksTabBody(
                                 AgentProgressCard(state = cardState)
                                 if (isActiveTail) {
                                     TaskAgentActiveActionsRow(
-                                        onDetails = { showTerminalDrawer = true },
+                                        onDetails = { ui.showTerminalDrawer = true },
                                         onStop = { com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopActiveTask() }
                                     )
                                 }
@@ -1454,7 +1655,7 @@ fun TasksTabBody(
                             ) {
                                 AgentProgressCard(state = cardState)
                                 TaskAgentActiveActionsRow(
-                                    onDetails = { showTerminalDrawer = true },
+                                    onDetails = { ui.showTerminalDrawer = true },
                                     onStop = { com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopActiveTask() }
                                 )
                             }
@@ -1532,8 +1733,104 @@ fun TasksTabBody(
             }
         }
 
+
+    }
+}
+
+@Composable
+private fun TasksTabEmptyOrbHero(modifier: Modifier = Modifier) {
+    val greeting = remember {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        when (hour) {
+            in 5..11 -> "Good morning"
+            in 12..16 -> "Good afternoon"
+            in 17..20 -> "Good evening"
+            else -> "Good night"
+        }
+    }
+    val inf = rememberInfiniteTransition(label = "v2EmptyOrb")
+    val breathScale by inf.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.06f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "orbBreath"
+    )
+    val orbHighlightAngle by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 9000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "orbSpin"
+    )
+    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.padding(horizontal = 28.dp)
+        ) {
+            Box(
+                modifier = Modifier.size(92.dp).scale(breathScale),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val r = size.minDimension / 2f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0x3860A5FA), Color(0x143B82F6), Color.Transparent),
+                            center = center,
+                            radius = r
+                        ),
+                        radius = r
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0x30FFFFFF), Color(0x1460A5FA), Color(0x0AFFFFFF)),
+                            center = Offset(center.x - r * 0.16f, center.y - r * 0.18f),
+                            radius = r * 0.68f
+                        ),
+                        radius = r * 0.62f
+                    )
+                    drawCircle(
+                        color = Color(0x28FFFFFF),
+                        radius = r * 0.62f,
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                    val rad = Math.toRadians(orbHighlightAngle.toDouble())
+                    val hx = center.x + (r * 0.62f * kotlin.math.cos(rad)).toFloat()
+                    val hy = center.y + (r * 0.62f * kotlin.math.sin(rad)).toFloat()
+                    drawCircle(color = Color(0xCC93C5FD), radius = 3.2.dp.toPx(), center = Offset(hx, hy))
+                }
+            }
+            Text(
+                text = greeting,
+                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp),
+                color = TasksUiTokens.TextPrimary,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = "Kya banana hai aaj?",
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                color = TasksUiTokens.TextSecondary,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+private fun TasksTabPendingConfirmCard(
+    pendingAction: com.venomai.free.terminal.PendingDestructiveAction?,
+    onConfirmPending: () -> Unit,
+    onCancelPending: () -> Unit
+) {
         // Destructive Action Confirmation Guard Card (Delete / Overwrite / rm)
-        val pending = taskState.pendingConfirmation
+        val pending = pendingAction
         if (pending != null) {
             Column(
                 modifier = Modifier
@@ -1581,10 +1878,25 @@ fun TasksTabBody(
             }
         }
 
+
+}
+
+@Composable
+private fun TasksTabComposerSection(
+    ui: TasksTabUiHolder,
+    taskState: TaskAgentUiState,
+    onSubmitTask: (String, List<ChatAttachment>) -> Unit,
+    onSelectInputMode: (TaskInputMode) -> Unit,
+    onRunMacro: (TaskMacro) -> Unit,
+    onPickPhoto: () -> Unit,
+    onPickFile: () -> Unit,
+    onRequestCamera: () -> Unit,
+    onFeedback: (String) -> Unit
+) {
         Spacer(modifier = Modifier.height(8.dp))
 
         // Clean Task Tab '+' menu (Camera / Photo / File-PDF / Macros — zero Image/Video UI clutter; backend intact!)
-        AnimatedVisibility(visible = showModeMenu) {
+        AnimatedVisibility(visible = ui.showModeMenu) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1595,28 +1907,27 @@ fun TasksTabBody(
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ModeTile(R.drawable.ic_camera, "Camera", VenomColors.AmberAccent.copy(alpha = 0.14f), VenomColors.AmberAccent.copy(alpha = 0.35f), VenomColors.AmberAccent, Modifier.weight(1f)) {
-                        showModeMenu = false
-                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-                        if (granted) launchCamera() else cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                        ui.showModeMenu = false
+                        onRequestCamera()
                     }
                     ModeTile(R.drawable.ic_image, "Photo", VenomColors.CyanAccent.copy(alpha = 0.14f), VenomColors.CyanAccent.copy(alpha = 0.35f), VenomColors.CyanAccent, Modifier.weight(1f)) {
-                        imagePicker.launch("image/*")
+                        onPickPhoto()
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ModeTile(R.drawable.ic_attach_file, "File/PDF", VenomColors.EmeraldAccent.copy(alpha = 0.14f), VenomColors.EmeraldAccent.copy(alpha = 0.35f), VenomColors.EmeraldAccent, Modifier.weight(1f)) {
-                        filePicker.launch(arrayOf("*/*"))
+                        onPickFile()
                     }
                     ModeTile(R.drawable.ic_bolt, "Macros", VenomColors.VioletAccent.copy(alpha = 0.14f), VenomColors.VioletAccent.copy(alpha = 0.35f), VenomColors.VioletAccent, Modifier.weight(1f)) {
-                        showModeMenu = false
-                        showMacrosRow = !showMacrosRow
+                        ui.showModeMenu = false
+                        ui.showMacrosRow = !ui.showMacrosRow
                     }
                 }
             }
         }
 
         // Quick Macros Strip
-        AnimatedVisibility(visible = showMacrosRow && taskState.config.macros.isNotEmpty()) {
+        AnimatedVisibility(visible = ui.showMacrosRow && taskState.config.macros.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1631,7 +1942,7 @@ fun TasksTabBody(
                             .background(ClayColors.UserBubbleSky)
                             .border(1.dp, ClayColors.AccentBlue.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                             .clickable {
-                                showMacrosRow = false
+                                ui.showMacrosRow = false
                                 onRunMacro(macro)
                             }
                             .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -1683,15 +1994,15 @@ fun TasksTabBody(
             }
         }
 
-        if (isProcessingAttachment) {
+        if (ui.isProcessingAttachment) {
             Text("Preparing file...", style = MaterialTheme.typography.labelSmall, color = ClayColors.TextMuted, modifier = Modifier.padding(bottom = 4.dp))
         }
-        attachNotice?.takeIf { it.isNotBlank() }?.let { msg ->
+        ui.attachNotice?.takeIf { it.isNotBlank() }?.let { msg ->
             Text(msg, style = MaterialTheme.typography.labelSmall, color = Color(0xFFEF4444), modifier = Modifier.padding(bottom = 4.dp))
         }
 
         // Pending Attachments Strip
-        if (pendingAttachments.isNotEmpty()) {
+        if (ui.pendingAttachments.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1699,7 +2010,7 @@ fun TasksTabBody(
                     .padding(bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                pendingAttachments.forEachIndexed { idx, att ->
+                ui.pendingAttachments.forEachIndexed { idx, att ->
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
@@ -1729,7 +2040,7 @@ fun TasksTabBody(
                             modifier = Modifier
                                 .size(14.dp)
                                 .clickable {
-                                    pendingAttachments = pendingAttachments.filterIndexed { i, _ -> i != idx }
+                                    ui.pendingAttachments = ui.pendingAttachments.filterIndexed { i, _ -> i != idx }
                                 }
                         )
                     }
@@ -1738,7 +2049,7 @@ fun TasksTabBody(
         }
 
         // Phase 3: Direct `/` Slash Command Picker (Termux Agy CLI Parity)
-        val trimmedSlash = inputText.trimStart()
+        val trimmedSlash = ui.inputText.trimStart()
         val showSlashMenu = trimmedSlash.startsWith("/") && !trimmedSlash.contains(" ")
         if (showSlashMenu) {
             val slashCommands = listOf(
@@ -1769,7 +2080,7 @@ fun TasksTabBody(
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(VenomColors.GlassFillStrong)
                                 .clickable {
-                                    inputText = ""
+                                    ui.inputText = ""
                                     when (action) {
                                         "models" -> {
                                             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus { st ->
@@ -1782,7 +2093,7 @@ fun TasksTabBody(
                                                 onFeedback(st.quotaText.ifBlank { "Quota synced (${st.models.size} models active)." })
                                             }
                                         }
-                                        "sessions" -> showSessionsModal = true
+                                        "sessions" -> ui.showSessionsModal = true
                                         "settings" -> onOpenTaskSettings()
                                         "clean" -> {
                                             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.cleanAgyConversations { msg ->
@@ -1822,7 +2133,7 @@ fun TasksTabBody(
                 .background(ClayColors.SurfaceWhite)
                 .border(
                     width = 1.dp,
-                    color = if (isComposerFocused) TasksUiTokens.BorderFocus else TasksUiTokens.BorderSubtle,
+                    color = if (ui.isComposerFocused) TasksUiTokens.BorderFocus else TasksUiTokens.BorderSubtle,
                     shape = RoundedCornerShape(28.dp)
                 )
                 .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -1833,21 +2144,21 @@ fun TasksTabBody(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(if (showModeMenu) VenomColors.CyanAccent else ClayColors.SurfaceSoft)
-                    .clickable { showModeMenu = !showModeMenu },
+                    .background(if (ui.showModeMenu) VenomColors.CyanAccent else ClayColors.SurfaceSoft)
+                    .clickable { ui.showModeMenu = !ui.showModeMenu },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    painter = painterResource(id = if (showModeMenu) R.drawable.ic_close else R.drawable.ic_add),
-                    contentDescription = if (showModeMenu) "Close Menu" else "Attach or Mode",
-                    tint = if (showModeMenu) VenomColors.onAccent(VenomColors.CyanAccent) else VenomColors.TextPrimary,
+                    painter = painterResource(id = if (ui.showModeMenu) R.drawable.ic_close else R.drawable.ic_add),
+                    contentDescription = if (ui.showModeMenu) "Close Menu" else "Attach or Mode",
+                    tint = if (ui.showModeMenu) VenomColors.onAccent(VenomColors.CyanAccent) else VenomColors.TextPrimary,
                     modifier = Modifier.size(19.dp)
                 )
             }
 
             OutlinedTextField(
-                value = inputText,
-                onValueChange = { inputText = it },
+                value = ui.inputText,
+                onValueChange = { ui.inputText = it },
                 placeholder = {
                     Text(
                         text = if (taskState.inputMode == TaskInputMode.ASK_OR_TASK) "Ask anything or run a task..." else taskState.inputMode.placeholder,
@@ -1860,7 +2171,7 @@ fun TasksTabBody(
                 minLines = 1,
                 maxLines = 5,
                 shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.weight(1f).onFocusChanged { isComposerFocused = it.isFocused },
+                modifier = Modifier.weight(1f).onFocusChanged { ui.isComposerFocused = it.isFocused },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
@@ -1872,7 +2183,7 @@ fun TasksTabBody(
                 )
             )
 
-            val canSendNow = inputText.isNotBlank() || pendingAttachments.isNotEmpty()
+            val canSendNow = ui.inputText.isNotBlank() || ui.pendingAttachments.isNotEmpty()
             Box(
                 modifier = Modifier
                     .size(40.dp)
@@ -1885,12 +2196,12 @@ fun TasksTabBody(
                         }
                     )
                     .clickable {
-                        val txt = inputText.trim()
-                        if (txt.isNotBlank() || pendingAttachments.isNotEmpty()) {
-                            val toSend = pendingAttachments
-                            inputText = ""
-                            pendingAttachments = emptyList()
-                            showModeMenu = false
+                        val txt = ui.inputText.trim()
+                        if (txt.isNotBlank() || ui.pendingAttachments.isNotEmpty()) {
+                            val toSend = ui.pendingAttachments
+                            ui.inputText = ""
+                            ui.pendingAttachments = emptyList()
+                            ui.showModeMenu = false
                             val finalTxt = txt
                             onSubmitTask(finalTxt, toSend)
                         }
@@ -1905,41 +2216,51 @@ fun TasksTabBody(
                 )
             }
         }
-        } // end else (workspace ready & authenticated)
-    }
 
+}
+
+@Composable
+private fun TasksTabDrawerHost(
+    ui: TasksTabUiHolder,
+    taskState: TaskAgentUiState,
+    agyOnlineRoot: Boolean,
+    isVerifiedMasterAdmin: Boolean,
+    onOpenTaskSettings: () -> Unit,
+    onOpenAdminCenter: () -> Unit,
+    onFeedback: (String) -> Unit
+) {
     // Phase 1: 5-Category Theme-Native Left Slide-In Drawer Menu
     AgyDrawerOverlay(
-        visible = showHistoryDrawer,
+        visible = ui.showHistoryDrawer,
         taskState = taskState,
         agyOnline = agyOnlineRoot,
-        workspaceFileCount = workspaceSummary.totalFiles,
-        historySearchQuery = historySearchQuery,
-        sessionClockNowMs = sessionClockNowMs,
+        workspaceFileCount = ui.workspaceSummary.totalFiles,
+        ui.historySearchQuery = ui.historySearchQuery,
+        ui.sessionClockNowMs = ui.sessionClockNowMs,
         isVerifiedMasterAdmin = isVerifiedMasterAdmin,
-        drawerMenuSessionId = drawerMenuSessionId,
-        onDismiss = { showHistoryDrawer = false },
-        onHistorySearchChange = { historySearchQuery = it },
+        ui.drawerMenuSessionId = ui.drawerMenuSessionId,
+        onDismiss = { ui.showHistoryDrawer = false },
+        onHistorySearchChange = { ui.historySearchQuery = it },
         onNewTask = {
             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.createNewSession()
         },
         onSelectSession = { rec ->
             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.switchSession(rec.id)
         },
-        onOpenSessionMenu = { id -> drawerMenuSessionId = id },
-        onDismissSessionMenu = { drawerMenuSessionId = null },
+        onOpenSessionMenu = { id -> ui.drawerMenuSessionId = id },
+        onDismissSessionMenu = { ui.drawerMenuSessionId = null },
         onTogglePinSession = { rec ->
             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.togglePinSession(rec.id)
-            drawerMenuSessionId = null
+            ui.drawerMenuSessionId = null
         },
         onRenameSession = { rec ->
-            renameTargetSession = rec
-            renameDraftText = rec.title
-            drawerMenuSessionId = null
+            ui.renameTargetSession = rec
+            ui.renameDraftText = rec.title
+            ui.drawerMenuSessionId = null
         },
         onDeleteSession = { rec ->
-            pendingDeleteSession = rec
-            drawerMenuSessionId = null
+            ui.pendingDeleteSession = rec
+            ui.drawerMenuSessionId = null
         },
         onOpenSavedContext = {
             val count = taskState.codingMemories.size
@@ -1950,33 +2271,33 @@ fun TasksTabBody(
             }
         },
         onOpenProjectFiles = {
-            workspaceRefreshTick++
-            showBigWorkspaceModal = true
+            ui.workspaceRefreshTick++
+            ui.showBigWorkspaceModal = true
         },
         onOpenPendingDiffs = {
-            showInlineLogsExpanded = true
-            isRunningTerminalCmd = true
+            ui.showInlineLogsExpanded = true
+            ui.isRunningTerminalCmd = true
             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.runAgyCliCommand("git diff --stat") { out ->
-                appendTerminalOutput("$ git diff --stat\n$out")
-                isRunningTerminalCmd = false
+                ui.appendTerminalOutput("$ git diff --stat\n$out")
+                ui.isRunningTerminalCmd = false
             }
         },
         onOpenGitBranchStatus = {
-            showInlineLogsExpanded = true
-            isRunningTerminalCmd = true
+            ui.showInlineLogsExpanded = true
+            ui.isRunningTerminalCmd = true
             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.runAgyCliCommand("git status -sb") { out ->
-                appendTerminalOutput("$ git status -sb\n$out")
-                isRunningTerminalCmd = false
+                ui.appendTerminalOutput("$ git status -sb\n$out")
+                ui.isRunningTerminalCmd = false
             }
         },
         onOpenTestRunner = {
-            showTerminalDrawer = true
+            ui.showTerminalDrawer = true
         },
         onOpenAuthAction = {
-            if (!rootfsInstalledRoot) {
-                linuxSetupDismissed = false
+            if (!ui.rootfsInstalledRoot) {
+                ui.linuxSetupDismissed = false
             } else {
-                showAuthCardOverride = true
+                ui.showAuthCardOverride = true
             }
         },
         onSignOut = {
@@ -1985,17 +2306,30 @@ fun TasksTabBody(
             }
         },
         onOpenSafetySettings = onOpenTaskSettings,
-        onExpandLiveLogs = { showInlineLogsExpanded = true },
+        onExpandLiveLogs = { ui.showInlineLogsExpanded = true },
         onOpenAdminCenter = onOpenAdminCenter
     )
 
+
+}
+
+@Composable
+private fun TasksTabOverflowMenu(
+    ui: TasksTabUiHolder,
+    taskState: TaskAgentUiState,
+    activeModelRoot: String,
+    activeSessionRecRoot: com.venomai.free.taskagent.AgySessionRecord?,
+    isVerifiedMasterAdmin: Boolean,
+    onOpenTaskSettings: () -> Unit,
+    onClearTaskChat: () -> Unit
+) {
     // V2 Theme-Native Overflow Menu (Engine Info + Actions + Destructive Clear)
-    if (showOverflowMenu) {
+    if (ui.showOverflowMenu) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = if (VenomColors.isDarkMode) 0.42f else 0.22f))
-                .clickable { showOverflowMenu = false }
+                .clickable { ui.showOverflowMenu = false }
         ) {
             Column(
                 modifier = Modifier
@@ -2047,28 +2381,28 @@ fun TasksTabBody(
                     label = "Console",
                     iconRes = R.drawable.ic_bolt
                 ) {
-                    showOverflowMenu = false
-                    showTerminalDrawer = true
+                    ui.showOverflowMenu = false
+                    ui.showTerminalDrawer = true
                 }
                 OverflowMenuRow(
                     label = "Folder",
                     iconRes = R.drawable.ic_document
                 ) {
-                    showOverflowMenu = false
+                    ui.showOverflowMenu = false
                     val rec = activeSessionRecRoot
                     if (rec != null) {
-                        folderTargetSession = rec
-                        folderDraftText = rec.workspaceDir
+                        ui.folderTargetSession = rec
+                        ui.folderDraftText = rec.workspaceDir
                     }
                 }
                 OverflowMenuRow(
                     label = "Files",
                     iconRes = R.drawable.ic_document,
-                    badgeText = "${workspaceSummary.totalFiles}"
+                    badgeText = "${ui.workspaceSummary.totalFiles}"
                 ) {
-                    showOverflowMenu = false
-                    workspaceRefreshTick++
-                    showBigWorkspaceModal = true
+                    ui.showOverflowMenu = false
+                    ui.workspaceRefreshTick++
+                    ui.showBigWorkspaceModal = true
                 }
                 HorizontalDivider(color = TasksUiTokens.BorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
                 Text(
@@ -2082,16 +2416,16 @@ fun TasksTabBody(
                     label = "Settings (Agy Studio)",
                     iconRes = R.drawable.ic_settings
                 ) {
-                    showOverflowMenu = false
+                    ui.showOverflowMenu = false
                     onOpenTaskSettings()
                 }
                 OverflowMenuRow(
                     label = "Chat settings",
                     iconRes = R.drawable.ic_chat
                 ) {
-                    showOverflowMenu = false
+                    ui.showOverflowMenu = false
                     val rec = activeSessionRecRoot
-                    if (rec != null) modelTargetSession = rec else onOpenTaskSettings()
+                    if (rec != null) ui.modelTargetSession = rec else onOpenTaskSettings()
                 }
                 if (taskState.messages.isNotEmpty()) {
                     HorizontalDivider(color = TasksUiTokens.BorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
@@ -2100,7 +2434,7 @@ fun TasksTabBody(
                         iconRes = R.drawable.ic_trash,
                         isDestructive = true
                     ) {
-                        showOverflowMenu = false
+                        ui.showOverflowMenu = false
                         onClearTaskChat()
                     }
                 }
@@ -2108,56 +2442,7 @@ fun TasksTabBody(
         }
     }
 
-    } // End root Box
 
-    // Full-screen Media/File Preview, Download, Info & AI Modify Modal
-    val activeArt = previewArtifact
-    if (activeArt != null) {
-        TaskArtifactPreviewDialog(
-            artifact = activeArt,
-            onDismiss = { previewArtifact = null },
-            onFeedback = onFeedback,
-            onRegeneratePrompt = onRegenerateMedia,
-            onModifyFileWithAi = onModifyFileWithAi,
-            engineLabel = if (taskState.config.primaryProvider == com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI) "Antigravity CLI" else taskState.config.primaryProvider.displayName,
-            modelLabel = activeModelRoot,
-            effortLabel = activeSessionRecRoot?.effort?.takeIf { it.isNotBlank() },
-            modeLabel = taskState.inputMode.name.takeIf { it.isNotBlank() },
-            onSendImageStudioTask = { instruction, paths ->
-                scope.launch {
-                    val atts = withContext(Dispatchers.IO) {
-                        paths.mapNotNull { pathStr ->
-                            val f = File(pathStr)
-                            if (f.exists() && f.isFile) {
-                                val bytes = f.readBytes()
-                                ChatAttachment(
-                                    displayName = f.name,
-                                    mimeType = if (f.extension.equals("png", true)) "image/png" else "image/jpeg",
-                                    base64Data = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),
-                                    isImage = true,
-                                    sizeBytes = f.length(),
-                                    localFilePath = f.absolutePath
-                                )
-                            } else null
-                        }
-                    }
-                    onSubmitTask(instruction, atts)
-                }
-            }
-        )
-    }
-
-    val activeInfoArt = infoArtifact
-    if (activeInfoArt != null) {
-        TaskArtifactInfoDialog(
-            artifact = activeInfoArt,
-            engineLabel = if (taskState.config.primaryProvider == com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI) "Antigravity CLI" else taskState.config.primaryProvider.displayName,
-            modelLabel = activeModelRoot,
-            effortLabel = activeSessionRecRoot?.effort?.takeIf { it.isNotBlank() },
-            modeLabel = taskState.inputMode.name.takeIf { it.isNotBlank() },
-            onDismiss = { infoArtifact = null }
-        )
-    }
 }
 
 @Composable
@@ -3423,73 +3708,15 @@ private fun GeminiThinkingTimelineCard(
 
             // Expanded view: Live elapsed timer (hidden in main row!) + real timeline steps
             AnimatedVisibility(visible = expanded) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 12.dp, top = 0.dp, end = 12.dp, bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    HorizontalDivider(color = Color(0x12FFFFFF))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (isRunning) "Elapsed $elapsedText" else "$totalSteps step${if (totalSteps == 1) "" else "s"}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp
-                            ),
-                            color = TasksUiTokens.TextMuted
-                        )
-                        if (onDetails != null) {
-                            Text(
-                                text = "Open console",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TasksUiTokens.AccentSubtle,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.clickable(onClick = onDetails)
-                            )
-                        }
-                    }
-                    steps.forEachIndexed { idx, step ->
-                        val isLastItem = idx == steps.lastIndex && !isRunning && liveWorkSteps.isEmpty()
-                        val isHighlight = !isRunning && idx == steps.lastIndex
-                        GeminiTimelineRow(
-                            label = formatFriendlyTimelineStep(step),
-                            iconType = step.toolName ?: "cmd",
-                            isActive = false,
-                            isHighlight = isHighlight,
-                            isError = step.isError,
-                            showConnectorBelow = !isLastItem
-                        )
-                    }
-                    liveWorkSteps.forEachIndexed { idx, ls ->
-                        val isLastLive = idx == liveWorkSteps.lastIndex
-                        val displayLine = if (ls.detail.isNotBlank() && !ls.title.contains(ls.detail)) {
-                            "${ls.title} — ${ls.detail}"
-                        } else ls.title
-                        GeminiTimelineRow(
-                            label = displayLine,
-                            iconType = ls.icon,
-                            isActive = isRunning && isLastLive,
-                            isHighlight = isLastLive,
-                            isError = ls.icon == "error",
-                            showConnectorBelow = !isLastLive
-                        )
-                    }
-                    if (isRunning && liveWorkSteps.isEmpty() && !activeStepLabel.isNullOrBlank()) {
-                        GeminiTimelineRow(
-                            label = activeStepLabel,
-                            iconType = "think",
-                            isActive = true,
-                            isHighlight = true,
-                            isError = false,
-                            showConnectorBelow = false
-                        )
-                    }
-                }
+                GeminiThinkingExpandedBody(
+                    steps = steps,
+                    isRunning = isRunning,
+                    activeStepLabel = activeStepLabel,
+                    liveWorkSteps = liveWorkSteps,
+                    elapsedText = elapsedText,
+                    totalSteps = totalSteps,
+                    onDetails = onDetails
+                )
             }
         }
 
@@ -3521,6 +3748,80 @@ private fun GeminiThinkingTimelineCard(
                     size = Size(bandW, size.height)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun GeminiThinkingExpandedBody(
+    steps: List<TaskChatMessage>,
+    isRunning: Boolean,
+    activeStepLabel: String?,
+    liveWorkSteps: List<com.venomai.free.taskagent.LiveWorkStep>,
+    elapsedText: String,
+    totalSteps: Int,
+    onDetails: (() -> Unit)?
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, top = 0.dp, end = 12.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        HorizontalDivider(color = Color(0x12FFFFFF))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (isRunning) "Elapsed $elapsedText" else "$totalSteps step${if (totalSteps == 1) "" else "s"}",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
+                color = TasksUiTokens.TextMuted
+            )
+            if (onDetails != null) {
+                Text(
+                    text = "Open console",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TasksUiTokens.AccentSubtle,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clickable(onClick = onDetails)
+                )
+            }
+        }
+        steps.forEachIndexed { idx, step ->
+            val isLastItem = idx == steps.lastIndex && !isRunning && liveWorkSteps.isEmpty()
+            val isHighlight = !isRunning && idx == steps.lastIndex
+            GeminiTimelineRow(
+                label = formatFriendlyTimelineStep(step),
+                iconType = step.toolName ?: "cmd",
+                isActive = false,
+                isHighlight = isHighlight,
+                isError = step.isError,
+                showConnectorBelow = !isLastItem
+            )
+        }
+        liveWorkSteps.forEachIndexed { idx, ls ->
+            val isLastLive = idx == liveWorkSteps.lastIndex
+            val displayLine = if (ls.detail.isNotBlank() && !ls.title.contains(ls.detail)) "${ls.title} — ${ls.detail}" else ls.title
+            GeminiTimelineRow(
+                label = displayLine,
+                iconType = ls.icon,
+                isActive = isRunning && isLastLive,
+                isHighlight = isLastLive,
+                isError = ls.icon == "error",
+                showConnectorBelow = !isLastLive
+            )
+        }
+        if (isRunning && liveWorkSteps.isEmpty() && !activeStepLabel.isNullOrBlank()) {
+            GeminiTimelineRow(
+                label = activeStepLabel,
+                iconType = "think",
+                isActive = true,
+                isHighlight = true,
+                isError = false,
+                showConnectorBelow = false
+            )
         }
     }
 }
