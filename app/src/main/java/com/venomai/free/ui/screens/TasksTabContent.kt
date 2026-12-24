@@ -372,6 +372,7 @@ fun TasksTabBody(
                         onPickPhoto = onPickPhoto,
                         onPickFile = onPickFile,
                         onRequestCamera = onRequestCamera,
+                        onOpenTaskSettings = onOpenTaskSettings,
                         onFeedback = onFeedback,
                         modifier = Modifier.weight(1f)
                     )
@@ -1433,6 +1434,7 @@ private fun TasksTabWorkspaceContent(
     onPickPhoto: () -> Unit,
     onPickFile: () -> Unit,
     onRequestCamera: () -> Unit,
+    onOpenTaskSettings: () -> Unit,
     onFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1521,6 +1523,7 @@ private fun TasksTabWorkspaceContent(
             onPickPhoto = onPickPhoto,
             onPickFile = onPickFile,
             onRequestCamera = onRequestCamera,
+            onOpenTaskSettings = onOpenTaskSettings,
             onFeedback = onFeedback
         )
     }
@@ -1891,6 +1894,7 @@ private fun TasksTabComposerSection(
     onPickPhoto: () -> Unit,
     onPickFile: () -> Unit,
     onRequestCamera: () -> Unit,
+    onOpenTaskSettings: () -> Unit,
     onFeedback: (String) -> Unit
 ) {
         Spacer(modifier = Modifier.height(8.dp))
@@ -2235,10 +2239,10 @@ private fun TasksTabDrawerHost(
         taskState = taskState,
         agyOnline = agyOnlineRoot,
         workspaceFileCount = ui.workspaceSummary.totalFiles,
-        ui.historySearchQuery = ui.historySearchQuery,
-        ui.sessionClockNowMs = ui.sessionClockNowMs,
+        historySearchQuery = ui.historySearchQuery,
+        sessionClockNowMs = ui.sessionClockNowMs,
         isVerifiedMasterAdmin = isVerifiedMasterAdmin,
-        ui.drawerMenuSessionId = ui.drawerMenuSessionId,
+        drawerMenuSessionId = ui.drawerMenuSessionId,
         onDismiss = { ui.showHistoryDrawer = false },
         onHistorySearchChange = { ui.historySearchQuery = it },
         onNewTask = {
