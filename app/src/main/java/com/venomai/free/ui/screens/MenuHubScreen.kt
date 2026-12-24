@@ -132,6 +132,7 @@ fun MenuHubScreen(
     val flags = uiState.rtdbState.snapshot.featureFlags
     val isAdminUnlimited = uiState.licenseState.isAdminLicense() || uiState.currentEntitlements().isAdminUnlimited
 
+    androidx.compose.runtime.key(activeCategory?.id ?: "menu_hub_root") {
     SectionScaffold(
         title = activeCategory?.title ?: "Command Modules",
         subtitle = activeCategory?.subtitle ?: "Dedicated production sections & upgrade hub",
@@ -577,5 +578,6 @@ fun MenuHubScreen(
         }
 
         Spacer(modifier = Modifier.height(116.dp))
+    }
     }
 }

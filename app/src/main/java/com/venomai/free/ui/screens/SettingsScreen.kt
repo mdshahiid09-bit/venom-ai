@@ -184,6 +184,7 @@ fun SettingsScreen(
         VenomCategoryHubState.settingsCategoryId = null
     }
 
+    androidx.compose.runtime.key(activeCategory?.id ?: "settings_hub_root") {
     SectionScaffold(
         title = activeCategory?.title ?: "Settings",
         subtitle = activeCategory?.subtitle ?: "Configure voice, API key, memory & automation",
@@ -691,5 +692,6 @@ fun SettingsScreen(
                 }
             }
         }
+    }
     }
 }
