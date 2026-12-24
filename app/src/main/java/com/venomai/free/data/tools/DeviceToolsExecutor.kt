@@ -1298,6 +1298,13 @@ class DeviceToolsExecutor(
     private suspend fun executeSetTorch(args: JsonObject): ToolExecutionResult {
         val turnOn = args["on"]?.jsonPrimitive?.booleanOrNull
             ?: args["enabled"]?.jsonPrimitive?.booleanOrNull
+            ?: args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()?.let { act ->
+                when {
+                    act in setOf("off", "false", "0", "disable", "band", "stop") -> false
+                    act in setOf("on", "true", "1", "enable", "chalu", "start") -> true
+                    else -> null
+                }
+            }
             ?: true
         // Belt-and-suspenders guard: never fire flashlight before a pending delayed multi-step wait expires
         val waitedMs = com.venomai.free.automation.TimedActionSchedulerEngine.pendingDelayGuard.awaitIfPending(
