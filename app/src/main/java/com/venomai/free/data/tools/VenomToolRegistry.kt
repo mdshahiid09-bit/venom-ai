@@ -422,7 +422,7 @@ class VenomToolRegistry(context: Context) {
                     ?: args["message"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 tags = args["tags"]?.jsonPrimitive?.contentOrNull.orEmpty()
             )
-            "search_notes" -> Phase7ProductivityMediaTools.searchVoiceNotes(
+            "search_notes", "list_notes" -> Phase7ProductivityMediaTools.searchVoiceNotes(
                 context = appContext,
                 query = args["query"]?.jsonPrimitive?.contentOrNull.orEmpty()
             )

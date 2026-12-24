@@ -973,6 +973,92 @@ class GeminiLiveClient(
 
         fun buildDeviceAndMemoryDeclarations(): List<JsonObject> = listOf(
             buildJsonObject {
+                put("name", "set_alarm")
+                put("description", "Set a real alarm in Venom Clock Studio whenever the user asks to set an alarm (e.g. 7 AM, 6:30 PM, subah 5 baje). Call directly.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("hour", buildJsonObject {
+                            put("type", "INTEGER")
+                            put("description", "24-hour clock hour (0-23)")
+                        })
+                        put("minute", buildJsonObject {
+                            put("type", "INTEGER")
+                            put("description", "Minute (0-59)")
+                        })
+                        put("label", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Short alarm label/purpose")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("hour")); add(JsonPrimitive("minute")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "set_timer")
+                put("description", "Start a real countdown timer in Venom Clock Studio (e.g. 10 seconds, 5 minutes, 1 hour). Call directly.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("seconds", buildJsonObject {
+                            put("type", "INTEGER")
+                            put("description", "Timer duration in seconds")
+                        })
+                        put("minutes", buildJsonObject {
+                            put("type", "INTEGER")
+                            put("description", "Timer duration in minutes (optional)")
+                        })
+                        put("label", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Short timer label")
+                        })
+                    })
+                })
+            },
+            buildJsonObject {
+                put("name", "add_note")
+                put("description", "Save a real note inside Venom Notes whenever the user asks to note/save/write down something. Call directly.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("title", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Short title for the note")
+                        })
+                        put("content", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Full note text content")
+                        })
+                        put("tags", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Optional comma-separated tags")
+                        })
+                    })
+                    put("required", buildJsonArray { add(JsonPrimitive("content")) })
+                })
+            },
+            buildJsonObject {
+                put("name", "search_notes")
+                put("description", "Search saved notes in Venom Notes by keyword or topic. Call directly.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("query", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Search keyword (leave empty to list recent notes)")
+                        })
+                    })
+                })
+            },
+            buildJsonObject {
+                put("name", "list_notes")
+                put("description", "List all recent saved notes from Venom Notes. Call directly when user asks to show or read their notes.")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {})
+                })
+            },
+            buildJsonObject {
                 put("name", "set_torch")
                 put("description", "Turn the phone rear camera torch / flashlight / light on or off whenever the user asks.")
                 put("parameters", buildJsonObject {
