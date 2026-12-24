@@ -36,6 +36,17 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.DisposableEffect
@@ -102,11 +113,36 @@ fun SectionScaffold(
     onBack: (() -> Unit)? = null,
     extraBottomPadding: androidx.compose.ui.unit.Dp = 16.dp,
     scrollKey: String = title,
+    smoothReturnToTop: Boolean = false,
+    onSmoothReturnHandled: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit
 ) {
     val scrollState = rememberScrollState(initial = SectionScrollRegistry.get(scrollKey))
+    val scope = rememberCoroutineScope()
+    var autoScrollJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(smoothReturnToTop) {
+        if (smoothReturnToTop) {
+            onSmoothReturnHandled()
+            androidx.compose.runtime.withFrameNanos { }
+            if (SmoothReturnScrollPolicy.shouldAutoScrollToTop(scrollState.value, scrollState.maxValue)) {
+                autoScrollJob?.cancel()
+                autoScrollJob = scope.launch {
+                    scrollState.animateScrollTo(
+                        value = 0,
+                        animationSpec = tween(
+                            durationMillis = SmoothReturnScrollPolicy.DURATION_MS,
+                            easing = FastOutSlowInEasing
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     DisposableEffect(scrollKey) {
         onDispose {
+            autoScrollJob?.cancel()
             SectionScrollRegistry.put(scrollKey, scrollState.value)
         }
     }
@@ -115,6 +151,15 @@ fun SectionScaffold(
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                        autoScrollJob?.cancel()
+                        autoScrollJob = null
+                    }
+                }
+            }
             .verticalScroll(scrollState)
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)

@@ -126,7 +126,7 @@ fun MenuHubScreen(
     val activeCategory = categories.firstOrNull { it.id == selectedCategoryId }
 
     BackHandler(enabled = activeCategory != null) {
-        VenomCategoryHubState.menuCategoryId = null
+        VenomCategoryHubState.returnToMenuHub()
     }
 
     val flags = uiState.rtdbState.snapshot.featureFlags
@@ -137,11 +137,13 @@ fun MenuHubScreen(
         title = activeCategory?.title ?: "Command Modules",
         subtitle = activeCategory?.subtitle ?: "Dedicated production sections & upgrade hub",
         onBack = if (activeCategory != null) {
-            { VenomCategoryHubState.menuCategoryId = null }
+            { VenomCategoryHubState.returnToMenuHub() }
         } else {
             onBack
         },
-        extraBottomPadding = extraBottomPadding
+        extraBottomPadding = extraBottomPadding,
+        smoothReturnToTop = activeCategory == null && VenomCategoryHubState.pendingMenuSmoothTop,
+        onSmoothReturnHandled = { VenomCategoryHubState.pendingMenuSmoothTop = false }
     ) {
         if (activeCategory == null) {
             VenomSectionHeroBanner(

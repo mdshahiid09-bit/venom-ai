@@ -181,7 +181,7 @@ fun SettingsScreen(
     val activeCategory = categories.firstOrNull { it.id == selectedCategoryId }
 
     BackHandler(enabled = activeCategory != null) {
-        VenomCategoryHubState.settingsCategoryId = null
+        VenomCategoryHubState.returnToSettingsHub()
     }
 
     androidx.compose.runtime.key(activeCategory?.id ?: "settings_hub_root") {
@@ -189,10 +189,12 @@ fun SettingsScreen(
         title = activeCategory?.title ?: "Settings",
         subtitle = activeCategory?.subtitle ?: "Configure voice, API key, memory & automation",
         onBack = if (activeCategory != null) {
-            { VenomCategoryHubState.settingsCategoryId = null }
+            { VenomCategoryHubState.returnToSettingsHub() }
         } else {
             onBack
-        }
+        },
+        smoothReturnToTop = activeCategory == null && VenomCategoryHubState.pendingSettingsSmoothTop,
+        onSmoothReturnHandled = { VenomCategoryHubState.pendingSettingsSmoothTop = false }
     ) {
         if (activeCategory == null) {
             categories.forEach { category ->
