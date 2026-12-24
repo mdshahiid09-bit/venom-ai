@@ -207,7 +207,7 @@ class GeminiLiveClient(
 
     private fun buildTools(includeGoogleSearch: Boolean = true): JsonArray = buildAllToolsJsonArray(includeGoogleSearch)
 
-    private fun buildSetupPayload(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String>, userProfile: UserPersonalProfile, customInstructions: GlobalCustomInstructionsConfig, girlfriendMode: GirlfriendModeConfig, licenseState: CustomerLicenseState, supportLinks: RemoteSupportLinks, freePlanPolicy: RemoteFreePlanPolicy, adminDiagnosticContext: String, plans: List<com.venomai.free.data.remote.RemotePlanCatalogItem>, featureFlags: com.venomai.free.data.remote.RemoteFeatureFlags, appName: String = com.venomai.free.config.DeveloperIdentity.APP_NAME, developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME, includeGoogleSearch: Boolean = true, compatSetupMode: Boolean = false, pastSessionsDigest: String = ""): String {
+    internal fun buildSetupPayload(settings: VenomSettings, memories: List<MemoryEntry>, recentContext: List<String> = emptyList(), userProfile: UserPersonalProfile = UserPersonalProfile(), customInstructions: GlobalCustomInstructionsConfig = GlobalCustomInstructionsConfig(), girlfriendMode: GirlfriendModeConfig = GirlfriendModeConfig(), licenseState: CustomerLicenseState = CustomerLicenseState(), supportLinks: RemoteSupportLinks = RemoteSupportLinks(), freePlanPolicy: RemoteFreePlanPolicy = RemoteFreePlanPolicy(), adminDiagnosticContext: String = "", plans: List<com.venomai.free.data.remote.RemotePlanCatalogItem> = emptyList(), featureFlags: com.venomai.free.data.remote.RemoteFeatureFlags = com.venomai.free.data.remote.RemoteFeatureFlags(), appName: String = com.venomai.free.config.DeveloperIdentity.APP_NAME, developerName: String = com.venomai.free.config.DeveloperIdentity.DEVELOPER_NAME, includeGoogleSearch: Boolean = true, compatSetupMode: Boolean = false, pastSessionsDigest: String = ""): String {
         val cleanModelId = VenomPresets.normalizeCustomModelId(settings.modelId)
             .ifBlank { DEFAULT_STABLE_LIVE_MODEL }
         activeModelId = cleanModelId
@@ -342,6 +342,14 @@ class GeminiLiveClient(
                     "Only refuse if status proves Free plan, toggle OFF, not enabled/selected, or Privacy Lock ON. " +
                     "When asked to write/reply/translate/type on screen (WhatsApp/Notes/any app), call venom_keyboard_live_type or venom_keyboard_translate_type with manual Send only. " +
                     "NEVER pass conversational filler, greetings, or confirmations (like 'Haan main samajh gaya', 'Okay', 'Main likh raha hoon', 'Here is your message:') into the `text` parameter — put ONLY the exact clean message/note text inside `text`, and speak your short confirmation separately via voice audio."
+                val honestDirectiveAnchor = if (fullSystemPrompt.contains(HONEST_COMMAND_EXECUTION_DIRECTIVE)) {
+                    ""
+                } else {
+                    "\n\n$HONEST_COMMAND_EXECUTION_DIRECTIVE"
+                }
+                val cursorLiveRuleAnchor =
+                    "\n\n[LIVE VISUAL AI CURSOR — ALWAYS AVAILABLE]: When Screen Vision and Live Visual AI Cursor are ON, you DO control the live glowing neon mouse arrow on the phone screen via screen_action_tool. " +
+                    "If the user asks 'kya tum cursor hila sakti ho?', 'cursor idhar/udhar/left/right/up/down/center/circle/wave hila ke dikhao', 'corner pe le jao', or 'search par click karo', NEVER say you cannot move the cursor — IMMEDIATELY call screen_action_tool (actions: move_left, move_right, move_up, move_down, move_center, top_left, top_right, bottom_left, bottom_right, move_circle, move_to with x/y, tap, long_press, scroll, type, back) and answer honestly after it runs."
                 put("systemInstruction", buildJsonObject {
                     put("parts", buildJsonArray {
                         val finalLanguageLockAnchor = "\n\n[MANDATORY FINAL LANGUAGE LOCK — 100% ENFORCED]: " +
@@ -354,7 +362,7 @@ class GeminiLiveClient(
                             }) +
                             "If you hear lone foreign/noise words like 'qué', 'aló', 'gracias', or room chatter, stay completely silent. CRITICAL FEMALE GRAMMAR LOCK: You are ALWAYS female. In Hindi/Hinglish ALWAYS use ONLY feminine self-verbs: kar sakti hoon, karti hoon, kar rahi hoon, bol rahi hoon, dekh rahi hoon, sun rahi hoon, bata sakti hoon, samajh gayi, meri. Example: ALWAYS say Main aapki kya madad kar sakti hoon? — NEVER say kar sakta hoon, karta hoon, kar raha hoon, or samajh gaya! INDIAN PLACE-NAME PRONUNCIATION (STRICT): Pronounce every Indian state, district, and town cleanly using exact syllable stress — Bihar = bi-HAAR (बिहार, NEVER Bahar), Forbesganj = FORBS-ganj (फ़ोर्ब्सगंज, NEVER fobganj), Araria = a-RA-ri-ya (अररिया), Patna = PAT-na (पटना), Purnia = PUR-ni-ya (पूर्णिया), Katihar = ka-ti-HAAR (कटिहार), Kishanganj = ki-shan-GANJ (किशनगंज), Supaul = su-PAUL (सुपौल), Darbhanga = dar-BHAN-ga (दरभंगा), Bhagalpur = bha-gal-PUR (भागलपुर), Muzaffarpur = mu-zaf-far-PUR (मुज़फ्फरपुर), and clearly articulate all Indian -ganj/-pur/-garh/-nagar/-abad town endings. INSTANT WEATHER RULE: For weather questions (like Aaj ka mausam kaisa hai?), call the weather/location tool immediately and speak temperature + condition right away in 1 crisp female Hinglish sentence with ZERO filler delay." +
                             VoiceIdentityShieldPolicy.buildImmutableVoiceLockDirective(safeVoiceName, girlfriendMode.enabled)
-                        add(buildJsonObject { put("text", fullSystemPrompt + sessionClockAnchor + keyboardLiveRuleAnchor + com.venomai.free.guardian.HomeGuardianPolicy.SYSTEM_PROMPT_BLOCK + finalLanguageLockAnchor) })
+                        add(buildJsonObject { put("text", fullSystemPrompt + honestDirectiveAnchor + sessionClockAnchor + keyboardLiveRuleAnchor + cursorLiveRuleAnchor + com.venomai.free.guardian.HomeGuardianPolicy.SYSTEM_PROMPT_BLOCK + finalLanguageLockAnchor) })
                     })
                 })
                 val requiresNonBlockingTools = LiveModelCapabilities.requiresNonBlockingTools(

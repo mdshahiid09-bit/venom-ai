@@ -232,11 +232,15 @@ fun LiveCursorSettingsScreen(
                 onCheckedChange = { v -> CursorSettingsStore.update(context) { it.copy(tapRippleEnabled = v) } }
             )
             CursorToggleRow(
-                title = "Compact Status Pill",
-                subtitle = "Shows Thinking, Moving, Tapping, Scrolling, Paused",
-                checked = settings.statusPillEnabled,
+                title = "Status Pill (Optional)",
+                subtitle = "OFF by default for pure clean neon arrow",
+                checked = settings.statusPillEnabled && !settings.pureArrowOnly,
                 enabled = hasAccess,
-                onCheckedChange = { v -> CursorSettingsStore.update(context) { it.copy(statusPillEnabled = v) } }
+                onCheckedChange = { v ->
+                    CursorSettingsStore.update(context) {
+                        it.copy(statusPillEnabled = v, pureArrowOnly = !v)
+                    }
+                }
             )
         }
 
@@ -261,8 +265,8 @@ fun LiveCursorSettingsScreen(
                 onCheckedChange = { v -> CursorSettingsStore.update(context) { it.copy(manualTouchAutoPause = v) } }
             )
             LockedSafetyRow(
-                title = "Banking / UPI / OTP Warning & Pause",
-                subtitle = "Locked ON — amber/red warning pill + pauses gestures"
+                title = "Banking / UPI / OTP Guard",
+                subtitle = "Locked ON — amber/red arrow glow + pauses gestures"
             )
             LockedSafetyRow(
                 title = "Confirm Send / Pay / Delete / Uninstall",

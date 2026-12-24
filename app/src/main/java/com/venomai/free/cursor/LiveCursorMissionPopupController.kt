@@ -203,6 +203,11 @@ object LiveCursorMissionPopupController {
     }
 
     private fun attachIfNeeded(appCtx: Context) {
+        // Pure clean neon arrow mode (default): NEVER auto-show overlapping popup card.
+        if (!CursorSettingsStore.init(appCtx).showMissionPopup) {
+            detach()
+            return
+        }
         if (!canDrawOverlay(appCtx)) return
         mainHandler.post {
             val existing = popupView

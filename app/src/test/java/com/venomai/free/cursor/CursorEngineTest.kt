@@ -1,7 +1,22 @@
 package com.venomai.free.cursor
 
 import com.venomai.free.automation.VerifiedOutcomeType
+import com.venomai.free.brain.SystemPromptEngine
+import com.venomai.free.data.live.GeminiLiveClient
+import com.venomai.free.data.live.LiveFunctionCall
+import com.venomai.free.data.model.CustomerLicenseState
+import com.venomai.free.data.model.GirlfriendModeConfig
+import com.venomai.free.data.model.GlobalCustomInstructionsConfig
+import com.venomai.free.data.model.UserPersonalProfile
+import com.venomai.free.data.model.VenomSettings
+import com.venomai.free.data.remote.RemoteFeatureFlags
+import com.venomai.free.data.remote.RemoteFreePlanPolicy
+import com.venomai.free.data.remote.RemoteSupportLinks
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -9,6 +24,110 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CursorEngineTest {
+
+    private fun newDummyLiveClient(): GeminiLiveClient = GeminiLiveClient(
+        object : GeminiLiveClient.Listener {
+            override fun onSetupComplete(sessionId: Long, handshakeLatencyMs: Long) {}
+            override fun onAudioChunkReceived(sessionId: Long, responseId: String, chunkIndex: Int, pcmBytes: ByteArray) {}
+            override fun onInputTranscription(text: String) {}
+            override fun onOutputTranscription(text: String) {}
+            override fun onModelTextPart(text: String) {}
+            override fun onToolCalls(calls: List<LiveFunctionCall>) {}
+            override fun onInterrupted(sessionId: Long, responseId: String?) {}
+            override fun onTurnComplete(sessionId: Long, responseId: String?) {}
+            override fun onDisconnected(code: Int, reason: String) {}
+            override fun onError(message: String) {}
+        }
+    )
+
+    @Test
+    fun pureCleanArrowDefaultsHidePopupCardAndStatusPill() {
+        val defaults = CursorSettings()
+        assertTrue("pureArrowOnly must default true", defaults.pureArrowOnly)
+        assertFalse("statusPillEnabled must default false", defaults.statusPillEnabled)
+        assertFalse("showMissionPopup must default false", defaults.showMissionPopup)
+        assertTrue(defaults.bankingWarningLockedOn)
+        assertTrue(defaults.riskyActionConfirmLockedOn)
+    }
+
+    @Test
+    fun fastHumanGlideTimingAndOvershootEasingStayWithin180To280Ms() {
+        val shortDur = CursorPathPlanner.computeHumanGlideDurationMs(CursorPoint(100f, 100f), CursorPoint(180f, 140f))
+        val longDur = CursorPathPlanner.computeHumanGlideDurationMs(CursorPoint(60f, 80f), CursorPoint(1020f, 2200f))
+        assertTrue("Short glide must be >= 180ms: $shortDur", shortDur in 180L..280L)
+        assertTrue("Long glide must be <= 280ms: $longDur", longDur in 180L..280L)
+        assertEquals(CursorSpeedPreset.BALANCED.glideDurationMs, 230L)
+        assertEquals(180L, CursorSpeedPreset.FAST.glideDurationMs)
+        assertTrue(CursorPathPlanner.HUMAN_TAP_GESTURE_MS in 60L..100L)
+        assertTrue(CursorPathPlanner.HUMAN_SCROLL_DRAG_MS in 220L..320L)
+        assertTrue(CursorPathPlanner.HUMAN_VERIFY_SETTLE_MS in 200L..320L)
+
+        // Slight natural overshoot mid-curve settling exactly at 1.0f
+        assertEquals(0f, CursorPathPlanner.easeHumanOvershoot(0f), 0.001f)
+        assertEquals(1f, CursorPathPlanner.easeHumanOvershoot(1f), 0.001f)
+        assertTrue(CursorPathPlanner.easeHumanOvershoot(0.8f) > 0.99f)
+    }
+
+    @Test
+    fun freeCursorMoveCommandsComputeValidClampedPathsWithoutAccidentalClicks() {
+        val cur = CursorPoint(540f, 1200f)
+        val commands = listOf(
+            "move_left", "move_right", "move_up", "move_down", "move_center",
+            "top_left", "top_right", "bottom_left", "bottom_right", "move_circle", "wave", "demo"
+        )
+        commands.forEach { cmd ->
+            val pts = CursorPathPlanner.resolveFreeMoveWaypoints(cmd, cur, 1080, 2400)
+            assertTrue("Expected waypoints for '$cmd'", pts.isNotEmpty())
+            pts.forEach { pt ->
+                assertTrue("x out of bounds for '$cmd': ${pt.x}", pt.x in CursorPathPlanner.MIN_MARGIN_PX..(1080f - CursorPathPlanner.MIN_MARGIN_PX))
+                assertTrue("y out of bounds for '$cmd': ${pt.y}", pt.y in CursorPathPlanner.MIN_MARGIN_PX..(2400f - CursorPathPlanner.MIN_MARGIN_PX))
+            }
+        }
+        assertEquals(5, CursorPathPlanner.resolveFreeMoveWaypoints("circle", cur, 1080, 2400).size)
+    }
+
+    @Test
+    fun normalAndGirlfriendPromptsRetainCursorAwarenessAndFullHonestDirective() {
+        val client = newDummyLiveClient()
+        val scenarios = listOf(
+            Triple("normal-compact-3.8", VenomSettings(modelId = "gemini-3.8-live"), GirlfriendModeConfig(enabled = false)),
+            Triple("gf-compact-3.8", VenomSettings(modelId = "gemini-3.8-live"), GirlfriendModeConfig(enabled = true, companionName = "Rani", addressUserAs = "Baby")),
+            Triple("gf-full-2.5", VenomSettings(modelId = "gemini-2.5-flash-native-audio-preview-12-2025"), GirlfriendModeConfig(enabled = true, companionName = "Rani", addressUserAs = "Baby"))
+        )
+        scenarios.forEach { (label, settings, gf) ->
+            val raw = client.buildSetupPayload(
+                settings = settings,
+                memories = emptyList(),
+                recentContext = emptyList(),
+                userProfile = UserPersonalProfile(gender = "Male"),
+                customInstructions = GlobalCustomInstructionsConfig(),
+                girlfriendMode = gf,
+                licenseState = CustomerLicenseState(),
+                supportLinks = RemoteSupportLinks(),
+                freePlanPolicy = RemoteFreePlanPolicy(),
+                adminDiagnosticContext = "",
+                plans = emptyList(),
+                featureFlags = RemoteFeatureFlags()
+            )
+            val setup = Json.parseToJsonElement(raw).jsonObject["setup"]!!.jsonObject
+            val sysText = setup["systemInstruction"]!!.jsonObject["parts"]!!.jsonArray
+                .joinToString("\n") { it.jsonObject["text"]!!.jsonPrimitive.content }
+
+            assertTrue("[$label] must include LIVE VISUAL AI CURSOR awareness", sysText.contains("LIVE VISUAL AI CURSOR"))
+            assertTrue("[$label] must mention move_circle", sysText.contains("move_circle"))
+            assertTrue("[$label] must retain FULL HONEST_COMMAND_EXECUTION_DIRECTIVE without truncation", sysText.contains(GeminiLiveClient.HONEST_COMMAND_EXECUTION_DIRECTIVE))
+        }
+
+        // Verify SystemPromptEngine preserves both cursor awareness and 'main kar rahi hoon'
+        val sp = SystemPromptEngine().assemble(
+            settings = VenomSettings(preferredLanguageId = "hinglish"),
+            memories = emptyList(),
+            recentContext = emptyList(),
+            userProfile = UserPersonalProfile(gender = "Boy")
+        )
+        assertTrue(sp.contains("main kar rahi hoon"))
+        assertTrue(sp.contains("LIVE VISUAL AI CURSOR"))
+    }
 
     @Test
     fun desktopArrowHotspotAlignsExactTipAndClampsBoundsAcrossOrientationSwap() {

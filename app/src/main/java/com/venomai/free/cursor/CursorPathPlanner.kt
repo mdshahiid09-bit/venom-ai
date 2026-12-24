@@ -15,6 +15,11 @@ object CursorPathPlanner {
     const val STEP_TIMEOUT_MS = 8_000L
     const val TASK_TIMEOUT_MS = 60_000L
     const val MIN_MARGIN_PX = 24f
+    const val HUMAN_GLIDE_MIN_MS = 180L
+    const val HUMAN_GLIDE_MAX_MS = 280L
+    const val HUMAN_TAP_GESTURE_MS = 75L
+    const val HUMAN_SCROLL_DRAG_MS = 260L
+    const val HUMAN_VERIFY_SETTLE_MS = 240L
 
     private val emergencyStopPhrases = listOf(
         "ruko",
@@ -143,6 +148,75 @@ object CursorPathPlanner {
         }
     }
 
+    /**
+     * Smooth human mouse easing with slight natural micro-overshoot before settling exactly at 1.0f.
+     */
+    fun easeHumanOvershoot(tRaw: Float): Float {
+        val t = tRaw.coerceIn(0f, 1f)
+        if (t == 0f || t == 1f) return t
+        val c1 = 0.85f
+        val c3 = c1 + 1f
+        val tm1 = t - 1f
+        return (1f + c3 * tm1 * tm1 * tm1 + c1 * tm1 * tm1).coerceIn(0f, 1.06f)
+    }
+
+    /**
+     * Distance-scaled human mouse glide duration clamped to [180..280]ms for snappy Balanced speed.
+     */
+    fun computeHumanGlideDurationMs(
+        start: CursorPoint,
+        end: CursorPoint,
+        baseDurationMs: Long = CursorSpeedPreset.BALANCED.glideDurationMs
+    ): Long {
+        if (baseDurationMs > HUMAN_GLIDE_MAX_MS) return baseDurationMs
+        val dist = hypot(end.x - start.x, end.y - start.y)
+        val scaled = HUMAN_GLIDE_MIN_MS + (dist / 12f).toLong()
+        return scaled.coerceIn(HUMAN_GLIDE_MIN_MS, HUMAN_GLIDE_MAX_MS)
+    }
+
+    /**
+     * Resolves safe, screen-clamped free cursor movement waypoints (zero accidental taps).
+     */
+    fun resolveFreeMoveWaypoints(
+        command: String,
+        current: CursorPoint,
+        screenWidthPx: Int,
+        screenHeightPx: Int
+    ): List<CursorPoint> {
+        val w = screenWidthPx.coerceAtLeast(200).toFloat()
+        val h = screenHeightPx.coerceAtLeast(200).toFloat()
+        fun pt(fx: Float, fy: Float) = clampToBounds(CursorPoint(w * fx, h * fy), screenWidthPx, screenHeightPx)
+
+        val norm = command.trim().lowercase().replace(" ", "_")
+        return when {
+            norm in setOf("move_left", "left") -> listOf(
+                clampToBounds(CursorPoint((current.x - w * 0.30f), current.y), screenWidthPx, screenHeightPx)
+            )
+            norm in setOf("move_right", "right") -> listOf(
+                clampToBounds(CursorPoint((current.x + w * 0.30f), current.y), screenWidthPx, screenHeightPx)
+            )
+            norm in setOf("move_up", "up") -> listOf(
+                clampToBounds(CursorPoint(current.x, (current.y - h * 0.25f)), screenWidthPx, screenHeightPx)
+            )
+            norm in setOf("move_down", "down") -> listOf(
+                clampToBounds(CursorPoint(current.x, (current.y + h * 0.25f)), screenWidthPx, screenHeightPx)
+            )
+            norm in setOf("move_center", "center", "middle") -> listOf(pt(0.50f, 0.50f))
+            norm in setOf("top_left", "move_top_left") -> listOf(pt(0.14f, 0.14f))
+            norm in setOf("top_right", "move_top_right") -> listOf(pt(0.86f, 0.14f))
+            norm in setOf("bottom_left", "move_bottom_left") -> listOf(pt(0.14f, 0.84f))
+            norm in setOf("bottom_right", "move_bottom_right") -> listOf(pt(0.86f, 0.84f))
+            norm in setOf("move_circle", "circle", "wave", "demo") -> listOf(
+                pt(0.50f, 0.26f),
+                pt(0.80f, 0.44f),
+                pt(0.50f, 0.66f),
+                pt(0.20f, 0.44f),
+                pt(0.50f, 0.50f)
+            )
+            else -> emptyList()
+        }
+    }
+
     fun sampleQuadraticBezier(
         start: CursorPoint,
         control: CursorPoint,
@@ -209,7 +283,7 @@ object CursorPathPlanner {
         )
         return (0..count).map { idx ->
             val rawT = idx.toFloat() / count.toFloat()
-            val eased = easeInOutCubic(rawT)
+            val eased = if (idx == count) 1f else easeHumanOvershoot(rawT)
             val pt = if (abs(dist) < 2f) e else sampleCubicBezier(s, c1, c2, e, eased)
             clampToBounds(pt, screenWidthPx, screenHeightPx)
         }

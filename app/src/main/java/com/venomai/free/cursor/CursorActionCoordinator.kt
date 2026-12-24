@@ -273,7 +273,45 @@ object CursorActionCoordinator {
         if (!cfg.masterEnabled || !CursorPathPlanner.canAccessCursor(isPaidPlan, isAdmin)) return null
         if (!LiveCursorOverlayController.canDrawOverlay(appCtx)) return null
 
-        val norm = action.trim().lowercase()
+        val norm = action.trim().lowercase().replace(" ", "_")
+        val labelNorm = targetLabel.orEmpty().trim().lowercase().replace(" ", "_")
+        val (w, h) = LiveCursorOverlayController.readDisplaySize(appCtx)
+        val curPos = LiveCursorOverlayController.snapshotFlow.value.position.let {
+            if (it.x <= 1f && it.y <= 1f) CursorPathPlanner.defaultIdleAnchor(w, h) else it
+        }
+
+        // Fast-path free cursor movement (zero accidental taps, zero popup, zero status pill!)
+        val freeCommandKey = when {
+            CursorPathPlanner.resolveFreeMoveWaypoints(norm, curPos, w, h).isNotEmpty() -> norm
+            CursorPathPlanner.resolveFreeMoveWaypoints(labelNorm, curPos, w, h).isNotEmpty() -> labelNorm
+            norm == "move_to" && (x != null && y != null) -> "move_to"
+            norm in setOf("move", "move_cursor", "glide") -> {
+                val dirKey = direction.trim().lowercase().replace(" ", "_")
+                when {
+                    CursorPathPlanner.resolveFreeMoveWaypoints(dirKey, curPos, w, h).isNotEmpty() -> dirKey
+                    CursorPathPlanner.resolveFreeMoveWaypoints("move_$dirKey", curPos, w, h).isNotEmpty() -> "move_$dirKey"
+                    else -> "move_circle"
+                }
+            }
+            else -> null
+        }
+        if (freeCommandKey != null) {
+            val waypoints = if (freeCommandKey == "move_to" && x != null && y != null) {
+                listOf(CursorPathPlanner.clampToBounds(CursorPoint(x.toFloat(), y.toFloat()), w, h))
+            } else {
+                CursorPathPlanner.resolveFreeMoveWaypoints(freeCommandKey, curPos, w, h)
+            }
+            val moveSteps = waypoints.mapIndexed { idx, pt ->
+                CursorActionStep(
+                    id = "free_${System.currentTimeMillis()}_$idx",
+                    actionType = if (freeCommandKey in setOf("move_circle", "circle", "wave", "demo")) CursorActionType.MOVE_CIRCLE else CursorActionType.MOVE_TO,
+                    label = "move ${freeCommandKey.removePrefix("move_")}",
+                    targetPoint = pt
+                )
+            }
+            return executePlan(appCtx, moveSteps, isPaidPlan = isPaidPlan, isAdmin = isAdmin, taskTitle = "Move cursor")
+        }
+
         val actionType = when (norm) {
             "tap", "click", "scroll_and_tap" -> CursorActionType.TAP
             "long_press", "long_click" -> CursorActionType.LONG_PRESS
@@ -315,24 +353,9 @@ object CursorActionCoordinator {
 
         val (w, h) = LiveCursorOverlayController.readDisplaySize(appCtx)
         val appBrief = VenomAccessibilityService.captureActiveAppBrief(appCtx)
-        val activeTotal = steps.size.coerceAtMost(CursorPathPlanner.MAX_STEPS)
-
-        LiveCursorMissionPopupController.setOnStopCallback {
-            LiveCursorOverlayController.pauseFromEmergencyStop("Stopped")
-        }
-        LiveCursorMissionPopupController.updateState(appCtx) {
-            it.copy(
-                visible = true,
-                foregroundApp = appBrief,
-                controlBadge = CursorControlBadge.VENOM_ACTIVE,
-                taskTitle = taskTitle.take(36),
-                currentStep = 0,
-                totalSteps = activeTotal.coerceAtLeast(1),
-                completedCount = 0,
-                pendingCount = activeTotal,
-                isPaused = false,
-                currentAction = "Observing"
-            )
+        // Ensure zero overlapping popup card auto-shows in default pure clean neon arrow mode
+        if (!settings.showMissionPopup) {
+            LiveCursorMissionPopupController.detach()
         }
 
         try {
@@ -440,8 +463,7 @@ object CursorActionCoordinator {
                             VerifiedOutcomeType.NEEDS_PERMISSION
                         } else {
                             val resOk = when (step.actionType) {
-                                CursorActionType.MOVE_TO -> {
-                                    LiveCursorMissionPopupController.recordActionHistory(appCtx, "Moved -> ${step.label}")
+                                CursorActionType.MOVE_TO, CursorActionType.MOVE_CIRCLE -> {
                                     true
                                 }
                                 CursorActionType.TAP -> {
@@ -459,7 +481,7 @@ object CursorActionCoordinator {
                                         VenomAccessibilityService.dispatchCursorTapGesture(
                                             x = resolved.point.x,
                                             y = resolved.point.y,
-                                            durationMs = 95L
+                                            durationMs = CursorPathPlanner.HUMAN_TAP_GESTURE_MS
                                         )
                                     } else {
                                         VenomAccessibilityService.performScreenActionDetailed(
@@ -467,11 +489,6 @@ object CursorActionCoordinator {
                                             targetLabel = step.targetText.takeIf { it.isNotBlank() }
                                         ).success
                                     }
-                                    val tag = resolved?.source?.label ?: "Fallback"
-                                    LiveCursorMissionPopupController.recordActionHistory(
-                                        appCtx,
-                                        "${if (ok) "Click" else "Miss"} '${step.label}' [$tag]"
-                                    )
                                     ok
                                 }
                                 CursorActionType.LONG_PRESS -> {
@@ -511,10 +528,10 @@ object CursorActionCoordinator {
                                         val ok = VenomAccessibilityService.dispatchCursorSwipeGesture(
                                             startX = sPt.x, startY = sPt.y,
                                             endX = ePt.x, endY = ePt.y,
-                                            durationMs = 340L
+                                            durationMs = CursorPathPlanner.HUMAN_SCROLL_DRAG_MS
                                         )
                                         if (!ok) allOk = false
-                                        delay(190L)
+                                        delay(140L)
                                     }
                                     LiveCursorMissionPopupController.recordActionHistory(appCtx, "Scroll $dir x${step.scrollCount}")
                                     allOk
@@ -542,18 +559,14 @@ object CursorActionCoordinator {
                             if (resOk) VerifiedOutcomeType.VERIFIED_SUCCESS else VerifiedOutcomeType.FAILED
                         }
                     },
-                    onVerifyStep = {
-                        LiveCursorOverlayController.setStatus(appCtx, CursorState.VERIFYING, "Verifying")
-                        delay(380L)
-                        LiveCursorMissionPopupController.updateState(appCtx) {
-                            val done = it.completedCount + 1
-                            it.copy(
-                                completedCount = done,
-                                pendingCount = (it.totalSteps - done).coerceAtLeast(0),
-                                currentAction = "Verified"
-                            )
+                    onVerifyStep = { step ->
+                        if (step.actionType == CursorActionType.MOVE_TO || step.actionType == CursorActionType.MOVE_CIRCLE) {
+                            true
+                        } else {
+                            LiveCursorOverlayController.setStatus(appCtx, CursorState.VERIFYING, "Verifying")
+                            delay(CursorPathPlanner.HUMAN_VERIFY_SETTLE_MS)
+                            true
                         }
-                        true
                     }
                 )
             } ?: CursorTaskResult(

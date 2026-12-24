@@ -41,9 +41,9 @@ enum class CursorIdleVisibility(val id: String, val label: String) {
  * Balanced Bezier glide duration presets.
  */
 enum class CursorSpeedPreset(val id: String, val label: String, val glideDurationMs: Long) {
-    FAST("fast", "Fast (200ms)", 200L),
-    BALANCED("balanced", "Balanced (520ms)", 520L),
-    SLOW_DEMO("slow_demo", "Slow Demo (850ms)", 850L);
+    FAST("fast", "Fast (180ms)", 180L),
+    BALANCED("balanced", "Balanced (230ms)", 230L),
+    SLOW_DEMO("slow_demo", "Demo (520ms)", 520L);
 
     companion object {
         fun fromId(raw: String?): CursorSpeedPreset =
@@ -61,7 +61,9 @@ data class CursorSettings(
     val speedPreset: CursorSpeedPreset = CursorSpeedPreset.BALANCED,
     val motionTrailEnabled: Boolean = true,
     val tapRippleEnabled: Boolean = true,
-    val statusPillEnabled: Boolean = true,
+    val statusPillEnabled: Boolean = false,
+    val pureArrowOnly: Boolean = true,
+    val showMissionPopup: Boolean = false,
     val manualTouchAutoPause: Boolean = true
 ) {
     val bankingWarningLockedOn: Boolean get() = true
@@ -73,6 +75,7 @@ data class CursorPoint(val x: Float, val y: Float)
 enum class CursorActionType {
     OBSERVE,
     MOVE_TO,
+    MOVE_CIRCLE,
     TAP,
     LONG_PRESS,
     SCROLL_DOWN,

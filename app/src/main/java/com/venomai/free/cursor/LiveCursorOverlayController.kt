@@ -195,13 +195,6 @@ object LiveCursorOverlayController {
             isDimMini = false,
             isWarningAlert = false
         )
-        LiveCursorMissionPopupController.updateState(appCtx) {
-            it.copy(
-                controlBadge = CursorControlBadge.YIELDING,
-                yieldRemainingSec = remSec,
-                currentAction = "Yielding · ${remSec}s"
-            )
-        }
         if (yieldTickerJob?.isActive != true) {
             yieldTickerJob = scope.launch {
                 while (smartYieldController.isYielding(System.currentTimeMillis())) {
@@ -212,14 +205,7 @@ object LiveCursorOverlayController {
                         yieldRemainingSec = sec,
                         statusText = "Yielding to you · ${sec}s"
                     )
-                    LiveCursorMissionPopupController.updateState(appCtx) {
-                        it.copy(
-                            controlBadge = CursorControlBadge.YIELDING,
-                            yieldRemainingSec = sec,
-                            currentAction = "Yielding · ${sec}s"
-                        )
-                    }
-                    delay(250L)
+                    delay(200L)
                 }
                 if (!emergencyPaused.get()) {
                     _snapshotFlow.value = _snapshotFlow.value.copy(
@@ -228,13 +214,6 @@ object LiveCursorOverlayController {
                         yieldRemainingSec = 0,
                         statusText = "Re-checking screen"
                     )
-                    LiveCursorMissionPopupController.updateState(appCtx) {
-                        it.copy(
-                            controlBadge = CursorControlBadge.VENOM_ACTIVE,
-                            yieldRemainingSec = 0,
-                            currentAction = "Re-observing"
-                        )
-                    }
                 }
             }
         }
@@ -496,9 +475,10 @@ object LiveCursorOverlayController {
         val (w, h) = readDisplaySize(appCtx)
         val start = CursorPathPlanner.clampToBounds(_snapshotFlow.value.position, w, h)
         val end = CursorPathPlanner.clampToBounds(target, w, h)
-        val steps = 20
+        val steps = 16
         val points = CursorPathPlanner.buildGlidePath(start, end, w, h, steps = steps)
-        val frameDelayMs = (cfg.speedPreset.glideDurationMs / steps.coerceAtLeast(1)).coerceIn(8L, 60L)
+        val durationMs = CursorPathPlanner.computeHumanGlideDurationMs(start, end, cfg.speedPreset.glideDurationMs)
+        val frameDelayMs = (durationMs / steps.coerceAtLeast(1)).coerceIn(8L, 38L)
         val trail = ArrayDeque<CursorPoint>()
 
         for (pt in points) {
@@ -522,7 +502,6 @@ object LiveCursorOverlayController {
                 screenWidthPx = w,
                 screenHeightPx = h
             )
-            LiveCursorMissionPopupController.updateCursorCoords(hotspot.x, hotspot.y, statusText)
             delay(frameDelayMs)
         }
 
@@ -791,8 +770,8 @@ private fun LiveCursorCanvas(
             )
         }
 
-        // Compact translucent glass status / yield / warning pill
-        val showPill = settings.statusPillEnabled &&
+        // Pure clean neon arrow default: hide ALL floating text status pills unless user explicitly opts out of pureArrowOnly
+        val showPill = !settings.pureArrowOnly && settings.statusPillEnabled &&
             !(snapshot.isDimMini && snapshot.state == CursorState.IDLE)
         AnimatedVisibility(
             visible = showPill,

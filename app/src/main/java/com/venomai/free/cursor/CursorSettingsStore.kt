@@ -18,7 +18,9 @@ object CursorSettingsStore {
     private const val KEY_SPEED = "speed_preset"
     private const val KEY_TRAIL = "motion_trail_enabled"
     private const val KEY_RIPPLE = "tap_ripple_enabled"
-    private const val KEY_PILL = "status_pill_enabled"
+    private const val KEY_PILL = "status_pill_enabled_v3"
+    private const val KEY_PURE_ARROW = "pure_arrow_only_v3"
+    private const val KEY_SHOW_POPUP = "show_mission_popup_v3"
     private const val KEY_TOUCH_PAUSE = "manual_touch_auto_pause"
 
     private val _settingsFlow = MutableStateFlow(CursorSettings())
@@ -38,7 +40,9 @@ object CursorSettingsStore {
             speedPreset = CursorSpeedPreset.fromId(prefs.getString(KEY_SPEED, null)),
             motionTrailEnabled = prefs.getBoolean(KEY_TRAIL, true),
             tapRippleEnabled = prefs.getBoolean(KEY_RIPPLE, true),
-            statusPillEnabled = prefs.getBoolean(KEY_PILL, true),
+            statusPillEnabled = prefs.getBoolean(KEY_PILL, false),
+            pureArrowOnly = prefs.getBoolean(KEY_PURE_ARROW, true),
+            showMissionPopup = prefs.getBoolean(KEY_SHOW_POPUP, false),
             manualTouchAutoPause = prefs.getBoolean(KEY_TOUCH_PAUSE, true)
         )
         _settingsFlow.value = loaded
@@ -57,6 +61,8 @@ object CursorSettingsStore {
             ?.putBoolean(KEY_TRAIL, next.motionTrailEnabled)
             ?.putBoolean(KEY_RIPPLE, next.tapRippleEnabled)
             ?.putBoolean(KEY_PILL, next.statusPillEnabled)
+            ?.putBoolean(KEY_PURE_ARROW, next.pureArrowOnly)
+            ?.putBoolean(KEY_SHOW_POPUP, next.showMissionPopup)
             ?.putBoolean(KEY_TOUCH_PAUSE, next.manualTouchAutoPause)
             ?.apply()
         return next
