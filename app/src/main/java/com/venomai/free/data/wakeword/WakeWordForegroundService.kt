@@ -1491,6 +1491,7 @@ class WakeWordForegroundService : Service() {
         val tokenBudget = com.venomai.free.auth.PromptTokenBudgetSnapshot()
         return when (name) {
             "admin_system_audit" -> {
+                com.venomai.free.jarvishud.JarvisHudOverlayController.refreshLiveData(this, includeLocationAndWeather = false)
                 val report = com.venomai.free.brain.AdminSystemAdvisor.buildFullSystemAuditReport(
                     context = this,
                     state = state,

@@ -378,9 +378,12 @@ class VenomToolRegistry(context: Context) {
                 if (act in setOf("pause", "resume", "cancel", "stop", "reset", "status", "add_minute")) {
                     com.venomai.free.alarm.VenomAlarmTools.controlTimer(appContext, act)
                 } else {
+                    val mins = args["minutes"]?.jsonPrimitive?.intOrNull ?: 0
+                    val secs = args["seconds"]?.jsonPrimitive?.intOrNull ?: 0
+                    val totalSeconds = (mins * 60 + secs).takeIf { it > 0 } ?: 60
                     Phase7ProductivityMediaTools.setTimer(
                         context = appContext,
-                        seconds = args["seconds"]?.jsonPrimitive?.intOrNull ?: 60,
+                        seconds = totalSeconds,
                         label = args["label"]?.jsonPrimitive?.contentOrNull
                             ?: args["title"]?.jsonPrimitive?.contentOrNull
                             ?: "Venom Timer"
@@ -417,7 +420,7 @@ class VenomToolRegistry(context: Context) {
             )
             "add_note" -> Phase7ProductivityMediaTools.addVoiceNote(
                 context = appContext,
-                title = args["title"]?.jsonPrimitive?.contentOrNull ?: "Quick Note",
+                title = args["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 content = args["content"]?.jsonPrimitive?.contentOrNull
                     ?: args["message"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 tags = args["tags"]?.jsonPrimitive?.contentOrNull.orEmpty()

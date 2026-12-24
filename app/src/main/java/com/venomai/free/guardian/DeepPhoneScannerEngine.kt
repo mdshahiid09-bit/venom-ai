@@ -479,6 +479,9 @@ object DeepPhoneScannerEngine {
     private val _lastReportFlow = MutableStateFlow<DeepScanReport?>(null)
     val lastReportFlow: StateFlow<DeepScanReport?> = _lastReportFlow.asStateFlow()
 
+    private val _lastHealthFlow = MutableStateFlow<DeviceHealthSnapshot?>(null)
+    val lastHealthFlow: StateFlow<DeviceHealthSnapshot?> = _lastHealthFlow.asStateFlow()
+
     private val _stageEvents = MutableSharedFlow<DeepScanStageEvent>(
         replay = 0,
         extraBufferCapacity = 16,
@@ -682,10 +685,18 @@ object DeepPhoneScannerEngine {
                 narrationMuted = mutedKeep
             )
             val health = collectDeviceHealth(context)
+            _lastHealthFlow.value = health
             coroutineContext.ensureActive()
             if (cancelRequested) throw CancellationException("User cancelled deep scan")
 
             val doneHealth = setOf(DeepScanStage.HEALTH_CHECK)
+            _progressFlow.value = _progressFlow.value.copy(
+                progressPct = 15,
+                currentStep = "Hardware & network health collected",
+                activeStage = DeepScanStage.HEALTH_CHECK,
+                completedStages = doneHealth,
+                batteryTempC = health.batteryTempC
+            )
             emitStage(
                 stage = DeepScanStage.HEALTH_CHECK,
                 summary = "Hardware & network health collected",

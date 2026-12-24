@@ -1017,7 +1017,7 @@ class GeminiLiveClient(
             },
             buildJsonObject {
                 put("name", "add_note")
-                put("description", "Save a real note inside Venom Notes whenever the user asks to note/save/write down something. Call directly.")
+                put("description", "Save a real note inside Venom Notes Studio (for 'save note', 'note save karo', grocery lists, drafts). Do NOT use remember() for notes.")
                 put("parameters", buildJsonObject {
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {
@@ -1164,7 +1164,7 @@ class GeminiLiveClient(
             },
             buildJsonObject {
                 put("name", "remember")
-                put("description", "Save a lasting fact, preference, habit, personality/nature insight, goal, or important detail about the user into categorized long-term memory. Proactively use this whenever Smart Auto-Memory is active and the user shares something genuinely meaningful or lasting.")
+                put("description", "Save a lasting personal fact/preference about the user into long-term Memory (NOT Venom Notes; use add_note for notes/lists).")
                 put("parameters", buildJsonObject {
                     put("type", "OBJECT")
                     put("properties", buildJsonObject {
@@ -2469,6 +2469,7 @@ class GeminiLiveClient(
         ): JsonArray {
             val essentialNames = setOf(
                 "get_time", "get_battery", "open_app", "play_youtube", "send_whatsapp_message",
+                "set_alarm", "set_timer", "add_note", "search_notes", "list_notes",
                 "call_contact", "search_contact", "set_torch", "set_brightness", "set_volume",
                 "set_wifi", "set_bluetooth", "set_dnd", "open_system_settings_panel", "read_screen_tool",
                 "screen_action_tool", "remember", "list_memories", "web_search_tool", "get_calendar_agenda",

@@ -72,6 +72,52 @@ object JarvisHudLiveDataEngine {
     )
 
     /**
+     * Pure converter mapping a live [com.venomai.free.guardian.DeviceHealthSnapshot] directly into
+     * a [JarvisTelemetrySnapshot] so SYSTEM & THERMAL DIAGNOSTICS gauges never remain '--' during scans.
+     */
+    fun fromDeviceHealth(
+        health: com.venomai.free.guardian.DeviceHealthSnapshot,
+        previousHistory: List<Int> = emptyList()
+    ): JarvisTelemetrySnapshot {
+        val ramUsedGb = (health.ramUsedMb / 1024f).takeIf { health.ramTotalMb > 0L }
+        val ramTotalGb = (health.ramTotalMb / 1024f).takeIf { health.ramTotalMb > 0L }
+        val storageUsedGb = if (health.storageTotalBytes > 0L) JarvisHudCardClassifier.bytesToGb(health.storageUsedBytes) else null
+        val storageFreeGb = if (health.storageTotalBytes > 0L) JarvisHudCardClassifier.bytesToGb(health.storageFreeBytes) else null
+        val storageTotalGb = if (health.storageTotalBytes > 0L) JarvisHudCardClassifier.bytesToGb(health.storageTotalBytes) else null
+        val storageUsedPct = if (health.storageTotalBytes > 0L) {
+            ((health.storageUsedBytes * 100L) / health.storageTotalBytes).toInt().coerceIn(0, 100)
+        } else null
+        val pingInt = health.tcpPingMs?.toInt()?.takeIf { it >= 0 }
+        val newHistory = if (pingInt != null) {
+            (previousHistory + pingInt).takeLast(16)
+        } else {
+            previousHistory
+        }
+        return JarvisTelemetrySnapshot(
+            batteryPct = health.batteryPct.coerceIn(0, 100),
+            isCharging = health.isCharging,
+            tempC = health.batteryTempC.takeIf { it > 0f },
+            ramUsedPct = health.ramUsedPct.coerceIn(0, 100).takeIf { health.ramTotalMb > 0L },
+            ramUsedGb = ramUsedGb,
+            ramTotalGb = ramTotalGb,
+            storageUsedPct = storageUsedPct,
+            storageUsedGb = storageUsedGb,
+            storageFreeGb = storageFreeGb,
+            storageTotalGb = storageTotalGb,
+            networkLabel = health.networkType.ifBlank { "Offline" },
+            pingMs = pingInt ?: newHistory.lastOrNull(),
+            pingHistory = newHistory,
+            deviceModel = health.model,
+            androidVersion = if (health.androidVersion.startsWith("Android", ignoreCase = true)) {
+                health.androidVersion
+            } else {
+                "Android ${health.androidVersion}"
+            },
+            updatedAtMs = System.currentTimeMillis()
+        )
+    }
+
+    /**
      * Reads real Battery %, Charging state, Battery Temperature (°C), and RAM usage (%) directly
      * from Android system APIs without fabricating values when unavailable.
      */

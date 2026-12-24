@@ -98,13 +98,28 @@ object JarvisHudOverlayController {
         event: com.venomai.free.guardian.DeepScanStageEvent,
         isAppInForeground: Boolean = false
     ) {
+        val appCtx = context.applicationContext
         val isDone = event.stage == com.venomai.free.guardian.DeepScanStage.COMPLETED
         isWorkActive.set(!isDone)
+        // Immediately sync real hardware telemetry into HUD gauges so BAT/TEMP/RAM/DISK/NET/PING never stay '--'
         val report = if (isDone) com.venomai.free.guardian.DeepPhoneScannerEngine.lastReportFlow.value else null
+        val liveHealth = report?.health ?: com.venomai.free.guardian.DeepPhoneScannerEngine.lastHealthFlow.value
+        val prevPingHist = JarvisHudRepository.telemetryFlow.value.pingHistory
+        if (liveHealth != null) {
+            JarvisHudRepository.setTelemetry(
+                JarvisHudLiveDataEngine.fromDeviceHealth(liveHealth, prevPingHist)
+            )
+        } else {
+            refreshLiveData(appCtx, includeLocationAndWeather = false)
+        }
+        val curTel = JarvisHudRepository.telemetryFlow.value
+        if (curTel.pingMs == null || curTel.batteryPct == null || System.currentTimeMillis() - curTel.updatedAtMs > 4_000L) {
+            refreshLiveData(appCtx, includeLocationAndWeather = false)
+        }
         val bodyText = if (report != null) {
             buildString {
                 report.healthScore?.let { hs ->
-                    appendLine("Health Score: ${hs.score}/100 (${hs.grade})")
+                    appendLine("Health Score: ${hs.score}/100 (${hs.grade.label})")
                 }
                 appendLine("Files Scanned: ${report.totalFilesScanned} | Large: ${report.largeFiles.size} | APKs: ${report.leftoverApks.size}")
                 append("Duplicates: ${report.duplicateGroups.size} groups (${com.venomai.free.guardian.DeepScanSelectionHelper.formatBytesHuman(report.totalWastedBytes)} wasted)")
@@ -123,16 +138,25 @@ object JarvisHudOverlayController {
             id = "scan_live_active",
             type = JarvisHudCardType.SYSTEM_INFO,
             title = if (isDone) "Deep Phone Scan Complete" else "Deep Phone Scan • ${event.progressPct}%",
-            subtitle = if (isDone) "REAL-TIME HEALTH REPORT" else event.stage.label.uppercase(),
+            subtitle = if (isDone) "REAL-TIME HEALTH REPORT • 100%" else "${event.stage.label.uppercase()} • ${event.progressPct}%",
             body = bodyText.take(460),
             timestampMs = System.currentTimeMillis()
         )
         JarvisHudRepository.setSpotlightOverride(JarvisHudCardType.SYSTEM_INFO)
-        showCard(context, card, isAppInForeground = isAppInForeground)
+        showCard(appCtx, card, isAppInForeground = isAppInForeground)
     }
 
     fun showDeepScanStarted(context: Context, isAppInForeground: Boolean = false) {
+        val appCtx = context.applicationContext
         isWorkActive.set(true)
+        val liveHealth = com.venomai.free.guardian.DeepPhoneScannerEngine.lastHealthFlow.value
+        val prevPingHist = JarvisHudRepository.telemetryFlow.value.pingHistory
+        if (liveHealth != null) {
+            JarvisHudRepository.setTelemetry(
+                JarvisHudLiveDataEngine.fromDeviceHealth(liveHealth, prevPingHist)
+            )
+        }
+        refreshLiveData(appCtx, includeLocationAndWeather = false)
         val card = JarvisHudCardData(
             id = "scan_live_${System.currentTimeMillis()}",
             type = JarvisHudCardType.SYSTEM_INFO,
@@ -142,7 +166,7 @@ object JarvisHudOverlayController {
             timestampMs = System.currentTimeMillis()
         )
         JarvisHudRepository.setSpotlightOverride(JarvisHudCardType.SYSTEM_INFO)
-        showCard(context, card, isAppInForeground = isAppInForeground)
+        showCard(appCtx, card, isAppInForeground = isAppInForeground)
     }
     private var liveRefreshJob: Job? = null
 
@@ -1012,7 +1036,7 @@ object JarvisHudOverlayController {
     ) {
         autoFadeJob?.cancel()
         _fadeProgressFlow.value = 1f
-        if (card.isPinned || cfg.autoFadeSeconds <= 0) return
+        if (card.isPinned || cfg.autoFadeSeconds <= 0 || isWorkActive.get()) return
         val settleMs = JarvisHudV5Policy.SMART_DISMISS_SETTLE_MS
         val fadeMs = 1_200L
         autoFadeJob = scope.launch {

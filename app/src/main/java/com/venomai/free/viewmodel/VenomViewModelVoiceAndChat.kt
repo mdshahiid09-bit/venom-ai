@@ -1038,6 +1038,23 @@ internal suspend fun VenomViewModel.executeUnifiedToolBatch(
                             context = appContext,
                             isAppInForeground = true
                         )
+                        val curProgress = com.venomai.free.guardian.DeepPhoneScannerEngine.progressFlow.value
+                        if (curProgress.isRunning && curProgress.progressPct > 0) {
+                            val healthSnap = com.venomai.free.guardian.DeepPhoneScannerEngine.lastHealthFlow.value
+                            val metricsText = healthSnap?.let { h ->
+                                "Battery ${h.batteryPct}% (${String.format(java.util.Locale.US, "%.1f", h.batteryTempC)}°C), RAM ${h.ramUsedPct}%, Free ${String.format(java.util.Locale.US, "%.1f", h.storageFreePct)}%, Net ${h.networkType}${h.tcpPingMs?.let { " ${it}ms" } ?: ""}"
+                            }.orEmpty()
+                            com.venomai.free.jarvishud.JarvisHudOverlayController.updateDeepScanProgress(
+                                context = appContext,
+                                event = com.venomai.free.guardian.DeepScanStageEvent(
+                                    stage = curProgress.activeStage,
+                                    summary = curProgress.currentStep,
+                                    progressPct = curProgress.progressPct,
+                                    metricsSnapshot = metricsText
+                                ),
+                                isAppInForeground = true
+                            )
+                        }
                         viewModelScope.launch {
                             com.venomai.free.guardian.DeepPhoneScannerEngine.stageEvents.collect { ev ->
                                 com.venomai.free.jarvishud.JarvisHudOverlayController.updateDeepScanProgress(

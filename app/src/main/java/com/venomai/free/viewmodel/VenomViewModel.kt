@@ -2925,6 +2925,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         val sessionsCount = _chatSessions.value.size
         return when (name) {
             "admin_system_audit" -> {
+                com.venomai.free.jarvishud.JarvisHudOverlayController.refreshLiveData(appContext, includeLocationAndWeather = false)
                 val report = com.venomai.free.brain.AdminSystemAdvisor.buildFullSystemAuditReport(
                     context = appContext,
                     state = state,

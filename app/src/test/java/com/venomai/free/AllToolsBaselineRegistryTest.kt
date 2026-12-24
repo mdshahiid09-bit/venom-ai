@@ -39,17 +39,21 @@ class AllToolsBaselineRegistryTest {
             assertTrue("Approved app tool '$appTool' must be registered in GeminiLiveClient", appTool in seen)
         }
 
-        // Verify all 44 compact Live tools (43 essential + dynamic_tool_gateway) exist in the full 98-tool registry
+        // Verify all 49 compact Live tools (48 essential + dynamic_tool_gateway) exist in the full 103-tool registry
         val compactArr = GeminiLiveClient.buildCompactLiveToolsJsonArray(includeGoogleSearch = false)
         val compactDecls = compactArr.first().jsonObject["functionDeclarations"]!!.jsonArray
-        assertEquals(44, compactDecls.size)
+        assertEquals(49, compactDecls.size)
         val compactNames = compactDecls.map { it.jsonObject["name"]?.jsonPrimitive?.contentOrNull.orEmpty() }.toSet()
-        listOf("get_device_info", "get_storage_info", "smart_thermal_cooling_guard", "get_network_info", "dynamic_tool_gateway").forEach { diag ->
+        listOf(
+            "get_device_info", "get_storage_info", "smart_thermal_cooling_guard", "get_network_info",
+            "set_alarm", "set_timer", "add_note", "search_notes", "list_notes",
+            "dynamic_tool_gateway"
+        ).forEach { diag ->
             assertTrue("Compact Live tools must include '$diag'", diag in compactNames)
         }
         compactDecls.forEach { el ->
             val name = el.jsonObject["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            assertTrue("Compact tool '$name' must exist in full 98-tool registry", name in seen)
+            assertTrue("Compact tool '$name' must exist in full 103-tool registry", name in seen)
         }
     }
 

@@ -188,18 +188,29 @@ object AdminSystemAdvisor {
         tokenBudget: PromptTokenBudgetSnapshot
     ): String {
         val report = computeHealthReport(context, state, chatSessionsCount)
-        val batteryPct = runCatching {
-            val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
-            bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
-        }.getOrDefault(-1)
+        val liveTel = com.venomai.free.jarvishud.JarvisHudLiveDataEngine.readSystemTelemetry(
+            context = context,
+            previousHistory = com.venomai.free.jarvishud.JarvisHudRepository.telemetryFlow.value.pingHistory
+        )
+        com.venomai.free.jarvishud.JarvisHudRepository.setTelemetry(liveTel)
+        val batteryStr = liveTel.batteryPct?.let { "$it%${if (liveTel.isCharging) " charging" else ""}" } ?: "N/A"
+        val tempStr = liveTel.tempC?.let { "${String.format(Locale.US, "%.1f", it)}°C" } ?: "N/A"
+        val ramStr = if (liveTel.ramUsedGb != null && liveTel.ramTotalGb != null) {
+            "${String.format(Locale.US, "%.1f/%.1f GB", liveTel.ramUsedGb, liveTel.ramTotalGb)} (${liveTel.ramUsedPct ?: 0}%)"
+        } else "N/A"
+        val diskStr = if (liveTel.storageFreeGb != null && liveTel.storageTotalGb != null) {
+            "${String.format(Locale.US, "%.1f GB free / %.1f GB", liveTel.storageFreeGb, liveTel.storageTotalGb)} (${liveTel.storageUsedPct ?: 0}% used)"
+        } else "N/A"
+        val pingStr = liveTel.pingMs?.let { "${it}ms" } ?: "checking"
         val rt = Runtime.getRuntime()
         val usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024)
         val maxMb = rt.maxMemory() / (1024 * 1024)
 
         return buildString {
+            appendLine("SPOKEN SUMMARY (speak concisely in 1-2 natural sentences right now): System audit score is ${report.score}/100 (${report.statusLabel}). Battery $batteryStr at $tempStr, RAM $ramStr, storage $diskStr, network ${liveTel.networkLabel} (ping $pingStr).")
             appendLine("=== VENOM AI LIVE SYSTEM AUDIT (v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE}) ===")
             appendLine("Health Score: ${report.score}/100 (${report.statusLabel})")
-            appendLine("Device Telemetry: Battery=${if (batteryPct >= 0) "$batteryPct%" else "N/A"} | Heap=${usedMb}MB/${maxMb}MB | Tools=${GeminiLiveClient.getTotalDeclaredToolCount()}")
+            appendLine("Device Telemetry: Battery=$batteryStr ($tempStr) | RAM=$ramStr | Storage=$diskStr | Net=${liveTel.networkLabel} (ping=$pingStr) | Heap=${usedMb}MB/${maxMb}MB | Tools=${GeminiLiveClient.getTotalDeclaredToolCount()}")
             appendLine("Active Config: LiveModel=${state.settings.modelId} | PlanPreview=${previewMode.label} | VerboseLog=${labConfig.verboseDebugLogging}")
             if (tokenBudget.updatedAtMs > 0L) {
                 appendLine("Last Prompt Token-Budget: ~${tokenBudget.estimatedTokens} tokens (${tokenBudget.systemPromptChars} chars) | Memories=${tokenBudget.memoriesInjected}/${tokenBudget.memoriesTotal} | ActiveTurns=${tokenBudget.activeContextTurns}")

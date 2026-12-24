@@ -20,13 +20,18 @@ class GeminiLiveCompactTpmTest {
         val compact = GeminiLiveClient.buildCompactLiveToolsJsonArray(includeGoogleSearch = false)
         val compactDecls = compact.first().jsonObject["functionDeclarations"]!!.jsonArray
         val compactNames = compactDecls.mapNotNull { it.jsonObject["name"]?.toString()?.trim('"') }.toSet()
-        assertTrue("Compact tools should be between 10 and 44", compactDecls.size in 10..44)
+        assertTrue("Compact tools should be between 10 and 49", compactDecls.size in 10..49)
         assertTrue("Compact tools JSON should stay well under 16,000 chars", compact.toString().length < 16_000)
 
         val expectedKeyboardTools = listOf(
             "open_app",
             "play_youtube",
             "set_torch",
+            "set_alarm",
+            "set_timer",
+            "add_note",
+            "search_notes",
+            "list_notes",
             "get_battery",
             "task_queue_gateway",
             "task_agent_gateway",

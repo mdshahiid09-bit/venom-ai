@@ -238,28 +238,101 @@ object Phase7ProductivityMediaTools {
         }
     }
 
+    /**
+     * Pure JVM filter used by search_notes / list_notes so locked, trashed, and archived notes
+     * stay private and clean while active notes match title, content, or tags.
+     */
+    fun filterNotesForVoiceQuery(
+        notes: List<com.venomai.free.notes.VenomNoteItem>,
+        query: String,
+        limit: Int = 15
+    ): List<com.venomai.free.notes.VenomNoteItem> {
+        val active = notes.filter { !it.isInTrash && !it.archived && !it.isLocked }
+        val q = query.trim().lowercase()
+        val matched = if (q.isBlank()) {
+            active
+        } else {
+            active.filter { n ->
+                n.title.lowercase().contains(q) ||
+                    n.content.lowercase().contains(q) ||
+                    n.tags.any { it.lowercase().contains(q) } ||
+                    n.folder.lowercase().contains(q)
+            }
+        }
+        return matched.sortedByDescending { it.updatedAtMs }.take(limit.coerceIn(1, 50))
+    }
+
     fun addVoiceNote(context: Context, title: String, content: String, tags: String = ""): JSONObject {
         return runCatching {
-            val id = VenomLocalDatabase.getInstance(context).addVoiceNote(title, content, tags)
+            val cleanContent = content.trim()
+            if (cleanContent.isEmpty()) {
+                return@runCatching JSONObject()
+                    .put("status", "error")
+                    .put("message", "Note content cannot be empty.")
+            }
+            val cleanTitle = title.trim()
+                .takeIf { it.isNotBlank() && !it.equals("Quick Note", ignoreCase = true) }
+                ?: com.venomai.free.notes.VenomNotesRuntime.autoTitleFromContent(cleanContent)
+            val parsedTags = tags.split(",")
+                .map { it.trim().removePrefix("#") }
+                .filter { it.isNotBlank() }
+                .distinctBy { it.lowercase() }
+            val saved = com.venomai.free.notes.VenomNotesRuntime.store(context).upsertNote(
+                id = null,
+                title = cleanTitle,
+                content = cleanContent,
+                category = com.venomai.free.notes.VenomNoteCategory.NOTE,
+                tags = parsedTags
+            )
             JSONObject()
                 .put("status", "success")
-                .put("id", id)
-                .put("title", title.ifBlank { "Quick Note" })
-                .put("message", "Saved note '${title.ifBlank { "Quick Note" }}' to your local Venom vault.")
+                .put("in_app", true)
+                .put("store", "venom_notes_studio")
+                .put("id", saved.id)
+                .put("title", saved.normalizedTitle())
+                .put("content", saved.content)
+                .put("tags", JSONArray(saved.tags))
+                .put("message", "Saved note '${saved.normalizedTitle()}' in Venom Notes Studio.")
         }.getOrElse { e ->
-            JSONObject().put("status", "error").put("message", "Failed to save note: ${e.message}")
+            JSONObject().put("status", "error").put("message", "Failed to save note in Venom Notes: ${e.message}")
         }
     }
 
     fun searchVoiceNotes(context: Context, query: String): JSONObject {
         return runCatching {
-            val notes = VenomLocalDatabase.getInstance(context).searchVoiceNotes(query)
+            val store = com.venomai.free.notes.VenomNotesRuntime.store(context)
+            val matched = filterNotesForVoiceQuery(store.notesFlow.value, query, limit = 15)
+            val notesArr = JSONArray()
+            matched.forEach { n ->
+                notesArr.put(
+                    JSONObject()
+                        .put("id", n.id)
+                        .put("title", n.normalizedTitle())
+                        .put("content", n.content)
+                        .put("category", n.category.label)
+                        .put("tags", JSONArray(n.tags))
+                        .put("pinned", n.pinned)
+                        .put("updated_at_ms", n.updatedAtMs)
+                )
+            }
+            val summaryMsg = if (matched.isEmpty()) {
+                if (query.isBlank()) "No notes saved in Venom Notes Studio yet."
+                else "No matching notes found in Venom Notes Studio for '$query'."
+            } else {
+                val preview = matched.take(5).joinToString("; ") { n ->
+                    "${n.normalizedTitle()}: ${n.content.replace('\n', ' ').trim().take(70)}"
+                }
+                "Found ${matched.size} note(s) in Venom Notes Studio: $preview"
+            }
             JSONObject()
                 .put("status", "success")
-                .put("count", notes.length())
-                .put("notes", notes)
+                .put("in_app", true)
+                .put("store", "venom_notes_studio")
+                .put("count", matched.size)
+                .put("notes", notesArr)
+                .put("message", summaryMsg)
         }.getOrElse { e ->
-            JSONObject().put("status", "error").put("message", "Failed to search notes: ${e.message}")
+            JSONObject().put("status", "error").put("message", "Failed to read notes from Venom Notes: ${e.message}")
         }
     }
 

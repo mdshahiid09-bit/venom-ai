@@ -4,8 +4,8 @@
 > Read this file before adding any new tool to prevent name/alias collisions and preserve Free/Paid entitlement parity.
 
 - **Total Catalog Tools:** `103` (`102` real Venom AI tools + `1` compact `dynamic_tool_gateway` meta-router)
-- **Compact Live Set (65K-TPM safe):** `44` (`43` core essential tools + `dynamic_tool_gateway`)
-- **Dynamically Unlocked via `dynamic_tool_gateway`:** `59` previously hidden tools (`action="search"` / `action="run"`, policy-gated via `ToolPolicyManager`)
+- **Compact Live Set (65K-TPM safe):** `49` (`48` core essential tools + `dynamic_tool_gateway`)
+- **Dynamically Unlocked via `dynamic_tool_gateway`:** `54` previously hidden tools (`action="search"` / `action="run"`, policy-gated via `ToolPolicyManager`)
 - **CI Test Gate:** `.github/workflows/build-release.yml` runs `gradle testDebugUnitTest assembleDebug --build-cache --parallel --stacktrace --no-daemon` (Debug-only, permanent `venom-release.jks` signing).
 - **Automated Parity Suites:** `app/src/test/java/com/venomai/free/data/tools/ToolRegistryParityTest.kt` & `app/src/test/java/com/venomai/free/AllToolsBaselineRegistryTest.kt`
 
@@ -111,10 +111,10 @@
 | 96 | `admin_user_plan_inspector` | Master Admin | `ADMIN_HANDLER` | VERIFIED_MASTER_ADMIN | Dynamic Gateway | Inspect live RTDB user/plan/license analytics (Master Admin only). |
 | 97 | `admin_export_diagnostics` | Master Admin | `ADMIN_HANDLER` | VERIFIED_MASTER_ADMIN | Dynamic Gateway | Export redacted diagnostic JSON snapshot (Master Admin only). |
 | 98 | `dynamic_tool_gateway` | Dynamic Router | `DYNAMIC_GATEWAY` | Target-tool-dependent | Compact Live | Search and execute any Venom AI tool not listed directly in the compact Live tool set (supports action='search' or action='run'). |
-| 99 | `set_alarm` | Core Device | `VENOM_TOOL_REGISTRY` | Clock Studio | Dynamic Gateway | Set a real alarm in Venom Clock Studio (`hour`, `minute`, `label`). |
-| 100 | `set_timer` | Core Device | `VENOM_TOOL_REGISTRY` | Clock Studio | Dynamic Gateway | Start a real countdown timer in Venom Clock Studio (`seconds`, `minutes`, `label`). |
-| 101 | `add_note` | Core Device | `VENOM_TOOL_REGISTRY` | Venom Notes | Dynamic Gateway | Save a real note inside Venom Notes (`title`, `content`, `tags`). |
-| 102 | `search_notes` | Core Device | `VENOM_TOOL_REGISTRY` | Venom Notes | Dynamic Gateway | Search saved notes in Venom Notes (`query`). |
-| 103 | `list_notes` | Core Device | `VENOM_TOOL_REGISTRY` | Venom Notes | Dynamic Gateway | List all recent saved notes from Venom Notes. |
+| 99 | `set_alarm` | Core Device | `VENOM_TOOL_REGISTRY` | Clock Studio | Compact Live | Set a real alarm in Venom Clock Studio (`hour`, `minute`, `label`). |
+| 100 | `set_timer` | Core Device | `VENOM_TOOL_REGISTRY` | Clock Studio | Compact Live | Start a real countdown timer in Venom Clock Studio (`seconds`, `minutes`, `label`). |
+| 101 | `add_note` | Core Device | `VENOM_TOOL_REGISTRY` | Venom Notes | Compact Live | Save a real note inside Venom Notes (`title`, `content`, `tags`). |
+| 102 | `search_notes` | Core Device | `VENOM_TOOL_REGISTRY` | Venom Notes | Compact Live | Search saved notes in Venom Notes (`query`). |
+| 103 | `list_notes` | Core Device | `VENOM_TOOL_REGISTRY` | Venom Notes | Compact Live | List all recent saved notes from Venom Notes. |
 
 > **Internal Router (Not Exposed to Gemini Live):** `queue_step_router` (`data/queue/QueueStepRouter.kt`) maps queued step types strictly to real read-only tools (`get_battery`, `get_device_info`, `get_storage_info`, `get_network_info`, `smart_thermal_cooling_guard`). Risky types (`DELETE`, `SEND`, `INSTALL`, `MOVE`) are blocked with `BLOCKED_PENDING_CONFIRM`.
