@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "policy": "ZERO_TAMPER_MAX_STRICT",
-  "updated_at_utc": "2026-12-24T20:11:20Z",
+  "updated_at_utc": "2026-12-24T20:14:12Z",
   "app_version": {
     "version_name": "1.0.447",
     "version_code": 448
@@ -314,7 +314,7 @@
           "lines": 3647
         },
         "app/src/main/java/com/venomai/free/data/tools/DynamicToolCatalog.kt": {
-          "sha256": "02d74861909c22cca272d069b7243b587cd39793cce1db96a1ff3adf9183d464",
+          "sha256": "7b5734e7a272baa3e82d90d805ef6b445d84b07ee8b19c3d5c3c1aa0e0fe4c5c",
           "bytes": 41199,
           "lines": 317
         },
