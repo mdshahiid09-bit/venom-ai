@@ -68,10 +68,12 @@ fun GlobalInstructionsScreen(
 
     val hasUnsavedChanges = draftText != saved.text || draftEnabled != saved.enabled
     val charCount = draftText.length
-    val maxChars = GlobalCustomInstructionsConfig.MAX_CHARS
+    val maxChars = uiState.currentEntitlements().maxCustomInstructionChars
+        .takeIf { it > 0 } ?: GlobalCustomInstructionsConfig.MAX_CHARS
+    val isOverLimit = charCount > maxChars
     val counterColor = when {
-        charCount >= maxChars -> VenomColors.CrimsonAccent
-        charCount >= 2250 -> VenomColors.AmberAccent
+        isOverLimit || charCount >= maxChars -> VenomColors.CrimsonAccent
+        charCount >= (maxChars * 0.85f).toInt() -> VenomColors.AmberAccent
         else -> VenomColors.TextMuted
     }
     val isLiveActive = uiState.connectionState == LiveConnectionState.LISTENING ||
@@ -116,7 +118,7 @@ fun GlobalInstructionsScreen(
 
     SectionScaffold(
         title = "Custom Instructions",
-        subtitle = "Global preferences for AI Chat & Gemini Live (max 2500 chars)",
+        subtitle = if (isOverLimit) "Saved text (${charCount} chars) exceeds new limit (${maxChars}) — shorten before saving" else "Global preferences for AI Chat & Gemini Live (max $maxChars chars)",
         onBack = onBack
     ) {
         // 1. Status & Enable Toggle Card
@@ -298,7 +300,7 @@ fun GlobalInstructionsScreen(
                         )
                     )
                 },
-                enabled = hasUnsavedChanges,
+                enabled = hasUnsavedChanges && !isOverLimit,
                 modifier = Modifier
                     .weight(1f)
                     .height(50.dp),

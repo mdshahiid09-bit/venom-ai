@@ -60,6 +60,7 @@ class GeminiLiveClient(
         fun onGenerationComplete(sessionId: Long, responseId: String?) {}
         fun onToolCallCancellation(sessionId: Long, canceledIds: List<String>) {}
         fun onVoiceIdentityResetRequested(utterance: String) {}
+        fun onGoAwayReconnectRequested(timeLeft: String?) {}
         fun onInterrupted(sessionId: Long, responseId: String?)
         fun onTurnComplete(sessionId: Long, responseId: String?)
         fun onDisconnected(code: Int, reason: String)
@@ -222,7 +223,7 @@ class GeminiLiveClient(
         val assembledSystemPrompt = promptEngine.assemble(
             settings = settings,
             memories = memories,
-            recentContext = recentContext,
+            recentContext = com.venomai.free.brain.ContextWindowManager.compactLiveConversationTurns(recentContext, isTightTpm = isTightTpm),
             mode = PromptMode.LIVE_VOICE,
             userProfile = userProfile,
             customInstructions = customInstructions,
@@ -289,15 +290,19 @@ class GeminiLiveClient(
         } else {
             ""
         }
-        val combinedPrompt = gfPinnedBlock + pinnedPriorityBlock + assembledSystemPrompt
-        val fullSystemPrompt = if (isTightTpm && combinedPrompt.length > 3600) {
-            val gfBudget = gfPinnedBlock.take(1050)
-            val pinnedPart = gfBudget + pinnedPriorityBlock.take((2300 - gfBudget.length).coerceAtLeast(1250))
-            val remainBudget = (3550 - pinnedPart.length).coerceAtLeast(650)
-            pinnedPart + assembledSystemPrompt.take(remainBudget).trimEnd() + "\n[Compact 65K-TPM mode — Priority Rules Pinned]"
-        } else {
-            combinedPrompt
-        }
+        com.venomai.free.brain.ContextWindowManager.prepareSessionResumptionContext(settings.apiKey, cleanModelId)
+        val savedResumeForPrompt = com.venomai.free.brain.ContextWindowManager.getValidSessionResumptionHandle()
+        val persistedSummaryHint = if (savedResumeForPrompt.isNullOrBlank()) {
+            com.venomai.free.brain.ContextWindowManager.getSavedSummary()
+                .takeIf { it.isNotBlank() }
+                ?.let { "\n[Earlier Session Summary]: $it\n" }.orEmpty()
+        } else ""
+        val fullSystemPrompt = com.venomai.free.brain.ContextWindowManager.assembleSetupPrompt(
+            gfPinnedBlock = gfPinnedBlock,
+            pinnedPriorityBlock = pinnedPriorityBlock + persistedSummaryHint,
+            assembledSystemPrompt = assembledSystemPrompt,
+            isTightTpm = isTightTpm
+        )
 
         val payload = buildJsonObject {
             put("setup", buildJsonObject {
@@ -404,11 +409,20 @@ class GeminiLiveClient(
                     compatSetupMode = compatSetupMode,
                     isTightTpm = isTightTpm
                 )?.let { compression ->
+                    com.venomai.free.brain.ContextWindowManager.updateTriggerTokenBudget(compression.triggerTokens)
                     put("contextWindowCompression", buildJsonObject {
                         put("triggerTokens", compression.triggerTokens.toString())
                         put("slidingWindow", buildJsonObject {
                             put("targetTokens", compression.targetTokens.toString())
                         })
+                    })
+                }
+                if (!compatSetupMode) {
+                    val savedResumeHandle = com.venomai.free.brain.ContextWindowManager.getValidSessionResumptionHandle()
+                    put("sessionResumption", buildJsonObject {
+                        if (!savedResumeHandle.isNullOrBlank()) {
+                            put("handle", savedResumeHandle)
+                        }
                     })
                 }
                 put("realtimeInputConfig", buildJsonObject {
@@ -452,7 +466,7 @@ class GeminiLiveClient(
                     add(buildJsonObject {
                         put("id", id)
                         put("name", name)
-                        put("response", buildJsonObject { put("result", resultText) })
+                        put("response", buildJsonObject { put("result", com.venomai.free.brain.ContextWindowManager.truncateToolResult(resultText, name)) })
                     })
                 })
             })
@@ -710,6 +724,29 @@ class GeminiLiveClient(
                     listener.onSetupComplete(sessionId, latency)
                 }
                 return
+            }
+
+            root["sessionResumptionUpdate"]?.jsonObject?.let { sr ->
+                val resumable = sr["resumable"]?.jsonPrimitive?.booleanOrNull ?: false
+                val newHandle = sr["newHandle"]?.jsonPrimitive?.contentOrNull
+                if (resumable && !newHandle.isNullOrBlank()) {
+                    com.venomai.free.brain.ContextWindowManager.saveSessionResumptionHandle(newHandle)
+                }
+            }
+
+            root["goAway"]?.jsonObject?.let { ga ->
+                val timeLeft = ga["timeLeft"]?.jsonPrimitive?.contentOrNull
+                Log.w("GeminiLiveClient", "Server GoAway received (timeLeft=$timeLeft)")
+                listener.onGoAwayReconnectRequested(timeLeft)
+            }
+
+            root["usageMetadata"]?.jsonObject?.let { um ->
+                val total = um["totalTokenCount"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+                val promptTok = um["promptTokenCount"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+                val respTok = um["responseTokenCount"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+                if (total > 0) {
+                    com.venomai.free.brain.ContextWindowManager.recordServerUsageMetadata(total, promptTok, respTok)
+                }
             }
 
             root["toolCallCancellation"]?.jsonObject?.get("ids")?.jsonArray?.let { idsArr ->
@@ -2386,7 +2423,7 @@ class GeminiLiveClient(
                         add(buildJsonObject {
                             put("id", id)
                             put("name", name)
-                            put("response", buildJsonObject { put("result", resultText) })
+                            put("response", buildJsonObject { put("result", com.venomai.free.brain.ContextWindowManager.truncateToolResult(resultText, name)) })
                         })
                     }
                 })

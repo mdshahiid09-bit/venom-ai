@@ -585,6 +585,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             handleVoiceIdentityResetRequestImpl(utterance)
         }
 
+        override fun onGoAwayReconnectRequested(timeLeft: String?) { viewModelScope.launch { com.venomai.free.brain.ContextWindowManager.waitForGoAwaySafeWindow(timeLeft) { _uiState.value.connectionState == LiveConnectionState.SPEAKING || _uiState.value.connectionState == LiveConnectionState.THINKING }; reconnectLiveWithCurrentState("Server GoAway — silent resume") } }
+
         override fun onInputTranscription(text: String) {
             val nowMs = System.currentTimeMillis()
             if (companionSleeping) {
@@ -1363,6 +1365,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     internal val navBackStack = com.venomai.free.data.model.NavigationBackStack()
 
     init {
+        runCatching { com.venomai.free.brain.ContextWindowManager.init(appContext) }
         runCatching { audioEngine.setVoiceGuardianEngine(voiceGuardianEngine) }
         runCatching { bindEventTriggersServiceBridge() }
         runCatching { bindAppLockScreenOffObserver() }

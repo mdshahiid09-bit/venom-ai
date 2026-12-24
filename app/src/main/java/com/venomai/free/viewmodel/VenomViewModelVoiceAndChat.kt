@@ -1644,6 +1644,7 @@ internal fun VenomViewModel.commitPendingModelTurnIfNeeded() {
 
 
 internal fun VenomViewModel.seedConversationContextFromTranscripts(messages: List<TranscriptMessage>) {
+    com.venomai.free.brain.ContextWindowManager.forgetAndStartFresh()
     conversationContext.clear()
     messages.takeLast(VenomViewModel.MAX_CONTEXT_MESSAGES).forEach { m ->
         when (m.role) {

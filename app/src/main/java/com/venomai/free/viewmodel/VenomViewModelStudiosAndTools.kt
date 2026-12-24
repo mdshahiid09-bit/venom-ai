@@ -167,6 +167,7 @@ internal fun VenomViewModel.editMemoryImpl(id: String, newText: String, newCateg
         return
     }
     if (memoryStore.update(id, cleaned, newCategory)) {
+        com.venomai.free.brain.ContextWindowManager.forgetAndStartFresh()
         reloadMemories()
         addLog("MEMORY", "Updated memory [$newCategory]")
         _uiState.update { it.copy(snackbarMessage = "Memory updated.") }

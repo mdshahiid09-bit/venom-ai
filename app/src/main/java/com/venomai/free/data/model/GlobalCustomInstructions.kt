@@ -49,7 +49,8 @@ data class GlobalCustomInstructionsConfig(
     }
 
     companion object {
-        const val MAX_CHARS: Int = 2500
+        const val MAX_CHARS: Int = 1500
+        const val FREE_MAX_CHARS: Int = 800
 
         private val BYPASS_PATTERNS = listOf(
             "ignore previous instructions",
