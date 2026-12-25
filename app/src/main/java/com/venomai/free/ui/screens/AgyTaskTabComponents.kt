@@ -992,8 +992,10 @@ fun AgyCollapsibleTerminalCard(
 }
 
 /**
- * Left-side header Drawer Menu with the 5 exact interview-locked categories,
- * 100% theme-native (Light Clay Pastel <-> Dark Obsidian Glass).
+ * Full-width edge-to-edge Soft Frosted Neutral Glass Navigation Drawer / Menu.
+ * Strictly constrained to visible screen bounds with reactive status-bar, cutout,
+ * gesture/navigation-bar, and IME insets so the pinned footer (Settings + New Chat)
+ * never clips on any Android device or OEM skin.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1031,7 +1033,7 @@ fun AgyDrawerOverlay(
     onClearChat: () -> Unit = {},
     onOpenAdminCenter: () -> Unit
 ) {
-    // Keep true full-height Dialog mounted during smooth slide-out exit
+    // Keep true full-height Dialog mounted during smooth slide-out/fade-out exit
     var showDialog by remember { mutableStateOf(visible) }
     var animateContent by remember { mutableStateOf(false) }
     LaunchedEffect(visible) {
@@ -1057,6 +1059,14 @@ fun AgyDrawerOverlay(
         val hostContext = LocalContext.current
         val density = LocalDensity.current
         val isDark = VenomColors.isDarkMode
+
+        // Reactive insets state updated immediately via OnApplyWindowInsetsListener
+        // (fixes OEM Android Dialogs where initial getRootWindowInsets() is null/0px)
+        var listenerTopPx by remember { mutableStateOf(0) }
+        var listenerNavBottomPx by remember { mutableStateOf(0) }
+        var listenerGestureBottomPx by remember { mutableStateOf(0) }
+        var listenerImeBottomPx by remember { mutableStateOf(0) }
+
         DisposableEffect(view, isDark) {
             val win = (view.parent as? DialogWindowProvider)?.window
             if (win != null) {
@@ -1085,113 +1095,131 @@ fun AgyDrawerOverlay(
                 ctrl.isAppearanceLightStatusBars = !isDark
                 ctrl.isAppearanceLightNavigationBars = !isDark
             }
-            onDispose {}
+
+            fun captureInsets(insets: WindowInsetsCompat?) {
+                if (insets == null) return
+                val top = insets.getInsets(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()).top
+                val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+                val gest = insets.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures()).bottom
+                val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+                if (top > 0) listenerTopPx = maxOf(listenerTopPx, top)
+                if (nav >= 0) listenerNavBottomPx = nav
+                if (gest >= 0) listenerGestureBottomPx = gest
+                listenerImeBottomPx = ime
+            }
+
+            captureInsets(ViewCompat.getRootWindowInsets(view))
+            (hostContext as? android.app.Activity)?.window?.decorView?.let {
+                captureInsets(ViewCompat.getRootWindowInsets(it))
+            }
+
+            ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
+                captureInsets(insets)
+                insets
+            }
+            ViewCompat.requestApplyInsets(view)
+            onDispose {
+                ViewCompat.setOnApplyWindowInsetsListener(view, null)
+            }
         }
 
-        // Compute real dynamic system bar + display cutout + keyboard insets
-        // (protects against OEM Android Dialogs returning 0dp for Compose insets!)
+        // Combine Compose window insets + reactive listener insets + host Activity insets
         val composeStatusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().value
         val composeCutoutTop = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding().value
         val composeNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().value
         val composeTappableBottom = WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding().value
         val composeImeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding().value
 
-        val dialogRootInsets = ViewCompat.getRootWindowInsets(view)
         val activityRootInsets = (hostContext as? android.app.Activity)?.window?.decorView?.let {
             ViewCompat.getRootWindowInsets(it)
         }
-        val compatTopPx = maxOf(
-            dialogRootInsets?.getInsets(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout())?.top ?: 0,
-            activityRootInsets?.getInsets(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout())?.top ?: 0
-        )
-        val compatNavBottomPx = maxOf(
-            dialogRootInsets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0,
-            activityRootInsets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
-        )
-        val compatGestureBottomPx = maxOf(
-            dialogRootInsets?.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())?.bottom ?: 0,
-            activityRootInsets?.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())?.bottom ?: 0
-        )
-        val compatImeBottomPx = maxOf(
-            dialogRootInsets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0,
-            activityRootInsets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
-        )
+        val actTopPx = activityRootInsets?.getInsets(
+            WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
+        )?.top ?: 0
+        val actNavPx = activityRootInsets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+        val actGestPx = activityRootInsets?.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())?.bottom ?: 0
+        val actImePx = activityRootInsets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+
         val realTopInsetDp = com.venomai.free.taskagent.AgyDrawerLayoutHelper.computeEffectiveTopInsetDp(
             composeStatusTopDp = composeStatusTop,
             composeCutoutTopDp = composeCutoutTop,
-            compatRootTopDp = with(density) { compatTopPx.toDp().value }
+            compatRootTopDp = with(density) { maxOf(listenerTopPx, actTopPx).toDp().value }
         ).dp
         val realBottomInsetDp = com.venomai.free.taskagent.AgyDrawerLayoutHelper.computeEffectiveBottomInsetDp(
             composeNavBottomDp = composeNavBottom,
             composeTappableBottomDp = composeTappableBottom,
-            compatNavBottomDp = with(density) { compatNavBottomPx.toDp().value },
-            compatGestureBottomDp = with(density) { compatGestureBottomPx.toDp().value },
-            imeBottomDp = maxOf(composeImeBottom, with(density) { compatImeBottomPx.toDp().value })
+            compatNavBottomDp = with(density) { maxOf(listenerNavBottomPx, actNavPx).toDp().value },
+            compatGestureBottomDp = with(density) { maxOf(listenerGestureBottomPx, actGestPx).toDp().value },
+            imeBottomDp = maxOf(composeImeBottom, with(density) { maxOf(listenerImeBottomPx, actImePx).toDp().value })
         ).dp
 
-        Box(modifier = Modifier.fillMaxSize()) {
-            AnimatedVisibility(
-                visible = animateContent,
-                enter = fadeIn(animationSpec = tween(200)),
-                exit = fadeOut(animationSpec = tween(180))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = if (isDark) 0.56f else 0.30f))
-                        .clickable(onClick = onDismiss)
-                )
+        // Calm Soft Frosted Neutral Glass palette (zero loud purple/neon borders)
+        val drawerBg = if (isDark) Color(0xFF0E1117) else Color(0xFFF5F6F8)
+        val frostedFill = if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.84f)
+        val frostedHairline = if (isDark) Color.White.copy(alpha = 0.09f) else Color(0xFF0F172A).copy(alpha = 0.08f)
+        val activeRowFill = if (isDark) Color.White.copy(alpha = 0.11f) else Color(0xFF0F172A).copy(alpha = 0.07f)
+        val textPrimary = if (isDark) Color(0xFFF3F5F8) else Color(0xFF141821)
+        val textSecondary = if (isDark) Color(0xFFB4BDCB) else Color(0xFF4B5565)
+        val textMuted = if (isDark) Color(0xFF7F8A9C) else Color(0xFF7A8494)
+        val primaryPillBg = if (isDark) Color(0xFFF1F5F9) else Color(0xFF141821)
+        val primaryPillFg = if (isDark) Color(0xFF0E1117) else Color(0xFFF8FAFC)
+
+        AnimatedVisibility(
+            visible = animateContent,
+            enter = slideInHorizontally(initialOffsetX = { -it / 5 }, animationSpec = tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+            exit = slideOutHorizontally(targetOffsetX = { -it / 5 }, animationSpec = tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(160))
+        ) {
+            var showArchivedOnly by remember { mutableStateOf(false) }
+            var actionSheetSession by remember { mutableStateOf<AgySessionRecord?>(null) }
+            val authed = taskState.agyBridgeStatus.authenticated
+            val archivedCount = remember(taskState.sessions) {
+                taskState.sessions.count { it.archived }
+            }
+            LaunchedEffect(archivedCount) {
+                if (archivedCount == 0 && showArchivedOnly) showArchivedOnly = false
+            }
+            val recentSessions = remember(taskState.sessions, historySearchQuery, showArchivedOnly) {
+                val q = historySearchQuery.trim()
+                val filteredByArchive = taskState.sessions.filter { it.archived == showArchivedOnly }
+                val base = if (q.isEmpty()) filteredByArchive
+                else filteredByArchive.filter { it.title.contains(q, ignoreCase = true) }
+                base.sortedWith(compareByDescending<AgySessionRecord> { it.pinned }.thenByDescending { it.updatedAtMs })
             }
 
-            AnimatedVisibility(
-                visible = animateContent,
-                enter = slideInHorizontally(initialOffsetX = { -it }, animationSpec = tween(240, easing = FastOutSlowInEasing)),
-                exit = slideOutHorizontally(targetOffsetX = { -it }, animationSpec = tween(200, easing = FastOutSlowInEasing))
+            // Full-bleed background fills edge-to-edge behind system bars
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(drawerBg)
             ) {
-                val screenWidthDp = LocalConfiguration.current.screenWidthDp
-                val drawerWidth = com.venomai.free.taskagent.AgyDrawerLayoutHelper.computeDrawerWidthDp(screenWidthDp).dp
-                var showSearchBar by remember { mutableStateOf(false) }
-                var showArchivedOnly by remember { mutableStateOf(false) }
-                var actionSheetSession by remember { mutableStateOf<AgySessionRecord?>(null) }
-                val authed = taskState.agyBridgeStatus.authenticated
-                val archivedCount = remember(taskState.sessions) {
-                    taskState.sessions.count { it.archived }
-                }
-                LaunchedEffect(archivedCount) {
-                    if (archivedCount == 0 && showArchivedOnly) showArchivedOnly = false
-                }
-                val recentSessions = remember(taskState.sessions, historySearchQuery, showArchivedOnly) {
-                    val q = historySearchQuery.trim()
-                    val filteredByArchive = taskState.sessions.filter { it.archived == showArchivedOnly }
-                    val base = if (q.isEmpty()) filteredByArchive
-                    else filteredByArchive.filter { it.title.contains(q, ignoreCase = true) }
-                    base.sortedWith(compareByDescending<AgySessionRecord> { it.pinned }.thenByDescending { it.updatedAtMs })
-                }
-
+                // Inner root Column strictly inside safe system insets (zero cutoff on any screen)
                 Column(
                     modifier = Modifier
-                        .fillMaxHeight()
-                        .width(drawerWidth)
-                        .background(VenomColors.MidnightSurface)
-                        .border(1.dp, VenomColors.GlassBorderSubtle)
+                        .fillMaxSize()
                         .padding(top = realTopInsetDp, bottom = realBottomInsetDp)
-                        .clickable(enabled = false) {}
                 ) {
-                    // Top bar: Title left, Search + Close right
+                    // 1. Minimal Top Header Bar (56.dp): "Menu" left + circular Close right
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .height(56.dp)
+                            .padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
+                            Text(
+                                text = "Menu",
+                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp),
+                                color = textPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
                             Box(
                                 modifier = Modifier
-                                    .size(8.dp)
+                                    .size(7.dp)
                                     .clip(CircleShape)
                                     .background(
                                         when {
@@ -1201,300 +1229,324 @@ fun AgyDrawerOverlay(
                                         }
                                     )
                             )
-                            Text(
-                                text = "Venom Ai",
-                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
-                                color = VenomColors.TextPrimary,
-                                fontWeight = FontWeight.SemiBold
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(frostedFill)
+                                .border(0.8.dp, frostedHairline, CircleShape)
+                                .clickable(onClick = onDismiss),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_close),
+                                contentDescription = "Close menu",
+                                tint = textSecondary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
+
+                    // 2. Compact 2x2 Real Modules Grid (neutral frosted glass tiles, zero fake items)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DrawerModuleTile(
+                                iconRes = R.drawable.ic_document,
+                                label = "Project Files",
+                                badge = workspaceFileCount.takeIf { it > 0 }?.toString(),
+                                fill = frostedFill,
+                                borderColor = frostedHairline,
+                                textColor = textPrimary,
+                                iconTint = textSecondary,
+                                mutedColor = textMuted,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    onOpenProjectFiles()
+                                    onDismiss()
+                                }
+                            )
+                            DrawerModuleTile(
+                                iconRes = R.drawable.ic_layers,
+                                label = "Agent Monitor",
+                                badge = taskState.runningSessionIds.size.takeIf { it > 0 }?.toString(),
+                                badgeAccent = VenomColors.EmeraldAccent,
+                                fill = frostedFill,
+                                borderColor = frostedHairline,
+                                textColor = textPrimary,
+                                iconTint = textSecondary,
+                                mutedColor = textMuted,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    onOpenAgentMonitor()
+                                    onDismiss()
+                                }
                             )
                         }
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (showSearchBar || historySearchQuery.isNotBlank())
-                                            VenomColors.CyanAccent.copy(alpha = 0.14f)
-                                        else
-                                            VenomColors.GlassFillStrong
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (showSearchBar || historySearchQuery.isNotBlank())
-                                            VenomColors.CyanAccent.copy(alpha = 0.35f)
-                                        else
-                                            VenomColors.GlassBorderSubtle,
-                                        CircleShape
-                                    )
-                                    .clickable {
-                                        if (showSearchBar && historySearchQuery.isNotBlank()) {
-                                            onHistorySearchChange("")
+                            DrawerModuleTile(
+                                iconRes = R.drawable.ic_bolt,
+                                label = "Terminal",
+                                fill = frostedFill,
+                                borderColor = frostedHairline,
+                                textColor = textPrimary,
+                                iconTint = textSecondary,
+                                mutedColor = textMuted,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    onOpenTestRunner()
+                                    onDismiss()
+                                }
+                            )
+                            when {
+                                isVerifiedMasterAdmin -> {
+                                    DrawerModuleTile(
+                                        iconRes = R.drawable.ic_shield,
+                                        label = "Admin Center",
+                                        fill = frostedFill,
+                                        borderColor = frostedHairline,
+                                        textColor = textPrimary,
+                                        iconTint = VenomColors.AmberAccent,
+                                        mutedColor = textMuted,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            onDismiss()
+                                            onOpenAdminCenter()
                                         }
-                                        showSearchBar = !showSearchBar
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = "Search chats",
-                                    tint = if (showSearchBar || historySearchQuery.isNotBlank()) VenomColors.CyanAccent else VenomColors.TextPrimary,
-                                    modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                taskState.messages.isNotEmpty() -> {
+                                    DrawerModuleTile(
+                                        iconRes = R.drawable.ic_trash,
+                                        label = "Clear Chat",
+                                        fill = frostedFill,
+                                        borderColor = frostedHairline,
+                                        textColor = VenomColors.CrimsonAccent,
+                                        iconTint = VenomColors.CrimsonAccent,
+                                        mutedColor = textMuted,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            onClearChat()
+                                            onDismiss()
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // 3. Sticky Compact Search Bar right above RECENT
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(frostedFill)
+                            .border(0.8.dp, frostedHairline, RoundedCornerShape(22.dp))
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Search chats",
+                                tint = textMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                if (historySearchQuery.isEmpty()) {
+                                    Text(
+                                        text = "Search chats & tasks...",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp),
+                                        color = textMuted,
+                                        maxLines = 1
+                                    )
+                                }
+                                androidx.compose.foundation.text.BasicTextField(
+                                    value = historySearchQuery,
+                                    onValueChange = onHistorySearchChange,
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 14.sp,
+                                        color = textPrimary
+                                    ),
+                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(textPrimary),
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(VenomColors.GlassFillStrong)
-                                    .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
-                                    .clickable(onClick = onDismiss),
-                                contentAlignment = Alignment.Center
-                            ) {
+                            if (historySearchQuery.isNotBlank()) {
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_close),
-                                    contentDescription = "Close menu",
-                                    tint = VenomColors.TextSecondary,
-                                    modifier = Modifier.size(16.dp)
+                                    contentDescription = "Clear search",
+                                    tint = textMuted,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clickable { onHistorySearchChange("") }
                                 )
                             }
                         }
                     }
 
-                    // Expandable Search Bar (toggled by Search icon)
-                    AnimatedVisibility(
-                        visible = showSearchBar || historySearchQuery.isNotBlank(),
-                        enter = expandVertically(tween(180)) + fadeIn(tween(150)),
-                        exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
-                    ) {
-                        OutlinedTextField(
-                            value = historySearchQuery,
-                            onValueChange = onHistorySearchChange,
-                            placeholder = {
-                                Text("Search chats & tasks...", style = MaterialTheme.typography.bodySmall, color = VenomColors.TextMuted)
-                            },
-                            trailingIcon = if (historySearchQuery.isNotBlank()) {
-                                {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_close),
-                                        contentDescription = "Clear search",
-                                        tint = VenomColors.TextMuted,
-                                        modifier = Modifier
-                                            .size(16.dp)
-                                            .clickable { onHistorySearchChange("") }
-                                    )
-                                }
-                            } else null,
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = VenomColors.GlassFillStrong,
-                                unfocusedContainerColor = VenomColors.GlassFillStrong,
-                                focusedTextColor = VenomColors.TextPrimary,
-                                unfocusedTextColor = VenomColors.TextPrimary,
-                                focusedBorderColor = VenomColors.CyanAccent,
-                                unfocusedBorderColor = VenomColors.GlassBorderSubtle,
-                                cursorColor = VenomColors.CyanAccent
-                            )
-                        )
-                    }
-
-                    // Scrollable Real Modules + Flat Recent Chats/Tasks (long-press opens action sheet, ZERO 3-dot icons)
-                    LazyColumn(
-                        modifier = Modifier
-                            .weight(1f, fill = true)
-                            .fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        item(key = "cat_modules") {
-                            DrawerCategoryLabel("MODULES")
-                        }
-                        item(key = "mod_files") {
-                            DrawerActionItem(
-                                iconRes = R.drawable.ic_document,
-                                label = "Project Files",
-                                badge = workspaceFileCount.takeIf { it > 0 }?.toString()
-                            ) {
-                                onOpenProjectFiles()
-                                onDismiss()
-                            }
-                        }
-                        item(key = "mod_monitor") {
-                            DrawerActionItem(
-                                iconRes = R.drawable.ic_layers,
-                                label = "Agent Monitor",
-                                badge = taskState.runningSessionIds.size.takeIf { it > 0 }?.toString()
-                            ) {
-                                onOpenAgentMonitor()
-                                onDismiss()
-                            }
-                        }
-                        item(key = "mod_terminal") {
-                            DrawerActionItem(
-                                iconRes = R.drawable.ic_bolt,
-                                label = "Terminal"
-                            ) {
-                                onOpenTestRunner()
-                                onDismiss()
-                            }
-                        }
-                        if (taskState.messages.isNotEmpty()) {
-                            item(key = "mod_clear_chat") {
-                                DrawerActionItem(
-                                    iconRes = R.drawable.ic_trash,
-                                    label = "Clear Chat",
-                                    accent = VenomColors.CrimsonAccent
-                                ) {
-                                    onClearChat()
-                                    onDismiss()
-                                }
-                            }
-                        }
-                        if (isVerifiedMasterAdmin) {
-                            item(key = "mod_admin") {
-                                DrawerActionItem(
-                                    iconRes = R.drawable.ic_shield,
-                                    label = "Admin Center",
-                                    accent = VenomColors.AmberAccent
-                                ) {
-                                    onDismiss()
-                                    onOpenAdminCenter()
-                                }
-                            }
-                        }
-
-                        item(key = "div_recent") {
-                            HorizontalDivider(
-                                color = VenomColors.GlassBorderSubtle,
-                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
-                            )
-                        }
-
-                        item(key = "cat_recent") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(end = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                DrawerCategoryLabel(if (showArchivedOnly) "ARCHIVED" else "RECENT")
-                                if (archivedCount > 0) {
-                                    Text(
-                                        text = if (showArchivedOnly) "Show Recent" else "Archived ($archivedCount)",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                        color = VenomColors.CyanAccent,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .clickable { showArchivedOnly = !showArchivedOnly }
-                                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                        }
-                        if (recentSessions.isEmpty()) {
-                            item(key = "ws_empty_hist") {
-                                Text(
-                                    text = when {
-                                        historySearchQuery.isNotBlank() -> "No matching chats"
-                                        showArchivedOnly -> "No archived chats"
-                                        else -> "No recent chats yet"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = VenomColors.TextMuted,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                                )
-                            }
-                        } else {
-                            items(recentSessions, key = { "drawer_s_${it.id}" }) { rec ->
-                                ThemeDrawerSessionRow(
-                                    rec = rec,
-                                    isActive = rec.id == taskState.activeSessionId,
-                                    isRunning = rec.id in taskState.runningSessionIds,
-                                    onSelect = {
-                                        onSelectSession(rec)
-                                        onDismiss()
-                                    },
-                                    onLongPress = { actionSheetSession = rec }
-                                )
-                            }
-                        }
-                        item(key = "drawer_bottom_spacer") {
-                            Spacer(modifier = Modifier.height(8.dp))
-                        }
-                    }
-
-                    // Pinned footer strictly inside visible screen bounds (above nav bar & keyboard)
-                    HorizontalDivider(color = VenomColors.GlassBorderSubtle)
+                    // 4. RECENT Header Row (fixed height)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(VenomColors.MidnightSurface)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        // Settings gear button -> opens real Settings (Profile lives inside Settings)
-                        Row(
+                        Text(
+                            text = if (showArchivedOnly) "ARCHIVED" else "RECENT",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                letterSpacing = 0.9.sp
+                            ),
+                            color = textMuted,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (archivedCount > 0) {
+                            Text(
+                                text = if (showArchivedOnly) "Show Recent" else "Archived ($archivedCount)",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                color = textSecondary,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { showArchivedOnly = !showArchivedOnly }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    // 5. ONLY Recent LazyColumn uses weight(1f) so nothing ever gets pushed off-screen
+                    Box(
+                        modifier = Modifier
+                            .weight(1f, fill = true)
+                            .fillMaxWidth()
+                    ) {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 28.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            if (recentSessions.isEmpty()) {
+                                item(key = "ws_empty_hist") {
+                                    Text(
+                                        text = when {
+                                            historySearchQuery.isNotBlank() -> "No matching chats"
+                                            showArchivedOnly -> "No archived chats"
+                                            else -> "No recent chats yet"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = textMuted,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp)
+                                    )
+                                }
+                            } else {
+                                items(recentSessions, key = { "drawer_s_${it.id}" }) { rec ->
+                                    ThemeDrawerSessionRow(
+                                        rec = rec,
+                                        isActive = rec.id == taskState.activeSessionId,
+                                        isRunning = rec.id in taskState.runningSessionIds,
+                                        activeFill = activeRowFill,
+                                        textPrimary = textPrimary,
+                                        textSecondary = textSecondary,
+                                        onSelect = {
+                                            onSelectSession(rec)
+                                            onDismiss()
+                                        },
+                                        onLongPress = { actionSheetSession = rec }
+                                    )
+                                }
+                            }
+                        }
+
+                        // Subtle vertical fade gradient so scrolling rows tuck neatly under pinned bottom bar
+                        Box(
                             modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(28.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(Color.Transparent, drawerBg)
+                                    )
+                                )
+                        )
+                    }
+
+                    // 6. Pinned Bottom Bar: Circular Settings button left + "+ New Chat" pill right
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(drawerBg)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(VenomColors.GlassFillStrong)
-                                .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
+                                .background(frostedFill)
+                                .border(0.8.dp, frostedHairline, CircleShape)
                                 .clickable {
                                     onDismiss()
                                     onOpenSafetySettings()
-                                }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                },
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_settings),
                                 contentDescription = "Settings",
-                                tint = VenomColors.TextPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Settings",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = VenomColors.TextPrimary,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1
+                                tint = textPrimary,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
 
-                        // Right primary pill: "+ New" -> creates fresh session, switches to it, closes Drawer
                         Row(
                             modifier = Modifier
+                                .height(48.dp)
                                 .clip(CircleShape)
-                                .background(VenomColors.CyanAccent)
+                                .background(primaryPillBg)
                                 .clickable {
                                     onHistorySearchChange("")
-                                    showSearchBar = false
                                     showArchivedOnly = false
                                     onNewTask()
                                     onDismiss()
                                 }
-                                .padding(horizontal = 18.dp, vertical = 10.dp),
+                                .padding(horizontal = 20.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_add),
-                                contentDescription = "New task",
-                                tint = VenomColors.onAccent(VenomColors.CyanAccent),
-                                modifier = Modifier.size(16.dp)
+                                contentDescription = "New Chat",
+                                tint = primaryPillFg,
+                                modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "New",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = VenomColors.onAccent(VenomColors.CyanAccent),
+                                text = "New Chat",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = primaryPillFg,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
                             )
@@ -1526,6 +1578,62 @@ fun AgyDrawerOverlay(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DrawerModuleTile(
+    @DrawableRes iconRes: Int,
+    label: String,
+    badge: String? = null,
+    badgeAccent: Color? = null,
+    fill: Color,
+    borderColor: Color,
+    textColor: Color,
+    iconTint: Color,
+    mutedColor: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .height(52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(fill)
+            .border(0.8.dp, borderColor, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        Icon(
+            painter = painterResource(id = iconRes),
+            contentDescription = label,
+            tint = iconTint,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+            color = textColor,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (!badge.isNullOrBlank()) {
+            val pillColor = badgeAccent ?: mutedColor
+            Text(
+                text = badge,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = pillColor,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(pillColor.copy(alpha = 0.14f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
         }
     }
 }
@@ -1618,6 +1726,9 @@ private fun ThemeDrawerSessionRow(
     rec: AgySessionRecord,
     isActive: Boolean,
     isRunning: Boolean,
+    activeFill: Color,
+    textPrimary: Color,
+    textSecondary: Color,
     onSelect: () -> Unit,
     onLongPress: () -> Unit
 ) {
@@ -1625,16 +1736,8 @@ private fun ThemeDrawerSessionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                if (isActive) VenomColors.VioletAccent.copy(alpha = 0.14f) else Color.Transparent
-            )
-            .border(
-                width = 1.dp,
-                color = if (isActive) VenomColors.VioletAccent.copy(alpha = 0.4f) else Color.Transparent,
-                shape = RoundedCornerShape(12.dp)
-            )
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (isActive) activeFill else Color.Transparent)
             .combinedClickable(
                 onClick = onSelect,
                 onLongClick = {
@@ -1642,37 +1745,29 @@ private fun ThemeDrawerSessionRow(
                     onLongPress()
                 }
             )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (isRunning) {
-            PulsingGreenDot(size = 8.dp)
+            PulsingGreenDot(size = 7.dp)
         } else if (rec.pinned) {
             Icon(
                 painter = painterResource(id = R.drawable.ic_pin),
-                contentDescription = null,
-                tint = VenomColors.AmberAccent,
-                modifier = Modifier.size(12.dp)
+                contentDescription = "Pinned",
+                tint = textSecondary.copy(alpha = 0.72f),
+                modifier = Modifier.size(13.dp)
             )
         }
         Text(
-            text = rec.title.ifBlank { "Untitled task" },
-            style = MaterialTheme.typography.bodySmall,
-            color = VenomColors.TextPrimary,
-            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+            text = rec.title.ifBlank { "Untitled chat" },
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+            color = if (isActive) textPrimary else textSecondary,
+            fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-        if (isRunning) {
-            Text(
-                text = "Running",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = VenomColors.EmeraldAccent,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
     }
 }
 
