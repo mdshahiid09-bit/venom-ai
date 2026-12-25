@@ -91,6 +91,9 @@ class GeminiLiveClient(
     @Volatile private var lastInteractionStatus: String? = null
     @Volatile private var lastVocalCueIdForTurn: String? = null
     @Volatile private var lastVocalCueTurnId: Long = -1L
+    @Volatile private var lastAntiRepeatTurnId: Long = -1L
+    @Volatile private var activeGirlfriendModeEnabled: Boolean = false
+    private val vocalReactionTracker = com.venomai.free.brain.VocalReactionTracker()
     @Volatile private var lastVoiceResetRequestedAtMs: Long = 0L
     private val currentTurnUserTranscript = StringBuilder()
     private val interruptGuard = LiveInterruptGuard()
@@ -144,6 +147,9 @@ class GeminiLiveClient(
         lastInteractionStatus = null
         activeModelId = VenomPresets.normalizeCustomModelId(settings.modelId)
             .ifBlank { DEFAULT_STABLE_LIVE_MODEL }
+        activeGirlfriendModeEnabled = girlfriendMode.enabled
+        lastAntiRepeatTurnId = -1L
+        vocalReactionTracker.reset()
         isExplicitClose.set(false)
         isSetupCompleted.set(false)
         connectStartMs = System.currentTimeMillis()
@@ -802,6 +808,15 @@ class GeminiLiveClient(
                                 injectSilentContext(directive)
                             }
                         }
+                    if (activeGirlfriendModeEnabled) {
+                        val turnNow = currentTurnId.get()
+                        if (lastAntiRepeatTurnId != turnNow) {
+                            vocalReactionTracker.buildAvoidRepeatDirective()?.let { antiRepeatDirective ->
+                                lastAntiRepeatTurnId = turnNow
+                                injectSilentContext(antiRepeatDirective)
+                            }
+                        }
+                    }
                     if (wasInterruptedTurn &&
                         LiveInterruptGuard.isStandaloneStopUtterance(combinedUtterance) &&
                         interruptGuard.claimStopAckTurn(nowMs)
@@ -823,6 +838,9 @@ class GeminiLiveClient(
                         Log.d("GeminiLiveClient", "NoiseTranscriptFilter suppressed foreign noise reply: '$txt'")
                     }
                     if (!activeNoiseTurnSuppressed) {
+                        if (activeGirlfriendModeEnabled) {
+                            vocalReactionTracker.recordFromAssistantText(txt)
+                        }
                         listener.onOutputTranscription(txt)
                     }
                 }

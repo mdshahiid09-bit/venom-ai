@@ -134,4 +134,36 @@ class GirlfriendModeConfigTest {
         assertTrue(prompt.contains("[2. PERSONALITY & EMOTIONAL INTELLIGENCE — Professional Jarvis]"))
         assertFalse(prompt.contains("GIRLFRIEND MODE ACTIVE"))
     }
+
+    @Test
+    fun girlfriendVoiceEngine_containsAllFiveReactionGroupsAntiRepeatAndLateNightWindow() {
+        val gf = GirlfriendModeConfig(
+            enabled = true,
+            companionName = "Aanya",
+            femaleVoiceId = "Aoede",
+            conversationLanguage = "Hinglish",
+            naturalReactionsEnabled = true,
+            dynamicPitchAndPausesEnabled = true
+        )
+        val full = GirlfriendVoiceEngine.buildFullVoiceEnginePrompt(gf)
+        assertTrue(full.contains("Sweet & Warm"))
+        assertTrue(full.contains("Excited & Happy"))
+        assertTrue(full.contains("Surprised & Playful"))
+        assertTrue(full.contains("Caring & Empathy"))
+        assertTrue(full.contains("Thinking & Listening"))
+        assertTrue(full.contains("ANTI-REPEAT RULE"))
+        assertTrue(full.contains("REACT FIRST -> execute tool"))
+        assertTrue(full.contains("Honest Empathetic Errors"))
+        assertTrue(full.contains("10:30 PM+"))
+
+        val pinned = GirlfriendVoiceEngine.buildCompactPinnedDirective(gf)
+        assertTrue(pinned.contains("REALISTIC VOCAL REACTION PALETTE"))
+        assertTrue(pinned.contains("REACT-FIRST -> TOOL -> HONEST CLAIM"))
+
+        assertFalse(GirlfriendVoiceEngine.isLateNightSoftWindow(22, 15))
+        assertTrue(GirlfriendVoiceEngine.isLateNightSoftWindow(22, 30))
+        assertTrue(GirlfriendVoiceEngine.isLateNightSoftWindow(23, 5))
+        assertTrue(GirlfriendVoiceEngine.isLateNightSoftWindow(3, 0))
+        assertFalse(GirlfriendVoiceEngine.isLateNightSoftWindow(9, 0))
+    }
 }
