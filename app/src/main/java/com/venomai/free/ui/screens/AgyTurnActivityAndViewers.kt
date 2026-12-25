@@ -465,34 +465,20 @@ fun AgyTurnActivitySheet(
 }
 
 /**
- * Exact AI Response Action Row:
- * Thumbs Up, Thumbs Down, Copy (existing 5-second green tick ✓), relative timestamp ("Just now").
+ * Ultra-clean AI Response Action Row:
+ * Copy (existing 5-second green tick ✓) + relative timestamp ("Just now").
  */
 @Composable
 fun AgyResponseActionRow(
     timestampMs: Long,
-    voteState: Int, // 0 none, 1 up, -1 down
-    onVote: (Int) -> Unit,
     onCopy: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
         modifier = modifier.padding(top = 4.dp, start = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = if (voteState == 1) "👍" else "♡",
-            style = MaterialTheme.typography.labelMedium,
-            color = if (voteState == 1) VenomColors.EmeraldAccent else VenomColors.TextMuted,
-            modifier = Modifier.clickable { onVote(if (voteState == 1) 0 else 1) }.padding(2.dp)
-        )
-        Text(
-            text = if (voteState == -1) "👎" else "⊘",
-            style = MaterialTheme.typography.labelMedium,
-            color = if (voteState == -1) VenomColors.CrimsonAccent else VenomColors.TextMuted,
-            modifier = Modifier.clickable { onVote(if (voteState == -1) 0 else -1) }.padding(2.dp)
-        )
         VenomCodeMiniCopyButton(
             onCopy = onCopy,
             contentDescription = "Copy response",

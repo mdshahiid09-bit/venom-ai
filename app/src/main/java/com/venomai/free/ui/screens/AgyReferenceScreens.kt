@@ -54,12 +54,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.venomai.free.R
 import com.venomai.free.taskagent.AgyColorScheme
-import com.venomai.free.taskagent.AgyLogoVariant
 import com.venomai.free.taskagent.AgyReferencePreferences
 import com.venomai.free.taskagent.AgyToolPermission
 import com.venomai.free.taskagent.QuotaRingData
 import com.venomai.free.taskagent.TaskAgentUiState
-import com.venomai.free.ui.components.AgyLogoPairPreview
 import com.venomai.free.ui.components.ClayColors
 import com.venomai.free.ui.theme.VenomColors
 import java.io.File
@@ -364,9 +362,8 @@ private fun QuotaCircularRingCard(
 }
 
 /**
- * Appearance Screen (ref 1000009360):
- * - Color scheme segmented pill: System | Light | Dark (wired live)
- * - Logo section: 3 selectable preview cards — Full color, Zenith, Graphite (Light + Dark icon pairs, blue check border)
+ * Appearance Screen (Ultra-clean):
+ * - Color scheme segmented pill ONLY: System | Light | Dark (wired live)
  */
 @Composable
 fun AgyAppearanceReferenceScreen(
@@ -374,10 +371,8 @@ fun AgyAppearanceReferenceScreen(
 ) {
     val context = LocalContext.current
     val selectedScheme by AgyReferencePreferences.colorSchemeFlow.collectAsState()
-    val selectedLogo by AgyReferencePreferences.logoVariantFlow.collectAsState()
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        // Color Scheme Segmented Pill Card
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -430,73 +425,173 @@ fun AgyAppearanceReferenceScreen(
                 }
             }
         }
+    }
+}
 
-        // Logo Variant Cards (Full color, Zenith, Graphite)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(ClayColors.SurfaceWhite)
-                .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(22.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+/**
+ * Real Google / Antigravity Account Profile Card (official Antigravity style):
+ * Avatar initial (or Google mark), display name, email, active plan badge,
+ * and working Sign In / Switch Account / Sign Out actions.
+ */
+@Composable
+fun AgyAccountProfileCard(
+    authenticated: Boolean,
+    accountEmail: String,
+    cliVersion: String,
+    bridgeOnline: Boolean,
+    onSignInOrSwitch: () -> Unit,
+    onSignOut: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val displayName = remember(accountEmail, authenticated) {
+        if (accountEmail.isNotBlank()) {
+            accountEmail.substringBefore("@")
+                .split('.', '_', '-', '+')
+                .filter { it.isNotBlank() }
+                .joinToString(" ") { part ->
+                    part.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+                }
+                .ifBlank { accountEmail.substringBefore("@") }
+        } else if (authenticated) {
+            "Google Account"
+        } else {
+            "Not signed in"
+        }
+    }
+    val initial = remember(displayName, authenticated) {
+        if (authenticated && displayName.isNotBlank()) displayName.first().uppercaseChar().toString() else ""
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(ClayColors.SurfaceWhite)
+            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(22.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (authenticated) VenomColors.CyanAccent.copy(alpha = 0.18f)
+                        else ClayColors.SurfaceSoft
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (authenticated) VenomColors.CyanAccent.copy(alpha = 0.45f)
+                        else VenomColors.GlassBorderSubtle,
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (authenticated && initial.isNotBlank()) {
+                    Text(
+                        text = initial,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = VenomColors.CyanAccent,
+                        fontWeight = FontWeight.Bold
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_google_logo),
+                        contentDescription = null,
+                        tint = Color.Unspecified,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = VenomColors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (accountEmail.isNotBlank()) accountEmail
+                    else if (authenticated) "Official Google OAuth session"
+                    else "Sign in with Google to use Antigravity",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VenomColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Text(
-                text = "Logo",
-                style = MaterialTheme.typography.titleSmall,
-                color = VenomColors.TextPrimary,
-                fontWeight = FontWeight.SemiBold
+                text = when {
+                    authenticated -> cliVersion.takeIf { it.isNotBlank() }?.let { "v$it" } ?: "ACTIVE"
+                    bridgeOnline -> "SIGNED OUT"
+                    else -> "OFFLINE"
+                },
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = when {
+                    authenticated -> VenomColors.EmeraldAccent
+                    bridgeOnline -> VenomColors.AmberAccent
+                    else -> VenomColors.TextMuted
+                },
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(
+                        when {
+                            authenticated -> VenomColors.EmeraldAccent.copy(alpha = 0.14f)
+                            bridgeOnline -> VenomColors.AmberAccent.copy(alpha = 0.14f)
+                            else -> ClayColors.SurfaceSoft
+                        }
+                    )
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
             )
-            AgyLogoVariant.entries.forEach { variant ->
-                val active = selectedLogo == variant
-                Row(
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(VenomColors.CyanAccent.copy(alpha = 0.14f))
+                    .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                    .clickable(onClick = onSignInOrSwitch)
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (authenticated) "Switch Account" else "Sign in with Google",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = VenomColors.CyanAccent,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+            if (authenticated) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(if (active) VenomColors.CyanAccent.copy(alpha = 0.08f) else ClayColors.SurfaceSoft)
-                        .border(
-                            width = if (active) 1.5.dp else 1.dp,
-                            color = if (active) VenomColors.CyanAccent else VenomColors.GlassBorderSubtle,
-                            shape = RoundedCornerShape(18.dp)
-                        )
-                        .clickable {
-                            AgyReferencePreferences.setLogoVariant(context, variant)
-                            onFeedback("Logo set to ${variant.label}")
-                        }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(VenomColors.CrimsonAccent.copy(alpha = 0.12f))
+                        .border(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                        .clickable(onClick = onSignOut)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    AgyLogoPairPreview(variant = variant)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = variant.label,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = VenomColors.TextPrimary,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = variant.subtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = VenomColors.TextMuted
-                        )
-                    }
-                    if (active) {
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(VenomColors.CyanAccent),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_check),
-                                contentDescription = "Selected",
-                                tint = VenomColors.onAccent(VenomColors.CyanAccent),
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                    }
+                    Text(
+                        text = "Sign Out",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = VenomColors.CrimsonAccent,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
                 }
             }
         }

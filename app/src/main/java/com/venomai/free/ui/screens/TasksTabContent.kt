@@ -252,18 +252,12 @@ private class TasksTabUiHolder(
     var messageMenuId by mutableStateOf<String?>(null)
     var showAgentMonitor by mutableStateOf(false)
     var lastShellExitCode by mutableStateOf<Int?>(null)
-    var showCliUpdateDialog by mutableStateOf(false)
-    var cliUpdateLatestVersion by mutableStateOf("")
-    var cliUpdateBusy by mutableStateOf(false)
-    var cliUpdateStatusText by mutableStateOf<String?>(null)
-    var cliUpdateRolledBack by mutableStateOf(false)
     var showProjectPickerSheet by mutableStateOf(false)
     var showShieldPermissionPopup by mutableStateOf(false)
     var showTurnActivitySheet by mutableStateOf(false)
     var showReviewChangesDialog by mutableStateOf(false)
     var activeHtmlArtifact by mutableStateOf<TaskMediaArtifact?>(null)
     var changedFilesDiffs by mutableStateOf<List<com.venomai.free.taskagent.AgyChangedFileDiff>>(emptyList())
-    var messageVotes by mutableStateOf<Map<String, Int>>(emptyMap())
     var hasMirroredAuthHint by mutableStateOf(false)
     var authCheckBootDone by mutableStateOf(false)
     var editTargetMessage by mutableStateOf<TaskChatMessage?>(null)
@@ -337,28 +331,6 @@ fun TasksTabBody(
         }
         com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.silentRestoreAndRefreshAgyAuth()
         ui.authCheckBootDone = true
-    }
-    // Silent 1x/day CLI update check (disables silent background auto-update!)
-    LaunchedEffect(taskState.agyBridgeStatus.bridgeOnline, taskState.agyBridgeStatus.cliVersion) {
-        val curVer = taskState.agyBridgeStatus.cliVersion.trim()
-        if (taskState.agyBridgeStatus.bridgeOnline && curVer.isNotEmpty()) {
-            val prefs = context.getSharedPreferences("venom_agy_update_prefs", android.content.Context.MODE_PRIVATE)
-            val lastCheck = prefs.getLong("last_check_ms", 0L)
-            val skippedVer = prefs.getString("skipped_version", "").orEmpty()
-            val now = System.currentTimeMillis()
-            if (com.venomai.free.taskagent.AgyCliUpdatePolicy.shouldCheckUpdateNow(lastCheck, now)) {
-                prefs.edit().putLong("last_check_ms", now).apply()
-                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.runAgyCliCommand("agy changelog | head -n 5") { out ->
-                    val latest = Regex("(\\d+\\.\\d+\\.\\d+)").find(out)?.groupValues?.get(1).orEmpty()
-                    if (com.venomai.free.taskagent.AgyCliUpdatePolicy.shouldShowUpdatePopup(curVer, latest, skippedVer)) {
-                        ui.cliUpdateLatestVersion = latest
-                        ui.cliUpdateRolledBack = false
-                        ui.cliUpdateStatusText = null
-                        ui.showCliUpdateDialog = true
-                    }
-                }
-            }
-        }
     }
     LaunchedEffect(taskState.isRunning, ui.queuedMessages.size) {
         if (!taskState.isRunning && ui.queuedMessages.isNotEmpty()) {
@@ -949,39 +921,6 @@ private fun TasksTabDialogsHost(
             onStopSession = { id -> com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopSession(id) },
             onNewAgentSession = { com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.createNewSession() },
             onDismiss = { ui.showAgentMonitor = false }
-        )
-    }
-    if (ui.showCliUpdateDialog) {
-        val ctx = LocalContext.current
-        AgyCliUpdateDialog(
-            currentVersion = taskState.agyBridgeStatus.cliVersion.ifBlank { "current" },
-            latestVersion = ui.cliUpdateLatestVersion.ifBlank { "latest" },
-            isUpdating = ui.cliUpdateBusy,
-            statusText = ui.cliUpdateStatusText,
-            rolledBack = ui.cliUpdateRolledBack,
-            onUpdateNow = {
-                ui.cliUpdateBusy = true
-                ui.cliUpdateStatusText = "Backing up working binary & updating..."
-                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateAgyCli { msg ->
-                    ui.cliUpdateBusy = false
-                    val rolled = msg.contains("rolled back", ignoreCase = true)
-                    ui.cliUpdateRolledBack = rolled
-                    ui.cliUpdateStatusText = msg
-                    if (!rolled) {
-                        ui.showCliUpdateDialog = false
-                        onFeedback(msg)
-                    }
-                }
-            },
-            onSkipVersion = {
-                ctx.getSharedPreferences("venom_agy_update_prefs", android.content.Context.MODE_PRIVATE)
-                    .edit()
-                    .putString("skipped_version", ui.cliUpdateLatestVersion)
-                    .apply()
-                ui.showCliUpdateDialog = false
-                onFeedback("Skipped v${ui.cliUpdateLatestVersion}. Next newer release will notify you.")
-            },
-            onDismiss = { ui.showCliUpdateDialog = false }
         )
     }
     TasksTabArtifactDialogs(
@@ -1620,93 +1559,10 @@ private fun TasksTabWorkspaceContent(
 ) {
     val clipboard = LocalClipboardManager.current
     Column(modifier = modifier.fillMaxWidth()) {
-        if (isAgyProvider && !ui.rootfsInstalledRoot && ui.linuxSetupDismissed) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 6.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(VenomColors.AmberAccent.copy(alpha = 0.12f))
-                    .border(1.dp, VenomColors.AmberAccent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                    .clickable { ui.linuxSetupDismissed = false }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Linux setup paused (~400 MB)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VenomColors.AmberAccent,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "Setup",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VenomColors.CyanAccent,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-        // Silent persistent auto-auth shimmer pill (NEVER flash the full auth card on reopen!)
+        // Minimal connecting dot-wave ONLY (ZERO visible "Connecting..." / debug / auth banners in normal chat!)
         if (taskState.isSilentReconnecting) {
             AgySilentReconnectPill()
-        } else if (taskState.reconnectFailed) {
-            AgyReconnectFailedPill(
-                reason = taskState.reconnectFailureReason,
-                onRetry = {
-                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.silentRestoreAndRefreshAgyAuth(manualRetry = true)
-                },
-                onViewLogs = { ui.showTerminalDrawer = true }
-            )
         }
-        // Top Terminal Logs Pill — ONLY visible while a command is actively running or error occurs!
-        val hasRecentError = remember(ui.terminalLogLines, taskState.messages) {
-            ui.terminalLogLines.takeLast(12).any {
-                it.text.contains("error", ignoreCase = true) || it.text.contains("failed", ignoreCase = true)
-            } || taskState.messages.lastOrNull()?.isError == true
-        }
-        AgyTopLiveLogsPill(
-            isRunning = taskState.isRunning,
-            hasError = !taskState.isRunning && hasRecentError,
-            statusLabel = taskState.subtleTerminalChip ?: taskState.activeStepLabel ?: taskState.lastErrorLog.takeIf { it.isNotBlank() },
-            onClick = { ui.showTerminalDrawer = true }
-        )
-        // Dedicated Real State Banners (Offline, Starting, Quota, Error, Cancelled)
-        val lastMsg = taskState.messages.lastOrNull()
-        val isQuotaError = remember(lastMsg?.text, taskState.lastErrorLog) {
-            val hay = "${lastMsg?.text.orEmpty()} ${taskState.lastErrorLog}".lowercase()
-            hay.contains("quota") || hay.contains("rate limit") || hay.contains("429")
-        }
-        val isOfflineNow = remember(taskState.agyBridgeStatus.errorMessage) {
-            val err = taskState.agyBridgeStatus.errorMessage.orEmpty().lowercase()
-            err.contains("no internet") || err.contains("unable to resolve") || err.contains("network")
-        }
-        AgyRealStateBanner(
-            isOffline = isOfflineNow,
-            isEngineStarting = isAgyProvider && !taskState.agyBridgeStatus.bridgeOnline && !isOfflineNow && !taskState.isSilentReconnecting && ui.rootfsInstalledRoot,
-            isQuotaExceeded = isQuotaError,
-            quotaResetLabel = taskState.quotaResetAtMs.takeIf { it > System.currentTimeMillis() }?.let {
-                val secs = ((it - System.currentTimeMillis()) / 1000L).coerceAtLeast(1L)
-                "Resets in ${secs / 60}m ${secs % 60}s"
-            },
-            lastErrorMessage = if (lastMsg?.isError == true && !isQuotaError) lastMsg.text.take(140) else null,
-            isLastMessageCancelled = lastMsg?.isCancelled == true && !taskState.isRunning,
-            onRetry = {
-                val lastUser = taskState.messages.lastOrNull { it.role == TaskMessageRole.USER }
-                if (lastUser != null) onSubmitTask(lastUser.text, emptyList())
-                else com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
-            },
-            onViewErrorLog = { ui.showTerminalDrawer = true },
-            onResumeCancelled = {
-                val lastUser = taskState.messages.lastOrNull { it.role == TaskMessageRole.USER }
-                if (lastUser != null) onSubmitTask("Continue from where the task stopped: ${lastUser.text}", emptyList())
-            },
-            onEditAndResend = {
-                val lastUser = taskState.messages.lastOrNull { it.role == TaskMessageRole.USER }
-                if (lastUser != null) ui.inputText = lastUser.text
-            },
-            onSwitchModel = onOpenTaskSettings
-        )
 
         TasksTabMessagesSection(
             ui = ui,
@@ -1829,8 +1685,6 @@ private fun TasksTabMessagesSection(
                                 },
                                 onOpenTurnActivity = { ui.showTurnActivitySheet = true },
                                 onViewAllFiles = { ui.workspaceRefreshTick++; ui.showBigWorkspaceModal = true },
-                                voteState = ui.messageVotes[msg.id] ?: 0,
-                                onVote = { v -> ui.messageVotes = ui.messageVotes + (msg.id to v) },
                                 onPreviewArtifact = { art ->
                                     if (com.venomai.free.taskagent.isHtmlArtifact(art)) {
                                         ui.activeHtmlArtifact = art
@@ -2022,9 +1876,7 @@ private fun TasksTabEmptyOrbHero(
     accountEmail: String = "",
     modifier: Modifier = Modifier
 ) {
-    // Ref 1000009361 Minimal Welcome Screen:
-    // Centered Venom logo (active Appearance variant, zero triangles) + dynamic greeting + subtitle.
-    val logoVariant by com.venomai.free.taskagent.AgyReferencePreferences.logoVariantFlow.collectAsStateWithLifecycle()
+    // Ultra-clean Welcome Screen: single clean Venom logo (no variant clutter, ZERO triangles) + greeting + subtitle.
     val greeting = remember(accountEmail) {
         com.venomai.free.taskagent.AgyReferencePreferences.currentGreeting(accountEmail)
     }
@@ -2034,7 +1886,7 @@ private fun TasksTabEmptyOrbHero(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         com.venomai.free.ui.components.AgyVenomLogoMark(
-            variant = logoVariant,
+            variant = com.venomai.free.taskagent.AgyLogoVariant.FULL_COLOR,
             darkSurface = VenomColors.isDarkMode,
             size = 64.dp
         )
@@ -2142,7 +1994,13 @@ private fun TasksTabComposerSection(
             onPickPdf = onPickPdf,
             onPickCodeFile = onPickCode,
             onPickAnyFile = onPickFile,
-            onOpenMacros = { ui.showMacrosRow = !ui.showMacrosRow }
+            onOpenMacros = { ui.showMacrosRow = !ui.showMacrosRow },
+            webSearchMode = taskState.config.webSearchMode,
+            onCycleWebSearch = {
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.setWebSearchMode(
+                    taskState.config.webSearchMode.next()
+                )
+            }
         )
 
         // Quick Macros Strip
@@ -2340,14 +2198,6 @@ private fun TasksTabComposerSection(
                     color = VenomColors.TextMuted
                 )
             }
-            AgyWebSearchToggleChip(
-                mode = taskState.config.webSearchMode,
-                onCycleMode = {
-                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.setWebSearchMode(
-                        taskState.config.webSearchMode.next()
-                    )
-                }
-            )
         }
 
         // Ref 1000009361: Rounded minimal composer box with bottom control row
@@ -2794,9 +2644,7 @@ private fun TaskMessageItem(
     onRunCode: ((String) -> Unit)? = null,
     onApplyDiff: ((String) -> Unit)? = null,
     onOpenTurnActivity: (() -> Unit)? = null,
-    onViewAllFiles: () -> Unit = {},
-    voteState: Int = 0,
-    onVote: (Int) -> Unit = {}
+    onViewAllFiles: () -> Unit = {}
 ) {
     val timeStr = remember(msg.timestampMs) {
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(msg.timestampMs))
@@ -3064,8 +2912,6 @@ private fun TaskMessageItem(
         } else {
             AgyResponseActionRow(
                 timestampMs = msg.timestampMs,
-                voteState = voteState,
-                onVote = onVote,
                 onCopy = onCopy
             )
         }

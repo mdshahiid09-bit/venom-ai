@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.venomai.free.R
 import com.venomai.free.data.chat.ChatAttachment
+import com.venomai.free.taskagent.AgyWebSearchMode
 import com.venomai.free.terminal.TerminalFormatters
 import com.venomai.free.ui.theme.VenomColors
 import kotlinx.coroutines.Dispatchers
@@ -121,7 +122,9 @@ fun VenomCodeAttachmentBottomSheet(
     onPickPdf: () -> Unit,
     onPickCodeFile: () -> Unit,
     onPickAnyFile: () -> Unit,
-    onOpenMacros: () -> Unit
+    onOpenMacros: () -> Unit,
+    webSearchMode: AgyWebSearchMode = AgyWebSearchMode.AUTO,
+    onCycleWebSearch: (() -> Unit)? = null
 ) {
     if (!visible) return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -240,6 +243,69 @@ fun VenomCodeAttachmentBottomSheet(
             }
 
             HorizontalDivider(color = VenomColors.GlassBorderSubtle)
+
+            if (onCycleWebSearch != null) {
+                val webActive = webSearchMode != AgyWebSearchMode.OFF
+                val webAccent = when (webSearchMode) {
+                    AgyWebSearchMode.ON -> VenomColors.EmeraldAccent
+                    AgyWebSearchMode.AUTO -> VenomColors.CyanAccent
+                    AgyWebSearchMode.OFF -> VenomColors.TextMuted
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(VenomColors.GlassFillStrong)
+                        .border(
+                            width = 1.dp,
+                            color = if (webActive) webAccent.copy(alpha = 0.4f) else VenomColors.GlassBorderSubtle,
+                            shape = RoundedCornerShape(16.dp)
+                        )
+                        .clickable { onCycleWebSearch() }
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(webAccent.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_globe_web),
+                            contentDescription = "Web Search",
+                            tint = webAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Web Search",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = VenomColors.TextPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Tap to cycle Auto / On / Off",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VenomColors.TextMuted
+                        )
+                    }
+                    Text(
+                        text = webSearchMode.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = webAccent,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(webAccent.copy(alpha = 0.14f))
+                            .border(1.dp, webAccent.copy(alpha = 0.35f), CircleShape)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
 
             Row(
                 modifier = Modifier

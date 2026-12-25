@@ -67,18 +67,18 @@ import com.venomai.free.ui.theme.VenomColors
 import java.util.UUID
 
 private enum class TaskSettingsPage(val title: String, val subtitle: String, val badge: String) {
-    HUB("Antigravity Studio", "Engine, models, quota, Linux runtime and workspace controls", ""),
-    AGY_ENGINE("Engine & Auth", "Google Sign-In, Auth Vault and 24/7 service controls", "Auth"),
+    HUB("Menu", "Account, usage, appearance, permissions and rules", ""),
+    AGY_ENGINE("Account Profile", "Google profile, Sign In, Switch Account and Sign Out", ""),
     AGY_MODELS("Models Studio", "Live plan models, reasoning effort and execution mode", "Models"),
-    AGY_QUOTA("Usage", "Plan status, Weekly & 5-hour limits", "Usage"),
-    APPEARANCE("Appearance", "Color scheme & Venom logo style", "Theme"),
+    AGY_QUOTA("Usage", "Plan status, Weekly & 5-hour limits", ""),
+    APPEARANCE("Appearance", "System, Light or Dark", ""),
     AGY_EXTENSIONS("Agents, MCP & Plugins", "Manage agents, MCP servers, plugins and CLI console", "CLI"),
     LINUX_ENGINE("Built-In Linux Engine", "ARM64 RootFS, PRoot runtime and zero-redownload repair", "Linux"),
     CODING_MEMORY("Workspace & Memory", "Sandbox or custom project folder and coding memory", "Memory"),
-    RULES_MANAGER("Rules Manager", "Global ~/.gemini & workspace .agents/rules/*.md", "Rules"),
+    RULES_MANAGER("Rules", "Plain AGENTS.md and .agents/rules/*.md editor", ""),
     MEDIA_GEN("Image & Video Studio", "Google Flow, Veo, Imagen, Flux and custom media APIs", "Studio"),
     WORKSPACE("Storage Paths", "Default storage root and protected directory rules", "Storage"),
-    SAFETY("Safety & Guards", "Delete or overwrite confirmation and blocked commands", "Guard"),
+    SAFETY("Permissions", "Sandbox vs strict confirmation and safety guards", ""),
     TERMINAL("Hidden Terminal", "File operations, shell runner, APK, ZIP, PDF and OCR", "Engine"),
     INSPECTOR("Live Voice Inspector", "Real-time task inspection and voice summary alerts", "Live"),
     LIMITS("Execution Limits", "Max steps, automatic retries and task chat history", "Limits"),
@@ -134,21 +134,20 @@ fun TaskAgentSettingsScreen(
             .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        // Unified Minimal Reference Top Bar: circular Back + centered title + optional circular Refresh
+        // Unified Minimal Reference Top Bar: circular Back + centered title + Refresh only on Quota/Account
+        val showRefresh = activePage == TaskSettingsPage.AGY_QUOTA || activePage == TaskSettingsPage.AGY_ENGINE
         AgyMinimalScreenHeader(
             title = activePage.title,
-            subtitle = if (activePage == TaskSettingsPage.HUB) {
-                if (agy.bridgeOnline && agy.authenticated) "Live • ${agy.cliVersion.ifBlank { "agy" }}"
-                else if (agy.bridgeOnline) "Auth required"
-                else "Offline"
-            } else null,
+            subtitle = null,
             onBack = {
                 if (activePage == TaskSettingsPage.HUB) onBack() else activePage = TaskSettingsPage.HUB
             },
-            onActionClick = {
-                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
-                onFeedback("Syncing Antigravity CLI...")
-            },
+            onActionClick = if (showRefresh) {
+                {
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+                    onFeedback("Syncing Antigravity CLI...")
+                }
+            } else null,
             actionIconRes = R.drawable.ic_refresh,
             actionContentDescription = "Refresh"
         )
@@ -163,254 +162,92 @@ fun TaskAgentSettingsScreen(
         ) {
             when (activePage) {
                 TaskSettingsPage.HUB -> {
-                    // Premium Dark Antigravity Hero Dashboard Card
+                    // Ultra-clean core 5-item Antigravity Menu (zero Studio Bento bloat, zero Logs/Terminal/Update clutter)
+                    val coreMenuItems = listOf(
+                        TaskSettingsPage.AGY_ENGINE,
+                        TaskSettingsPage.AGY_QUOTA,
+                        TaskSettingsPage.APPEARANCE,
+                        TaskSettingsPage.SAFETY,
+                        TaskSettingsPage.RULES_MANAGER
+                    )
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(24.dp))
+                            .clip(RoundedCornerShape(22.dp))
                             .background(ClayColors.SurfaceWhite)
-                            .border(1.dp, VenomColors.GlassBorder, RoundedCornerShape(24.dp))
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(22.dp))
                     ) {
-                        val permMode = com.venomai.free.taskagent.AgyPermissionMode.fromWire(cfg.agyMode)
-                        val quotaInfo = remember(agy.quotaMetrics, agy.quotaText, agy.authenticated) {
-                            resolveStudioQuotaDisplay(agy)
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
+                        coreMenuItems.forEachIndexed { idx, page ->
+                            val subtitleText = when (page) {
+                                TaskSettingsPage.AGY_ENGINE -> agy.accountEmail.ifBlank {
+                                    if (agy.authenticated) "Google Account Active" else "Sign in with Google"
+                                }
+                                else -> page.subtitle
+                            }
                             Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (page == TaskSettingsPage.AGY_QUOTA) {
+                                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+                                        }
+                                        activePage = page
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
+                                val (iconRes, iconAccent, tintIcon) = studioPageVisual(page)
                                 Box(
                                     modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            when {
-                                                agy.bridgeOnline && agy.authenticated -> VenomColors.EmeraldAccent
-                                                agy.bridgeOnline -> VenomColors.AmberAccent
-                                                else -> VenomColors.CrimsonAccent
-                                            }
-                                        )
-                                )
-                                Text(
-                                    text = "Venom Code ${agy.cliVersion}".trim(),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = VenomColors.TextPrimary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Text(
-                                text = permMode.badge,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = when (permMode) {
-                                    com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS -> VenomColors.AmberAccent
-                                    com.venomai.free.taskagent.AgyPermissionMode.ASK -> VenomColors.EmeraldAccent
-                                    else -> VenomColors.CyanAccent
-                                },
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(VenomColors.GlassFillStrong)
-                                    .clickable {
-                                        val next = when (permMode) {
-                                            com.venomai.free.taskagent.AgyPermissionMode.ASK -> com.venomai.free.taskagent.AgyPermissionMode.AUTO
-                                            com.venomai.free.taskagent.AgyPermissionMode.AUTO -> com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS
-                                            com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS -> com.venomai.free.taskagent.AgyPermissionMode.ASK
-                                        }
-                                        onUpdateConfig { it.copy(agyMode = next.wireMode) }
-                                        onFeedback("Permission mode: ${next.label}")
-                                    }
-                                    .padding(horizontal = 9.dp, vertical = 4.dp)
-                            )
-                        }
-
-                        Text(
-                            text = "Model: ${cfg.primaryModel.ifBlank { "Auto / Syncing..." }}  •  ${permMode.label}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = VenomColors.TextSecondary,
-                            fontWeight = FontWeight.Medium
-                        )
-
-                        // Honest live Quota bar (never misreports "100% remaining" as "100% used"!)
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(
-                                    text = "Quota",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = VenomColors.TextMuted
-                                )
-                                Text(
-                                    text = quotaInfo.labelText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = quotaInfo.accentColor,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(iconAccent.copy(alpha = 0.14f))
+                                        .border(1.dp, iconAccent.copy(alpha = 0.30f), RoundedCornerShape(12.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = iconRes),
+                                        contentDescription = null,
+                                        tint = if (tintIcon) iconAccent else Color.Unspecified,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = page.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = VenomColors.TextPrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = subtitleText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = VenomColors.TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_arc_chevron_right),
+                                    contentDescription = null,
+                                    tint = VenomColors.TextMuted,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
-                            LinearProgressIndicator(
-                                progress = { quotaInfo.barFraction.coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
-                                color = quotaInfo.accentColor,
-                                trackColor = ClayColors.SurfaceSoft
-                            )
-                        }
-
-                        // 3 Quick-Jump Production Studio Tiles
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            HubQuickTile(
-                                title = "${agy.models.size.takeIf { it > 0 } ?: taskState.fetchedModels.size}",
-                                label = "Models",
-                                accent = VenomColors.CyanAccent,
-                                modifier = Modifier.weight(1f)
-                            ) { activePage = TaskSettingsPage.AGY_MODELS }
-
-                            HubQuickTile(
-                                title = if (agy.authenticated) "LIVE" else "AUTH",
-                                label = "Quota",
-                                accent = VenomColors.EmeraldAccent,
-                                modifier = Modifier.weight(1f)
-                            ) { activePage = TaskSettingsPage.AGY_QUOTA }
-
-                            HubQuickTile(
-                                title = if (cfg.codingWorkspaceMode == "CUSTOM") "CUSTOM" else "SANDBOX",
-                                label = "Linux",
-                                accent = VenomColors.VioletAccent,
-                                modifier = Modifier.weight(1f)
-                            ) { activePage = TaskSettingsPage.LINUX_ENGINE }
-                        }
-                    }
-
-                    val sectionGroups = listOf(
-                        "CORE ENGINE & AUTH" to listOf(
-                            TaskSettingsPage.AGY_ENGINE,
-                            TaskSettingsPage.AGY_MODELS,
-                            TaskSettingsPage.AGY_QUOTA,
-                            TaskSettingsPage.APPEARANCE,
-                            TaskSettingsPage.LINUX_ENGINE
-                        ),
-                        "DEVELOPER & CLI" to listOf(
-                            TaskSettingsPage.RULES_MANAGER,
-                            TaskSettingsPage.AGY_EXTENSIONS,
-                            TaskSettingsPage.CODING_MEMORY,
-                            TaskSettingsPage.TERMINAL,
-                            TaskSettingsPage.WORKSPACE
-                        ),
-                        "CREATIVE & AUTOMATION" to listOf(
-                            TaskSettingsPage.MEDIA_GEN,
-                            TaskSettingsPage.INSPECTOR,
-                            TaskSettingsPage.MACROS,
-                            TaskSettingsPage.PROMPT_STYLE
-                        ),
-                        "SAFETY & RELIABILITY" to listOf(
-                            TaskSettingsPage.SAFETY,
-                            TaskSettingsPage.LIMITS,
-                            TaskSettingsPage.SAFE_TRASH
-                        )
-                    )
-
-                    sectionGroups.forEach { (groupTitle, pages) ->
-                        Text(
-                            text = groupTitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = VenomColors.TextMuted,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(start = 6.dp, top = 6.dp, bottom = 2.dp)
-                        )
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(ClayColors.SurfaceWhite)
-                                .border(1.dp, VenomColors.GlassFillStrong, RoundedCornerShape(20.dp))
-                        ) {
-                            pages.forEachIndexed { idx, page ->
-                                Row(
+                            if (idx < coreMenuItems.lastIndex) {
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable {
-                                            if (page == TaskSettingsPage.SAFE_TRASH) onRefreshTrash()
-                                            if (page == TaskSettingsPage.AGY_MODELS || page == TaskSettingsPage.AGY_QUOTA) {
-                                                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
-                                            }
-                                            activePage = page
-                                        }
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    val (iconRes, iconAccent, tintIcon) = studioPageVisual(page)
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(iconAccent.copy(alpha = 0.14f))
-                                            .border(1.dp, iconAccent.copy(alpha = 0.34f), RoundedCornerShape(12.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(id = iconRes),
-                                            contentDescription = null,
-                                            tint = if (tintIcon) iconAccent else Color.Unspecified,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        Text(
-                                            text = page.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = VenomColors.TextPrimary,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = page.subtitle,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = VenomColors.TextSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    if (page.badge.isNotBlank()) {
-                                        Text(
-                                            text = page.badge,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = iconAccent,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(iconAccent.copy(alpha = 0.12f))
-                                                .border(1.dp, iconAccent.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
-                                                .padding(horizontal = 9.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_arc_chevron_right),
-                                        contentDescription = null,
-                                        tint = VenomColors.TextMuted,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                                if (idx < pages.lastIndex) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp)
-                                            .height(1.dp)
-                                            .background(VenomColors.GlassFillStrong)
-                                    )
-                                }
+                                        .padding(horizontal = 16.dp)
+                                        .height(1.dp)
+                                        .background(VenomColors.GlassBorderSubtle)
+                                )
                             }
                         }
                     }
@@ -525,309 +362,127 @@ fun TaskAgentSettingsScreen(
 }
 
 @Composable
-private fun HubQuickTile(
-    title: String,
-    label: String,
-    accent: Color,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(VenomColors.GlassFillStrong)
-            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelLarge,
-            color = accent,
-            fontWeight = FontWeight.ExtraBold,
-            maxLines = 1
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = VenomColors.TextSecondary
-        )
-    }
-}
-
-@Composable
 private fun AntigravityEngineAuthPage(
     taskState: TaskAgentUiState,
     onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit,
     onFeedback: (String) -> Unit
 ) {
-    val cfg = taskState.config
     val agy = taskState.agyBridgeStatus
     val context = LocalContext.current
     val bridgeSvc by com.venomai.free.terminal.VenomBridgeService.state.collectAsState()
     var authCodeInput by remember { mutableStateOf("") }
+    var showInlineAuthCodeField by remember { mutableStateOf(false) }
 
-    // 1. Account & Connection Hero Card
+    // Real Google / Antigravity Account Profile Card (Sign In / Switch Account / Sign Out)
+    AgyAccountProfileCard(
+        authenticated = agy.authenticated,
+        accountEmail = agy.accountEmail,
+        cliVersion = agy.cliVersion,
+        bridgeOnline = agy.bridgeOnline || bridgeSvc.bridgeReachable,
+        onSignInOrSwitch = {
+            val engineReady = agy.bridgeOnline || bridgeSvc.bridgeReachable || (bridgeSvc.hasRootfs && bridgeSvc.hasNode)
+            if (!engineReady) {
+                onFeedback("Built-in Linux engine is not installed yet.")
+            } else {
+                showInlineAuthCodeField = true
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.triggerAgyLogin { authUrl, msg ->
+                    onFeedback(msg)
+                    if (authUrl.isNotBlank()) {
+                        openInCustomTabOrBrowser(context, authUrl, android.graphics.Color.TRANSPARENT)
+                    }
+                }
+            }
+        },
+        onSignOut = {
+            if (!agy.bridgeOnline && !bridgeSvc.bridgeReachable) {
+                onFeedback("Engine is offline — start it before signing out.")
+            } else {
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.logoutAgyBridge { msg ->
+                    onFeedback(msg)
+                }
+            }
+        }
+    )
+
+    AnimatedVisibility(visible = showInlineAuthCodeField || authCodeInput.isNotBlank()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(ClayColors.SurfaceWhite)
+                .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(22.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ClayTextField(
+                value = authCodeInput,
+                onValueChange = { authCodeInput = it },
+                label = "Authorize Code",
+                placeholder = "Paste copied auth code from browser..."
+            )
+            ActionPill("Verify Auth Code", VenomColors.EmeraldAccent, modifier = Modifier.fillMaxWidth()) {
+                if (authCodeInput.isNotBlank()) {
+                    val code = authCodeInput.trim()
+                    authCodeInput = ""
+                    showInlineAuthCodeField = false
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.submitAgyAuthCode(code) { _, msg ->
+                        onFeedback(msg)
+                    }
+                } else {
+                    onFeedback("Paste the copied Authorize code first.")
+                }
+            }
+        }
+    }
+
+    if (!agy.authenticated && !showInlineAuthCodeField && authCodeInput.isBlank()) {
+        Text(
+            text = "Already have an authorize code? Tap to paste",
+            style = MaterialTheme.typography.labelSmall,
+            color = VenomColors.CyanAccent,
+            modifier = Modifier
+                .clickable { showInlineAuthCodeField = true }
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
+
+    // Minimal connection status & control card
+    val vaultReady = com.venomai.free.terminal.VenomLinuxEnvManager.getAuthVaultDir(context).exists()
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
             .background(ClayColors.SurfaceWhite)
-            .border(1.dp, VenomColors.GlassBorder, RoundedCornerShape(22.dp))
+            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(22.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = when {
-                        !agy.bridgeOnline -> "Engine Offline"
-                        !agy.agyInstalled -> "Antigravity CLI Missing in RootFS"
-                        !agy.authenticated -> "Google Sign-In Required"
-                        else -> "Account Authenticated"
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = when {
-                        !agy.bridgeOnline || !agy.agyInstalled -> VenomColors.CrimsonAccent
-                        !agy.authenticated -> VenomColors.AmberAccent
-                        else -> VenomColors.EmeraldAccent
-                    },
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = if (agy.accountEmail.isNotBlank()) agy.accountEmail
-                    else if (agy.authenticated) "Official Google Antigravity Session Active"
-                    else "Not signed in • Official Google OAuth (zero API keys)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VenomColors.TextSecondary
-                )
-            }
-            Text(
-                text = "agy ${agy.cliVersion.ifBlank { "--" }}",
-                style = MaterialTheme.typography.labelSmall,
-                color = VenomColors.CyanAccent,
-                fontFamily = FontFamily.Monospace
-            )
-        }
-
-        // Pre-Flight Health Badges (2 clean full-width rows — zero right-edge clipping)
-        val vaultReady = com.venomai.free.terminal.VenomLinuxEnvManager.getAuthVaultDir(context).exists()
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                StatusChip("RootFS", bridgeSvc.hasRootfs, modifier = Modifier.weight(1f))
-                StatusChip("PRoot", bridgeSvc.hasProot, modifier = Modifier.weight(1f))
-                StatusChip("Node 22", bridgeSvc.hasNode, modifier = Modifier.weight(1f))
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                StatusChip("agy CLI", bridgeSvc.hasAgy || agy.agyInstalled, modifier = Modifier.weight(1f))
-                StatusChip("Auth", agy.authenticated, modifier = Modifier.weight(1f))
-                StatusChip("Vault", vaultReady, modifier = Modifier.weight(1f))
-            }
-        }
-
-        // 1. SINGLE UNIFIED Auth + Engine Card (zero duplicate sections, zero solid white buttons)
-        var showInlineAuthCodeField by remember { mutableStateOf(false) }
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    ActionPill("Official Sign-In", VenomColors.CyanAccent, modifier = Modifier.fillMaxWidth()) {
-                        val engineReady = agy.bridgeOnline || bridgeSvc.bridgeReachable || (bridgeSvc.hasRootfs && bridgeSvc.hasNode)
-                        if (!engineReady) {
-                            onFeedback("Install the Built-In Linux Engine first (400 MB RootFS) to generate the Sign-In URL.")
-                        } else {
-                            if (!agy.bridgeOnline && !bridgeSvc.bridgeReachable) {
-                                com.venomai.free.terminal.VenomBridgeService.recordExternalLog("Auto-starting engine for OAuth URL...")
-                            }
-                            showInlineAuthCodeField = true
-                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.triggerAgyLogin { authUrl, msg ->
-                                onFeedback(msg)
-                                if (authUrl.isNotBlank()) {
-                                    openInCustomTabOrBrowser(context, authUrl, android.graphics.Color.TRANSPARENT)
-                                }
-                            }
-                        }
-                    }
-                }
-                Box(modifier = Modifier.weight(1f)) {
-                    ActionPill(if (taskState.isCheckingAgyBridge) "Syncing" else "Sync Status", VenomColors.EmeraldAccent, modifier = Modifier.fillMaxWidth()) {
-                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    ActionPill("Update CLI", VenomColors.VioletAccent, modifier = Modifier.fillMaxWidth()) {
-                        if (!agy.bridgeOnline) {
-                            onFeedback("Engine is offline.")
-                        } else {
-                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateAgyCli { msg ->
-                                onFeedback(msg)
-                            }
-                        }
-                    }
-                }
-                Box(modifier = Modifier.weight(1f)) {
-                    ActionPill("Sign Out", VenomColors.CrimsonAccent, modifier = Modifier.fillMaxWidth()) {
-                        if (!agy.bridgeOnline) {
-                            onFeedback("Engine is offline — start the engine before signing out.")
-                        } else {
-                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.logoutAgyBridge { msg ->
-                                onFeedback(msg)
-                            }
-                        }
-                    }
-                }
-            }
-            AnimatedVisibility(visible = showInlineAuthCodeField || authCodeInput.isNotBlank()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ClayTextField(
-                        value = authCodeInput,
-                        onValueChange = { authCodeInput = it },
-                        label = "Authorize Code / Token",
-                        placeholder = "Paste copied auth code from browser..."
-                    )
-                    ActionPill("Verify Auth Code", VenomColors.EmeraldAccent, modifier = Modifier.fillMaxWidth()) {
-                        if (authCodeInput.isNotBlank()) {
-                            val code = authCodeInput.trim()
-                            authCodeInput = ""
-                            showInlineAuthCodeField = false
-                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.submitAgyAuthCode(code) { _, msg ->
-                                onFeedback(msg)
-                            }
-                        } else {
-                            onFeedback("Paste the copied Authorize code first.")
-                        }
-                    }
-                }
-            }
-            if (!agy.authenticated && !showInlineAuthCodeField && authCodeInput.isBlank()) {
-                Text(
-                    text = "Already have an authorize code? Tap to paste",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VenomColors.CyanAccent,
-                    modifier = Modifier
-                        .clickable { showInlineAuthCodeField = true }
-                        .padding(vertical = 2.dp)
-                )
-            }
-        }
-    }
-
-    // 2. 24/7 Built-In Linux Engine Service & Live Diagnostics
-    SettingsCard(
-        title = when (bridgeSvc.mode) { "BUILTIN_LINUX" -> "Built-In Linux Engine • Active"; "NOT_INSTALLED" -> "Built-In Linux Engine • Not Installed"; "NEEDS_REINSTALL" -> "Built-In Linux Engine • Needs Repair"; else -> "Built-In Linux Engine" },
-        subtitle = bridgeSvc.lastStatusText
-    ) {
-        ToggleRow(
-            title = "Keep Coding Engine Alive 24/7",
-            subtitle = "Runs Foreground Service + Auto-Start on phone reboot",
-            checked = cfg.agyKeepAlive24x7,
-            onCheckedChange = { enabled ->
-                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.setBridgeKeepAlive24x7(enabled)
-                onFeedback(if (enabled) "24/7 Coding Engine enabled!" else "24/7 Keep-Alive disabled.")
-            }
+        Text(
+            text = "Auth Vault",
+            style = MaterialTheme.typography.titleSmall,
+            color = VenomColors.TextPrimary,
+            fontWeight = FontWeight.SemiBold
         )
-        ToggleRow(
-            title = "Native Termux Bridge Mode (0ms PRoot)",
-            subtitle = "Routes to native Termux bridge on :8799 when active; auto-falls back to Built-In Engine",
-            checked = cfg.preferNativeTermuxBridge,
-            onCheckedChange = { enabled ->
-                onUpdateConfig { it.copy(preferNativeTermuxBridge = enabled) }
-                onFeedback(
-                    if (enabled) "Native Termux Bridge (:8799) enabled with Built-In auto-fallback."
-                    else "Switched back to Built-In Linux Engine."
-                )
-            }
+        Text(
+            text = if (vaultReady) "Encrypted session vault active (survives app updates)"
+            else "Vault initializes automatically after Google Sign-In",
+            style = MaterialTheme.typography.bodySmall,
+            color = VenomColors.TextSecondary
         )
-        if (cfg.preferNativeTermuxBridge) {
-            val clipMgr = androidx.compose.ui.platform.LocalClipboardManager.current
-            ActionPill("Copy Termux Bridge Command", tint = VenomColors.EmeraldAccent, modifier = Modifier.fillMaxWidth()) {
-                clipMgr.setText(androidx.compose.ui.text.AnnotatedString("node \"/storage/emulated/0/Venom Ai/venom-ai/scripts/venom_agy_bridge.mjs\" --port 8799"))
-                onFeedback("Termux command copied! Paste in Termux to run at native 0ms speed.")
-            }
-        }
-        ToggleRow(
-            title = "Voice-to-Agy Milestone Updates",
-            subtitle = "Speaks short progress updates via Venom Live when tasks are started by voice",
-            checked = cfg.agyVoiceMilestonesEnabled,
-            onCheckedChange = { enabled ->
-                onUpdateConfig { it.copy(agyVoiceMilestonesEnabled = enabled) }
-            }
-        )
-        ToggleRow(
-            title = "Auto-Open Localhost Preview in Chrome",
-            subtitle = "Automatically opens built websites on http://127.0.0.1:8788 when Venom AI is in foreground",
-            checked = cfg.autoOpenLocalhostPreview,
-            onCheckedChange = { enabled ->
-                onUpdateConfig { it.copy(autoOpenLocalhostPreview = enabled) }
-                onFeedback(if (enabled) "Auto-Open Website Preview enabled." else "Auto-Open Website Preview disabled.")
-            }
-        )
-        Spacer(modifier = Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(modifier = Modifier.weight(1f)) {
-                ActionPill("Start / Restart", modifier = Modifier.fillMaxWidth()) {
-                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startOrRestartBridgeService()
-                    onFeedback("Restarting Built-In Linux Engine...")
-                }
-            }
-            Box(modifier = Modifier.weight(1f)) {
-                ActionPill("Soft-Repair (0 MB)", VenomColors.EmeraldAccent, modifier = Modifier.fillMaxWidth()) {
-                    val repaired = com.venomai.free.terminal.VenomLinuxEnvManager.softRepairIfPresent(context)
-                    if (repaired) {
-                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startOrRestartBridgeService()
-                        onFeedback("RootFS soft-repaired (Auth Vault safe, 0 MB download)!")
-                    } else {
-                        onFeedback("400 MB RootFS installed nahi hai — Built-In Linux Engine section se install karein.")
-                    }
-                }
-            }
+            StatusChip("RootFS", bridgeSvc.hasRootfs, modifier = Modifier.weight(1f))
+            StatusChip("CLI", bridgeSvc.hasAgy || agy.agyInstalled, modifier = Modifier.weight(1f))
+            StatusChip("Vault", vaultReady, modifier = Modifier.weight(1f))
         }
-        if (bridgeSvc.engineLogs.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(ClayColors.SurfaceWhite)
-                    .padding(10.dp)
-            ) {
-                Text(
-                    text = bridgeSvc.engineLogs.joinToString("\n"),
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp
-                    ),
-                    color = VenomColors.CyanAccent
-                )
-            }
+        ActionPill(
+            text = if (taskState.isCheckingAgyBridge) "Syncing..." else "Sync Account",
+            tint = VenomColors.EmeraldAccent,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
         }
     }
 }
@@ -1785,6 +1440,59 @@ private fun SafetyRulesSection(
     cfg: TaskAgentConfig,
     onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit
 ) {
+    val context = LocalContext.current
+    val currentToolPerm by com.venomai.free.taskagent.AgyReferencePreferences.toolPermissionFlow.collectAsState()
+    SettingsCard(
+        title = "Tool Permission",
+        subtitle = "Synced live to ~/.gemini/antigravity-cli/settings.json (toolPermission)"
+    ) {
+        com.venomai.free.taskagent.AgyToolPermission.entries.forEach { perm ->
+            val selected = currentToolPerm == perm
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (selected) VenomColors.CyanAccent.copy(alpha = 0.12f) else ClayColors.SurfaceSoft)
+                    .border(
+                        width = if (selected) 1.dp else 1.dp,
+                        color = if (selected) VenomColors.CyanAccent.copy(alpha = 0.5f) else VenomColors.GlassBorderSubtle,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    .clickable {
+                        com.venomai.free.taskagent.AgyReferencePreferences.setToolPermission(context, perm)
+                        onUpdateConfig { it.copy(agyMode = perm.wireValue) }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = perm.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = VenomColors.TextPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (perm == com.venomai.free.taskagent.AgyToolPermission.PROCEED_IN_SANDBOX)
+                            "Auto-proceed safely inside the active project sandbox"
+                        else "Ask for confirmation before every tool action",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.TextMuted
+                    )
+                }
+                if (selected) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_check),
+                        contentDescription = "Selected",
+                        tint = VenomColors.CyanAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+    }
     SettingsCard(title = "Confirmation & Safety Guards", subtitle = "Prevents accidental file loss or destructive commands") {
         ToggleRow(
             title = "Confirm Before Delete",
@@ -2417,51 +2125,6 @@ private fun clayTextFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = VenomColors.CyanAccent,
     unfocusedBorderColor = Color(0xFF243044)
 )
-
-private data class StudioQuotaDisplay(
-    val labelText: String,
-    val barFraction: Float,
-    val accentColor: Color
-)
-
-/**
- * Honest quota display resolver: prevents "100% remaining" from being shown as "100% used" (red bar).
- * Shows real live status without fake 100% red bars when exact usage percentage is unavailable.
- */
-private fun resolveStudioQuotaDisplay(agy: com.venomai.free.taskagent.AgyBridgeStatus): StudioQuotaDisplay {
-    val metric = agy.quotaMetrics.firstOrNull { it.percent != null }
-    if (metric != null) {
-        val rawText = "${metric.label} ${metric.valueText}".lowercase()
-        val isRemaining = (rawText.contains("remaining") || rawText.contains("left") || rawText.contains("available") || rawText.contains("free")) &&
-            !rawText.contains("used")
-        val pct = metric.percent!!.coerceIn(0, 100)
-        // Extract explicit printed number in valueText when available so remaining displays faithfully
-        val printedNum = Regex("(\\d{1,3})\\s*%").find(metric.valueText)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(0, 100)
-        return if (isRemaining) {
-            val rem = printedNum ?: (100 - pct)
-            val color = when {
-                rem <= 15 -> VenomColors.CrimsonAccent
-                rem <= 35 -> VenomColors.AmberAccent
-                else -> VenomColors.EmeraldAccent
-            }
-            StudioQuotaDisplay(labelText = "$rem% remaining", barFraction = rem / 100f, accentColor = color)
-        } else {
-            val used = printedNum ?: pct
-            val color = when {
-                used >= 85 -> VenomColors.CrimsonAccent
-                used >= 65 -> VenomColors.AmberAccent
-                else -> VenomColors.EmeraldAccent
-            }
-            StudioQuotaDisplay(labelText = "$used% used", barFraction = used / 100f, accentColor = color)
-        }
-    }
-    val fallbackText = agy.quotaText.trim().take(32)
-    return when {
-        !agy.authenticated -> StudioQuotaDisplay("Sign in required", 0f, VenomColors.AmberAccent)
-        fallbackText.isNotBlank() -> StudioQuotaDisplay(fallbackText, 0.25f, VenomColors.EmeraldAccent)
-        else -> StudioQuotaDisplay("Active • Live", 0.25f, VenomColors.EmeraldAccent)
-    }
-}
 
 private fun studioPageVisual(page: TaskSettingsPage): Triple<Int, Color, Boolean> = when (page) {
     TaskSettingsPage.HUB -> Triple(R.drawable.ic_spark, VenomColors.CyanAccent, true)

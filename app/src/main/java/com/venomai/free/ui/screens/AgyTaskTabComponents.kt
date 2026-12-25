@@ -1018,15 +1018,12 @@ fun AgyDrawerOverlay(
     ) {
         val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
         val drawerWidth = (screenWidthDp * 0.85f).coerceAtMost(360.dp)
-        val filteredSessions = remember(taskState.sessions, historySearchQuery) {
+        val recentSessions = remember(taskState.sessions, historySearchQuery) {
             val q = historySearchQuery.trim()
-            if (q.isEmpty()) taskState.sessions
+            val base = if (q.isEmpty()) taskState.sessions
             else taskState.sessions.filter { it.title.contains(q, ignoreCase = true) }
+            base.sortedByDescending { it.updatedAtMs }
         }
-        val groupedHistory = remember(filteredSessions, sessionClockNowMs) {
-            com.venomai.free.ui.components.groupSessionsByDate(filteredSessions, nowMs = sessionClockNowMs)
-        }
-        var showAllOlderGroups by remember { mutableStateOf(true) }
 
         Column(
             modifier = Modifier
@@ -1138,180 +1135,57 @@ fun AgyDrawerOverlay(
                 contentPadding = PaddingValues(top = 4.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // 1. Grouped Chat History (Pinned / Today / Yesterday / Previous 7 Days / Older)
-                item(key = "cat_history") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        DrawerCategoryLabel("CHAT HISTORY (${taskState.sessions.size})")
+                // Clean flat Recent conversations list (no extra date-group headers)
+                item(key = "cat_recent") {
+                    DrawerCategoryLabel("RECENT")
+                }
+                if (recentSessions.isEmpty()) {
+                    item(key = "ws_empty_hist") {
                         Text(
-                            text = if (showAllOlderGroups) "Hide" else "Show",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = VenomColors.CyanAccent,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clickable { showAllOlderGroups = !showAllOlderGroups }
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                            text = if (historySearchQuery.isNotBlank()) "No matching chats" else "No recent chats yet",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VenomColors.TextMuted,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                } else {
+                    items(recentSessions, key = { "drawer_s_${it.id}" }) { rec ->
+                        ThemeDrawerSessionRow(
+                            rec = rec,
+                            isActive = rec.id == taskState.activeSessionId,
+                            isRunning = rec.id in taskState.runningSessionIds,
+                            menuExpanded = drawerMenuSessionId == rec.id,
+                            onSelect = {
+                                onSelectSession(rec)
+                                onDismiss()
+                            },
+                            onOpenMenu = { onOpenSessionMenu(rec.id) },
+                            onDismissMenu = onDismissSessionMenu,
+                            onTogglePin = { onTogglePinSession(rec) },
+                            onRename = { onRenameSession(rec) },
+                            onDelete = { onDeleteSession(rec) }
                         )
                     }
                 }
-                if (showAllOlderGroups) {
-                    if (groupedHistory.isEmpty()) {
-                        item(key = "ws_empty_hist") {
-                            Text(
-                                text = if (historySearchQuery.isNotBlank()) "No matching chats" else "No saved chats yet",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = VenomColors.TextMuted,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
-                    } else {
-                        groupedHistory.forEach { group ->
-                            item(key = "grp_hdr_${group.label}") {
-                                Text(
-                                    text = group.label,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    color = VenomColors.CyanAccent.copy(alpha = 0.85f),
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(start = 10.dp, top = 6.dp, bottom = 2.dp)
-                                )
-                            }
-                            items(group.sessions, key = { "drawer_s_${group.label}_${it.id}" }) { rec ->
-                                ThemeDrawerSessionRow(
-                                    rec = rec,
-                                    isActive = rec.id == taskState.activeSessionId,
-                                    isRunning = rec.id in taskState.runningSessionIds,
-                                    menuExpanded = drawerMenuSessionId == rec.id,
-                                    onSelect = {
-                                        onSelectSession(rec)
-                                        onDismiss()
-                                    },
-                                    onOpenMenu = { onOpenSessionMenu(rec.id) },
-                                    onDismissMenu = onDismissSessionMenu,
-                                    onTogglePin = { onTogglePinSession(rec) },
-                                    onRename = { onRenameSession(rec) },
-                                    onDelete = { onDeleteSession(rec) }
-                                )
-                            }
-                        }
-                    }
+
+                item(key = "div_actions") {
+                    HorizontalDivider(
+                        color = VenomColors.GlassBorderSubtle,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
                 }
 
-                // 2. Workspace & Context
-                item(key = "cat_ws") {
-                    DrawerCategoryLabel("WORKSPACE")
-                }
-                item(key = "ws_ctx") {
-                    DrawerActionItem(
-                        iconRes = R.drawable.ic_spark,
-                        label = "Saved Context",
-                        badge = taskState.codingMemories.size.takeIf { it > 0 }?.toString()
-                    ) {
-                        onOpenSavedContext()
-                        onDismiss()
-                    }
-                }
-                item(key = "agents_active") {
-                    val activeCount = taskState.runningSessionIds.size
-                    DrawerActionItem(
-                        iconRes = R.drawable.ic_layers,
-                        label = "Agent Monitor",
-                        subtitle = if (activeCount > 0) "$activeCount active • Switch or stop" else "History, status & switch",
-                        badge = if (activeCount > 0) "$activeCount LIVE" else "${taskState.sessions.size}"
-                    ) {
-                        onOpenAgentMonitor()
-                        onDismiss()
-                    }
-                }
                 item(key = "files_project") {
                     DrawerActionItem(
                         iconRes = R.drawable.ic_document,
                         label = "Project Files",
-                        badge = "$workspaceFileCount"
+                        badge = workspaceFileCount.takeIf { it > 0 }?.toString()
                     ) {
                         onOpenProjectFiles()
                         onDismiss()
                     }
                 }
-                item(key = "files_folder") {
-                    DrawerActionItem(
-                        iconRes = R.drawable.ic_layers,
-                        label = "Workspace Folder"
-                    ) {
-                        onOpenFolder()
-                        onDismiss()
-                    }
-                }
-                item(key = "files_diffs") {
-                    DrawerActionItem(
-                        iconRes = R.drawable.ic_attach_file,
-                        label = "Pending Diffs"
-                    ) {
-                        onOpenPendingDiffs()
-                        onDismiss()
-                    }
-                }
 
-                // 3. Git & Terminal
-                item(key = "cat_git") {
-                    DrawerCategoryLabel("GIT & TERMINAL")
-                }
-                item(key = "git_status") {
-                    DrawerActionItem(
-                        iconRes = R.drawable.ic_refresh,
-                        label = "Branch / Status"
-                    ) {
-                        onOpenGitBranchStatus()
-                        onDismiss()
-                    }
-                }
-                item(key = "git_tests") {
-                    DrawerActionItem(
-                        iconRes = R.drawable.ic_bolt,
-                        label = "Live Terminal",
-                        subtitle = "Logs & ARM64 interactive shell"
-                    ) {
-                        onOpenTestRunner()
-                        onDismiss()
-                    }
-                }
-
-                // 4. Account & Safety
-                item(key = "cat_account") {
-                    DrawerCategoryLabel("ACCOUNT & SAFETY")
-                }
-                if (taskState.agyBridgeStatus.authenticated) {
-                    item(key = "acct_signout") {
-                        DrawerActionItem(
-                            iconRes = R.drawable.ic_close,
-                            label = "Sign Out",
-                            accent = VenomColors.CrimsonAccent
-                        ) {
-                            onSignOut()
-                            onDismiss()
-                        }
-                    }
-                }
-                item(key = "acct_chat_cfg") {
-                    DrawerActionItem(
-                        iconRes = R.drawable.ic_settings,
-                        label = "Chat Model & Settings"
-                    ) {
-                        onOpenChatSettings()
-                        onDismiss()
-                    }
-                }
-                item(key = "acct_logs") {
-                    DrawerActionItem(
-                        iconRes = R.drawable.ic_chat,
-                        label = "Live Logs"
-                    ) {
-                        onExpandLiveLogs()
-                        onDismiss()
-                    }
-                }
                 if (taskState.messages.isNotEmpty()) {
                     item(key = "acct_clear_chat") {
                         DrawerActionItem(
@@ -1338,7 +1212,7 @@ fun AgyDrawerOverlay(
                 }
             }
 
-            // Clean Footer: Profile + Settings (zero clipping)
+            // Clean Footer: Real Google Account Profile + Settings Menu (5 core items)
             HorizontalDivider(color = VenomColors.GlassBorderSubtle)
             Row(
                 modifier = Modifier
@@ -1348,12 +1222,18 @@ fun AgyDrawerOverlay(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val authed = taskState.agyBridgeStatus.authenticated
-                val profileLabel = when {
-                    authed && taskState.agyBridgeStatus.accountEmail.isNotBlank() ->
-                        taskState.agyBridgeStatus.accountEmail.substringBefore("@")
-                    authed -> "Profile"
+                val email = taskState.agyBridgeStatus.accountEmail
+                val profileName = when {
+                    authed && email.isNotBlank() ->
+                        email.substringBefore("@")
+                            .split('.', '_', '-', '+')
+                            .filter { it.isNotBlank() }
+                            .joinToString(" ") { part -> part.replaceFirstChar { it.uppercase() } }
+                            .ifBlank { email.substringBefore("@") }
+                    authed -> "Google Account"
                     else -> "Sign In"
                 }
+                val initial = if (authed && profileName.isNotBlank()) profileName.first().uppercaseChar().toString() else ""
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -1370,21 +1250,31 @@ fun AgyDrawerOverlay(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(30.dp)
                             .clip(CircleShape)
-                            .background(VenomColors.CyanAccent.copy(alpha = 0.16f)),
+                            .background(VenomColors.CyanAccent.copy(alpha = 0.16f))
+                            .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.32f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_google_logo),
-                            contentDescription = "Profile",
-                            tint = Color.Unspecified,
-                            modifier = Modifier.size(15.dp)
-                        )
+                        if (authed && initial.isNotBlank()) {
+                            Text(
+                                text = initial,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = VenomColors.CyanAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_google_logo),
+                                contentDescription = "Profile",
+                                tint = Color.Unspecified,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = profileLabel,
+                            text = profileName,
                             style = MaterialTheme.typography.labelMedium,
                             color = VenomColors.TextPrimary,
                             fontWeight = FontWeight.SemiBold,
@@ -1392,43 +1282,36 @@ fun AgyDrawerOverlay(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (agyOnline) "Online" else "Offline",
+                            text = if (authed && email.isNotBlank()) email
+                            else if (agyOnline) "Online"
+                            else "Offline",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                            color = if (agyOnline) VenomColors.EmeraldAccent else VenomColors.CrimsonAccent,
-                            fontWeight = FontWeight.Medium
+                            color = if (authed && email.isNotBlank()) VenomColors.TextMuted
+                            else if (agyOnline) VenomColors.EmeraldAccent
+                            else VenomColors.CrimsonAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
                 Box(
                     modifier = Modifier
+                        .size(44.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(VenomColors.GlassFillStrong)
                         .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(14.dp))
                         .clickable {
                             onOpenSafetySettings()
                             onDismiss()
-                        }
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_settings),
-                            contentDescription = "Settings",
-                            tint = VenomColors.TextPrimary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Settings",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = VenomColors.TextPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_settings),
+                        contentDescription = "Settings",
+                        tint = VenomColors.TextPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
