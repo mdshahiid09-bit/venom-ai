@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.venomai.free.R
 import com.venomai.free.ui.screens.AgyProfileAvatar
-import com.venomai.free.ui.theme.ClayColors
+import com.venomai.free.ui.components.ClayColors
 import com.venomai.free.ui.theme.VenomColors
 
 /**
