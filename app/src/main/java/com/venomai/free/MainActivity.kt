@@ -307,7 +307,8 @@ class MainActivity : ComponentActivity() {
             ?.let { sid ->
                 intent.removeExtra(com.venomai.free.taskagent.TaskMultiSessionController.EXTRA_OPEN_TASK_SESSION_ID)
                 com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.switchSession(sid)
-                viewModel.navigateTo(AppScreen.MainShell(MainTab.CHAT))
+                viewModel.selectTab(MainTab.CHAT)
+                viewModel.navigateTo(AppScreen.Main)
             }
         if (intent.getBooleanExtra("venom_auto_start_live", false)) {
             intent.removeExtra("venom_auto_start_live")
