@@ -478,7 +478,7 @@ private fun AntigravityEngineAuthPage(
             StatusChip("Vault", vaultReady, modifier = Modifier.weight(1f))
         }
         ActionPill(
-            text = if (taskState.isCheckingAgyBridge) "Syncing..." else "Sync Account",
+            label = if (taskState.isCheckingAgyBridge) "Syncing..." else "Sync Account",
             tint = VenomColors.EmeraldAccent,
             modifier = Modifier.fillMaxWidth()
         ) {
