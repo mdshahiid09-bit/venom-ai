@@ -45,5 +45,6 @@ class AgyReferenceRedesignTest {
         )
         assertTrue(merged.contains("\"model\": \"gemini-helium-high\""))
         assertTrue(merged.contains("\"toolPermission\": \"strict\""))
+        assertEquals(AgyToolPermission.STRICT, AgyReferencePreferences.readToolPermissionFromSettingsJson(merged))
     }
 }

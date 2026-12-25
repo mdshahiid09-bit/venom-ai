@@ -104,7 +104,16 @@ fun TaskAgentSettingsScreen(
     onRunMacro: (TaskMacro) -> Unit,
     onFeedback: (String) -> Unit
 ) {
-    var activePage by remember { mutableStateOf(TaskSettingsPage.HUB) }
+    var activePage by remember {
+        mutableStateOf(
+            when (com.venomai.free.taskagent.AgyStudioNavBridge.consumePendingPage()) {
+                "SAFETY" -> TaskSettingsPage.SAFETY
+                "USAGE", "AGY_QUOTA" -> TaskSettingsPage.AGY_QUOTA
+                "APPEARANCE" -> TaskSettingsPage.APPEARANCE
+                else -> TaskSettingsPage.HUB
+            }
+        )
+    }
     val cfg = taskState.config
     val bridgeSvcGlobal by com.venomai.free.terminal.VenomBridgeService.state.collectAsState()
     val rawAgy = taskState.agyBridgeStatus
@@ -578,7 +587,7 @@ private fun AntigravityEngineAuthPage(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = when {
-                        !agy.bridgeOnline -> "Engine Offline / Starting"
+                        !agy.bridgeOnline -> "Engine Offline"
                         !agy.agyInstalled -> "Antigravity CLI Missing in RootFS"
                         !agy.authenticated -> "Google Sign-In Required"
                         else -> "Account Authenticated"
@@ -648,7 +657,7 @@ private fun AntigravityEngineAuthPage(
                             onFeedback("Install the Built-In Linux Engine first (400 MB RootFS) to generate the Sign-In URL.")
                         } else {
                             if (!agy.bridgeOnline && !bridgeSvc.bridgeReachable) {
-                                onFeedback("Starting Linux Engine and generating Sign-In URL...")
+                                com.venomai.free.terminal.VenomBridgeService.recordExternalLog("Auto-starting engine for OAuth URL...")
                             }
                             showInlineAuthCodeField = true
                             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.triggerAgyLogin { authUrl, msg ->
@@ -730,7 +739,7 @@ private fun AntigravityEngineAuthPage(
 
     // 2. 24/7 Built-In Linux Engine Service & Live Diagnostics
     SettingsCard(
-        title = when (bridgeSvc.mode) { "BUILTIN_LINUX" -> "Built-In Linux Engine • Active"; "STARTING" -> "Built-In Linux Engine • Starting"; "NOT_INSTALLED" -> "Built-In Linux Engine • Not Installed"; "NEEDS_REINSTALL" -> "Built-In Linux Engine • Needs Repair"; else -> "Built-In Linux Engine • Idle" },
+        title = when (bridgeSvc.mode) { "BUILTIN_LINUX" -> "Built-In Linux Engine • Active"; "NOT_INSTALLED" -> "Built-In Linux Engine • Not Installed"; "NEEDS_REINSTALL" -> "Built-In Linux Engine • Needs Repair"; else -> "Built-In Linux Engine" },
         subtitle = bridgeSvc.lastStatusText
     ) {
         ToggleRow(
@@ -1251,155 +1260,6 @@ private fun AntigravityModelsStudioPage(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun AntigravityQuotaUsagePage(
-    taskState: TaskAgentUiState,
-    onFeedback: (String) -> Unit
-) {
-    val agy = taskState.agyBridgeStatus
-    val cfg = taskState.config
-
-    // Live Telemetry Banner
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(ClayColors.SurfaceWhite)
-            .border(1.dp, VenomColors.GlassBorder, RoundedCornerShape(22.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column {
-                Text(
-                    text = "Account Quota & Telemetry",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = if (agy.authenticated) "Live data from `agy usage`" else "Sign in to load account quota",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VenomColors.TextSecondary
-                )
-            }
-            ActionPill(if (taskState.isCheckingAgyBridge) "Syncing..." else "Refresh") {
-                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
-                onFeedback("Refreshing live quota...")
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            HubQuickTile(
-                title = agy.cliVersion.ifBlank { "--" },
-                label = "CLI Version",
-                accent = VenomColors.CyanAccent,
-                modifier = Modifier.weight(1f)
-            ) {}
-            HubQuickTile(
-                title = "${agy.models.size}",
-                label = "Plan Models",
-                accent = VenomColors.EmeraldAccent,
-                modifier = Modifier.weight(1f)
-            ) {}
-            HubQuickTile(
-                title = "${agy.uptimeSec}s",
-                label = "Bridge Up",
-                accent = VenomColors.VioletAccent,
-                modifier = Modifier.weight(1f)
-            ) {}
-        }
-    }
-
-    // Parsed Quota Meters
-    if (agy.quotaMetrics.isNotEmpty()) {
-        SettingsCard(
-            title = "Live Quota Breakdown",
-            subtitle = "Parsed directly from your official Antigravity CLI account"
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                agy.quotaMetrics.forEach { metric ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(ClayColors.SurfaceSoft)
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = metric.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = VenomColors.TextPrimary,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = metric.valueText,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = VenomColors.CyanAccent,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        val pct = metric.percent
-                        if (pct != null) {
-                            val barColor = when {
-                                pct >= 85 -> VenomColors.CrimsonAccent
-                                pct >= 60 -> VenomColors.AmberAccent
-                                else -> VenomColors.EmeraldAccent
-                            }
-                            LinearProgressIndicator(
-                                progress = { (pct / 100f).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)),
-                                color = barColor,
-                                trackColor = Color(0x22000000)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Raw CLI Quota Output Terminal
-    SettingsCard(
-        title = "Live `agy usage` Output",
-        subtitle = "Active model: ${cfg.primaryModel.ifBlank { "default" }} • Effort: ${cfg.agyEffort.uppercase()}"
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(ClayColors.SurfaceWhite)
-                .padding(12.dp)
-        ) {
-            Text(
-                text = agy.quotaText.ifBlank {
-                    if (!agy.bridgeOnline) "Bridge offline. Start Built-In Engine or Termux bridge and tap Refresh."
-                    else "No quota output yet — tap Refresh to query `agy usage`."
-                },
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp
-                ),
-                color = VenomColors.TextPrimary
-            )
         }
     }
 }

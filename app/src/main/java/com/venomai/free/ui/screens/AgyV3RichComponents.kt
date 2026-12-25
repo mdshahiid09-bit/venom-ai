@@ -840,29 +840,8 @@ fun AgyRealStateBanner(
             }
         }
         isEngineStarting -> {
-            Row(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 6.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(ClayColors.SurfaceWhite)
-                    .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                CircularProgressIndicator(
-                    color = VenomColors.CyanAccent,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = "Engine starting / reconnecting...",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VenomColors.TextPrimary,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+            // Add-on Requirement: ZERO visible "Connecting..." / "Engine starting / reconnecting..." text!
+            AgyConnectingDotWave(modifier = modifier)
         }
         isQuotaExceeded -> {
             BannerCard(

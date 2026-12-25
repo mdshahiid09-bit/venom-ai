@@ -66,9 +66,12 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -542,7 +545,12 @@ fun AgyDiffSummaryCard(
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Review", style = MaterialTheme.typography.labelSmall, color = VenomColors.CyanAccent, fontWeight = FontWeight.Bold)
+            Text(
+                text = if (diffs.size > 1) "View all ${diffs.size} files" else "Review",
+                style = MaterialTheme.typography.labelSmall,
+                color = VenomColors.CyanAccent,
+                fontWeight = FontWeight.Bold
+            )
             Icon(painter = painterResource(id = R.drawable.ic_arc_chevron_right), contentDescription = null, tint = VenomColors.CyanAccent, modifier = Modifier.size(14.dp))
         }
     }
@@ -679,6 +687,16 @@ fun AgyHtmlArtifactViewerDialog(
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 )
             } else {
+                val highlighted = remember(htmlContent) {
+                    highlightHtmlCode(
+                        code = htmlContent.ifBlank { "(Empty file)" },
+                        tagColor = VenomColors.CyanAccent,
+                        attrColor = VenomColors.VioletAccent,
+                        stringColor = VenomColors.EmeraldAccent,
+                        commentColor = VenomColors.TextMuted,
+                        defaultColor = VenomColors.TextPrimary
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -688,13 +706,41 @@ fun AgyHtmlArtifactViewerDialog(
                         .padding(14.dp)
                 ) {
                     Text(
-                        text = htmlContent.ifBlank { "(Empty file)" },
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, lineHeight = 16.sp),
-                        color = VenomColors.TextPrimary
+                        text = highlighted,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, lineHeight = 16.sp)
                     )
                 }
             }
         }
+    }
+}
+
+private fun highlightHtmlCode(
+    code: String,
+    tagColor: Color,
+    attrColor: Color,
+    stringColor: Color,
+    commentColor: Color,
+    defaultColor: Color
+): AnnotatedString = buildAnnotatedString {
+    val tokenRegex = Regex("(<!--[\\s\\S]*?-->)|(\"</?[A-Za-z0-9-]+|</?[A-Za-z0-9-]+|>|/>)|(\"[^\"]*\"|'[^']*')|(\\b[a-zA-Z-]+(?==))")
+    var cursor = 0
+    tokenRegex.findAll(code).forEach { m ->
+        if (m.range.first > cursor) {
+            withStyle(SpanStyle(color = defaultColor)) { append(code.substring(cursor, m.range.first)) }
+        }
+        val color = when {
+            m.groups[1] != null -> commentColor
+            m.groups[2] != null -> tagColor
+            m.groups[3] != null -> stringColor
+            m.groups[4] != null -> attrColor
+            else -> defaultColor
+        }
+        withStyle(SpanStyle(color = color)) { append(m.value) }
+        cursor = m.range.last + 1
+    }
+    if (cursor < code.length) {
+        withStyle(SpanStyle(color = defaultColor)) { append(code.substring(cursor)) }
     }
 }
 

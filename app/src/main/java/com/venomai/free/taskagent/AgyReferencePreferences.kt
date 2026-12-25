@@ -96,7 +96,15 @@ object AgyReferencePreferences {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             _colorScheme.value = AgyColorScheme.fromId(prefs.getString(KEY_COLOR_SCHEME, AgyColorScheme.SYSTEM.id))
             _logoVariant.value = AgyLogoVariant.fromId(prefs.getString(KEY_LOGO_VARIANT, AgyLogoVariant.FULL_COLOR.id))
-            _toolPermission.value = AgyToolPermission.fromWire(prefs.getString(KEY_TOOL_PERMISSION, AgyToolPermission.PROCEED_IN_SANDBOX.wireValue))
+            val savedPerm = AgyToolPermission.fromWire(prefs.getString(KEY_TOOL_PERMISSION, AgyToolPermission.PROCEED_IN_SANDBOX.wireValue))
+            // True 2-way sync: read toolPermission back from ~/.gemini/antigravity-cli/settings.json if present
+            val diskPerm = runCatching {
+                val home = System.getProperty("user.home")?.takeIf { it.isNotBlank() }
+                    ?: context.applicationContext.filesDir.absolutePath
+                val sf = File(home, ".gemini/antigravity-cli/settings.json")
+                if (sf.exists()) readToolPermissionFromSettingsJson(sf.readText(StandardCharsets.UTF_8)) else null
+            }.getOrNull()
+            _toolPermission.value = diskPerm ?: savedPerm
             initialized = true
         }
     }
@@ -141,6 +149,20 @@ object AgyReferencePreferences {
         val merged = (listOf(clean) + loadRecentProjects(context)).distinct().take(8)
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putString(KEY_RECENT_PROJECTS, merged.joinToString("\n")).apply()
+    }
+
+    /**
+     * Pure-Kotlin JSON reader so external CLI edits to ~/.gemini/antigravity-cli/settings.json
+     * are reflected accurately on load.
+     */
+    fun readToolPermissionFromSettingsJson(rawJson: String): AgyToolPermission? {
+        return runCatching {
+            val t = rawJson.trim()
+            if (!t.startsWith("{")) return@runCatching null
+            val obj = Json.parseToJsonElement(t).jsonObject
+            val raw = (obj["toolPermission"] as? JsonPrimitive)?.content ?: return@runCatching null
+            AgyToolPermission.fromWire(raw)
+        }.getOrNull()
     }
 
     /**
@@ -223,5 +245,24 @@ object AgyReferencePreferences {
         val weekly = matchRing(listOf("week", "7d", "7-day"), "Weekly Limit Remaining")
         val fiveHour = matchRing(listOf("5h", "5-hour", "five hour", "5 hour", "hour"), "Five Hour Limit Remaining")
         return weekly to fiveHour
+    }
+}
+
+/**
+ * Lightweight deep-link bridge so "All Permissions" / Usage / Appearance actions jump straight
+ * to the exact TaskAgentSettingsScreen sub-page without modifying VenomViewModel.kt.
+ */
+object AgyStudioNavBridge {
+    @Volatile
+    private var pendingPageName: String? = null
+
+    fun requestPage(pageName: String) {
+        pendingPageName = pageName
+    }
+
+    fun consumePendingPage(): String? {
+        val next = pendingPageName
+        pendingPageName = null
+        return next
     }
 }

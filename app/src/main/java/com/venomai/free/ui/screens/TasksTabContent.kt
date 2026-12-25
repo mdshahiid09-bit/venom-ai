@@ -488,14 +488,22 @@ private fun TasksTabEffectsHost(
             kotlinx.coroutines.delay(1000L)
         }
     }
-    LaunchedEffect(ui.workspaceRefreshTick, taskState.isRunning) {
+    LaunchedEffect(ui.workspaceRefreshTick, taskState.isRunning, taskState.activeSessionId) {
         ui.workspaceSummary = withContext(Dispatchers.IO) {
             VenomLinuxSandbox.inspectBigWorkspace(context)
         }
         if (!taskState.isRunning && taskState.messages.isNotEmpty() && taskState.agyBridgeStatus.bridgeOnline) {
-            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.runAgyCliCommand(
+            val activeDir = taskState.sessions
+                .firstOrNull { it.id == taskState.activeSessionId }
+                ?.workspaceDir?.takeIf { it.isNotBlank() }
+                ?: ui.workspaceSummary.rootPath
+            val escapedDir = activeDir.replace("'", "'\"'\"'")
+            val cmd = if (activeDir.isNotBlank()) {
+                "cd '$escapedDir' && git diff --numstat && echo '__VENOM_DIFF__' && git diff && echo '__VENOM_UNTRACKED__' && git ls-files --others --exclude-standard"
+            } else {
                 "git diff --numstat && echo '__VENOM_DIFF__' && git diff && echo '__VENOM_UNTRACKED__' && git ls-files --others --exclude-standard"
-            ) { rawOut ->
+            }
+            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.runAgyCliCommand(cmd) { rawOut ->
                 val sec1 = rawOut.substringBefore("__VENOM_DIFF__", "")
                 val afterDiff = rawOut.substringAfter("__VENOM_DIFF__", "")
                 val diffPart = afterDiff.substringBefore("__VENOM_UNTRACKED__", "")
@@ -795,7 +803,6 @@ private fun TasksTabGoogleAuthHost(
         },
         onStartEngineClick = {
             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startOrRestartBridgeService()
-            onFeedback("Starting Linux Engine...")
         },
         modifier = modifier
     )
@@ -869,7 +876,10 @@ private fun TasksTabDialogsHost(
                 }
                 onFeedback("Permission: ${perm.label}")
             },
-            onOpenAllPermissions = { onOpenTaskSettings() },
+            onOpenAllPermissions = {
+                com.venomai.free.taskagent.AgyStudioNavBridge.requestPage("SAFETY")
+                onOpenTaskSettings()
+            },
             onDismiss = { ui.showShieldPermissionPopup = false }
         )
     }
@@ -892,7 +902,8 @@ private fun TasksTabDialogsHost(
         AgyReviewChangesDialog(
             diffs = ui.changedFilesDiffs,
             onViewFile = { relPath ->
-                val baseRoot = ui.workspaceSummary.rootPath.ifBlank { "/storage/emulated/0" }
+                val baseRoot = activeSessionRecRoot?.workspaceDir?.takeIf { it.isNotBlank() }
+                    ?: ui.workspaceSummary.rootPath.ifBlank { "/storage/emulated/0" }
                 ui.showReviewChangesDialog = false
                 ui.codePreviewPath = File(baseRoot, relPath).absolutePath
             },
@@ -1817,6 +1828,7 @@ private fun TasksTabMessagesSection(
                                     onSubmitTask("Apply this exact diff safely to the workspace:\n```diff\n$diff\n```", emptyList())
                                 },
                                 onOpenTurnActivity = { ui.showTurnActivitySheet = true },
+                                onViewAllFiles = { ui.workspaceRefreshTick++; ui.showBigWorkspaceModal = true },
                                 voteState = ui.messageVotes[msg.id] ?: 0,
                                 onVote = { v -> ui.messageVotes = ui.messageVotes + (msg.id to v) },
                                 onPreviewArtifact = { art ->
@@ -2782,6 +2794,7 @@ private fun TaskMessageItem(
     onRunCode: ((String) -> Unit)? = null,
     onApplyDiff: ((String) -> Unit)? = null,
     onOpenTurnActivity: (() -> Unit)? = null,
+    onViewAllFiles: () -> Unit = {},
     voteState: Int = 0,
     onVote: (Int) -> Unit = {}
 ) {
@@ -3003,6 +3016,17 @@ private fun TaskMessageItem(
                         onSave = { onSaveArtifact(art) },
                         onShare = { onShareArtifact(art) },
                         onInfo = { onInfoArtifact(art) }
+                    )
+                }
+                if (msg.artifacts.size > 1) {
+                    Text(
+                        text = "View all ${msg.artifacts.size} files",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.CyanAccent,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable(onClick = onViewAllFiles)
+                            .padding(vertical = 2.dp, horizontal = 2.dp)
                     )
                 }
             }
