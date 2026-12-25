@@ -74,6 +74,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.Text
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.input.ImeAction
@@ -376,17 +380,17 @@ fun ChatScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    androidx.compose.material3.TooltipBox(
-                        positionProvider = androidx.compose.material3.TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                    TooltipBox(
+                        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
                         tooltip = {
-                            androidx.compose.material3.PlainTooltip(
+                            PlainTooltip(
                                 containerColor = VenomColors.MidnightSurface,
                                 contentColor = VenomColors.TextPrimary
                             ) {
                                 Text("New Chat")
                             }
                         },
-                        state = androidx.compose.material3.rememberTooltipState()
+                        state = rememberTooltipState()
                     ) {
                         Box(
                             modifier = Modifier

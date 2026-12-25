@@ -2634,6 +2634,16 @@ private fun TaskMessageItem(
 
             var showLongPressMenu by remember { mutableStateOf(false) }
             val msgContext = LocalContext.current
+            val shareMessage: () -> Unit = {
+                runCatching {
+                    val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(android.content.Intent.EXTRA_TEXT, msg.text)
+                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    msgContext.startActivity(android.content.Intent.createChooser(share, "Share message").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
             Box {
             Column(
                 modifier = Modifier
@@ -2694,16 +2704,6 @@ private fun TaskMessageItem(
                         onShare = { onShareArtifact(art) },
                         onInfo = { onInfoArtifact(art) }
                     )
-                }
-            }
-            val shareMessage: () -> Unit = {
-                runCatching {
-                    val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(android.content.Intent.EXTRA_TEXT, msg.text)
-                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    msgContext.startActivity(android.content.Intent.createChooser(share, "Share message").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             }
             AgyLongPressMessageMenu(

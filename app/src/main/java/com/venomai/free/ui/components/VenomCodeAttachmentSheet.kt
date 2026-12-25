@@ -446,7 +446,8 @@ private fun PendingAttachmentPreviewCard(
     attachment: ChatAttachment,
     onRemove: () -> Unit
 ) {
-    val fileSizeBytes = rememberFileSize(attachment.localFilePath)
+    val localPath = attachment.localFilePath.orEmpty()
+    val fileSizeBytes = rememberFileSize(localPath)
     val ext = VenomCodeAttachmentValidator.extensionOf(attachment.displayName)
         .ifBlank { if (attachment.isImage) "IMG" else "FILE" }
         .uppercase()
@@ -455,9 +456,9 @@ private fun PendingAttachmentPreviewCard(
     val isCode = !attachment.isImage && !isPdf &&
         VenomCodeAttachmentValidator.isCodeFile(attachment.displayName, attachment.mimeType)
 
-    val thumbnail by produceState<ImageBitmap?>(initialValue = null, attachment.localFilePath, attachment.isImage) {
-        value = if (attachment.isImage && attachment.localFilePath.isNotBlank()) {
-            withContext(Dispatchers.IO) { decodeScaledThumbnail(attachment.localFilePath, targetPx = 144) }
+    val thumbnail by produceState<ImageBitmap?>(initialValue = null, localPath, attachment.isImage) {
+        value = if (attachment.isImage && localPath.isNotBlank()) {
+            withContext(Dispatchers.IO) { decodeScaledThumbnail(localPath, targetPx = 144) }
         } else {
             null
         }
