@@ -152,7 +152,8 @@ class GirlfriendModeConfigTest {
         assertTrue(full.contains("Caring & Empathy"))
         assertTrue(full.contains("Thinking & Listening"))
         assertTrue(full.contains("ANTI-REPEAT RULE"))
-        assertTrue(full.contains("REACT FIRST -> execute tool"))
+        assertTrue(full.contains("Speak ONCE per command"))
+        assertTrue(full.contains("ZERO 2x REPEAT"))
         assertTrue(full.contains("Honest Empathetic Errors"))
         assertTrue(full.contains("10:30 PM+"))
 
@@ -169,7 +170,14 @@ class GirlfriendModeConfigTest {
         listOf("aww", "oh yeah", "oho", "oh no", "hmmm").forEach { reaction ->
             assertTrue("Missing '$reaction' inside tight-TPM gfBudget slice", tightBudgetSlice.contains(reaction))
         }
-        assertTrue(tightBudgetSlice.contains("React-First->run tool"))
+        assertTrue(tightBudgetSlice.contains("Speak ONCE per command"))
+        assertTrue(tightBudgetSlice.contains("never repeat song/action"))
+
+        // Verify zero hardcoded post-tool parroting phrases in GeminiLiveClient directives
+        val liveDirective = com.venomai.free.data.live.GeminiLiveClient.HONEST_COMMAND_EXECUTION_DIRECTIVE
+        assertTrue(liveDirective.contains("SINGLE POST-TOOL VOICE REPLY (ZERO 2x REPEAT)"))
+        assertFalse(liveDirective.contains("Torch ON ho gaya."))
+        assertFalse(liveDirective.contains("Brightness 50% kar di."))
 
         // Verify ALL 5 tone families stay strictly <= 950 chars
         GirlfriendVoiceEngine.TONE_FAMILIES.forEach { family ->
