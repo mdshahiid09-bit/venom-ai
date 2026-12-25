@@ -2633,6 +2633,19 @@ private fun TaskMessageItem(
             val bubbleBorder = if (isUser) VenomColors.CyanAccent.copy(alpha = 0.34f) else TasksUiTokens.BorderSubtle
 
             var showLongPressMenu by remember { mutableStateOf(false) }
+            var longPressBounce by remember { mutableStateOf(false) }
+            val msgHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+            LaunchedEffect(longPressBounce) {
+                if (longPressBounce) {
+                    kotlinx.coroutines.delay(110L)
+                    longPressBounce = false
+                }
+            }
+            val pressScale by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (longPressBounce) 0.98f else 1f,
+                animationSpec = androidx.compose.animation.core.tween(durationMillis = 110),
+                label = "msgLongPressScale"
+            )
             val msgContext = LocalContext.current
             val shareMessage: () -> Unit = {
                 runCatching {
@@ -2644,9 +2657,18 @@ private fun TaskMessageItem(
                     msgContext.startActivity(android.content.Intent.createChooser(share, "Share message").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             }
+            val triggerLongPress: () -> Unit = {
+                msgHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                longPressBounce = true
+                showLongPressMenu = true
+            }
             Box {
             Column(
                 modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                    }
                     .then(
                         if (isUser) {
                             Modifier
@@ -2654,13 +2676,19 @@ private fun TaskMessageItem(
                                 .clip(bubbleShape)
                                 .background(bubbleBrush)
                                 .border(1.dp, bubbleBorder, bubbleShape)
-                                .combinedClickable(onClick = {}, onLongClick = { showLongPressMenu = true })
+                                .combinedClickable(
+                                    onClick = {},
+                                    onLongClick = triggerLongPress
+                                )
                                 .padding(horizontal = 14.dp, vertical = 11.dp)
                         } else {
-                            // V3: Agy replies render flat directly on background with rich adaptive cards
+                            // Clean borderless AI response; actions open on long-press floating glass popup
                             Modifier
                                 .fillMaxWidth()
-                                .combinedClickable(onClick = {}, onLongClick = { showLongPressMenu = true })
+                                .combinedClickable(
+                                    onClick = {},
+                                    onLongClick = triggerLongPress
+                                )
                                 .padding(horizontal = 2.dp, vertical = 2.dp)
                         }
                     ),
@@ -2706,28 +2734,18 @@ private fun TaskMessageItem(
                     )
                 }
             }
-            AgyLongPressMessageMenu(
-                expanded = showLongPressMenu,
-                onDismiss = { showLongPressMenu = false },
-                onCopy = onCopy,
-                onRetry = onRetryOrRegenerate,
-                onRegenerate = onRetryOrRegenerate,
-                onFork = onFork,
-                onShare = shareMessage,
-                onSaveToMemory = onSaveToMemory,
-                onEdit = onEdit,
-                onDelete = onDelete
-            )
-            }
-            if (msg.text.isNotBlank() || msg.artifacts.isNotEmpty()) {
-                com.venomai.free.ui.components.VenomCodeMessageActionBar(
+            if (showLongPressMenu) {
+                com.venomai.free.ui.components.VenomCodeFloatingMessageMenuDialog(
+                    messagePreview = msg.text.ifBlank { msg.artifacts.firstOrNull()?.displayName.orEmpty() },
                     isUser = isUser,
+                    onDismiss = { showLongPressMenu = false },
                     onCopy = onCopy,
                     onRegenerate = onRetryOrRegenerate,
                     onEdit = onEdit,
                     onShare = shareMessage,
                     onDelete = onDelete
                 )
+            }
             }
         }
         if (isUser) {
