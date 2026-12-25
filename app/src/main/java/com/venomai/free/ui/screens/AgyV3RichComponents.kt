@@ -312,6 +312,76 @@ fun AgySilentReconnectPill(
     }
 }
 
+/**
+ * Compact Reconnect Failed pill shown ONLY after bounded auto-retry + 1 auto-restart fail.
+ * Provides 1-tap Retry and Logs buttons (ZERO infinite spinner, ZERO false Sign-In card).
+ */
+@Composable
+fun AgyReconnectFailedPill(
+    reason: String,
+    onRetry: () -> Unit,
+    onViewLogs: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(VenomColors.CrimsonAccent.copy(alpha = 0.12f))
+            .border(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.42f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            painter = painterResource(id = R.drawable.ic_circle_alert),
+            contentDescription = null,
+            tint = VenomColors.CrimsonAccent,
+            modifier = Modifier.size(16.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Reconnect Failed",
+                style = MaterialTheme.typography.labelSmall,
+                color = VenomColors.TextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+            if (reason.isNotBlank()) {
+                Text(
+                    text = reason,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = VenomColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Text(
+            text = "Retry",
+            style = MaterialTheme.typography.labelSmall,
+            color = VenomColors.CyanAccent,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(VenomColors.CyanAccent.copy(alpha = 0.14f))
+                .clickable(onClick = onRetry)
+                .padding(horizontal = 10.dp, vertical = 5.dp)
+        )
+        Text(
+            text = "Logs",
+            style = MaterialTheme.typography.labelSmall,
+            color = VenomColors.TextPrimary,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(ClayColors.SurfaceSoft)
+                .clickable(onClick = onViewLogs)
+                .padding(horizontal = 10.dp, vertical = 5.dp)
+        )
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 5. Gemini-Style Smart Send <-> Stop Toggle + Web Search Toggle Chip
 // ---------------------------------------------------------------------------

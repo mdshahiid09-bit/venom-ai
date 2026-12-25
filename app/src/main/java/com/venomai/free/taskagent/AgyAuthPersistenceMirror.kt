@@ -112,6 +112,99 @@ object AgyAuthPersistenceMirror {
     fun shouldShowGoogleSignInCard(state: AgySessionAuthState): Boolean =
         state == AgySessionAuthState.UNAUTHENTICATED || state == AgySessionAuthState.EXPIRED
 
+    data class ReconnectOutcome(
+        val finalState: AgySessionAuthState,
+        val reconnectFailed: Boolean,
+        val failureReason: String,
+        val restartAttempted: Boolean,
+        val lastStatus: AgyBridgeStatus
+    )
+
+    val RECONNECT_BACKOFF_MS: List<Long> = listOf(500L, 1000L, 2000L, 3000L, 3000L, 3000L, 3000L, 3000L) // ~18.5s total per attempt
+
+    /**
+     * Pure-Kotlin bounded reconnect state machine (unit-testable on JVM):
+     * - Starts the bridge if offline, polls with bounded backoff (~20s max per attempt).
+     * - Immediately returns AUTHENTICATED when live + authed.
+     * - Immediately returns EXPIRED / UNAUTHENTICATED on explicit live 401/auth-missing response.
+     * - On timeout/hang: triggers EXACTLY 1 clean bridge auto-restart and re-polls once.
+     * - If still unreachable: returns reconnectFailed=true with exact failureReason (NO infinite spinner, NO false Sign-In card!).
+     */
+    suspend fun runBoundedReconnect(
+        hasSavedSession: Boolean,
+        backoffDelaysMs: List<Long> = RECONNECT_BACKOFF_MS,
+        ensureBridgeStarted: suspend () -> Unit,
+        restartBridge: suspend () -> Unit,
+        probeStatus: suspend () -> AgyBridgeStatus,
+        delayFn: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) }
+    ): ReconnectOutcome {
+        if (hasSavedSession) ensureBridgeStarted()
+        var restartAttempted = false
+        var lastStatus = AgyBridgeStatus()
+
+        suspend fun pollWindow(): ReconnectOutcome? {
+            for ((idx, waitMs) in backoffDelaysMs.withIndex()) {
+                lastStatus = probeStatus()
+                if (lastStatus.bridgeOnline && lastStatus.authenticated) {
+                    return ReconnectOutcome(
+                        finalState = AgySessionAuthState.AUTHENTICATED,
+                        reconnectFailed = false,
+                        failureReason = "",
+                        restartAttempted = restartAttempted,
+                        lastStatus = lastStatus
+                    )
+                }
+                if (lastStatus.bridgeOnline && !lastStatus.authenticated) {
+                    val resolved = resolveSessionAuthState(
+                        hasSavedSession = hasSavedSession,
+                        bridgeOnline = true,
+                        authenticated = false,
+                        errorMessage = lastStatus.errorMessage
+                    )
+                    if (resolved == AgySessionAuthState.EXPIRED || resolved == AgySessionAuthState.UNAUTHENTICATED) {
+                        return ReconnectOutcome(
+                            finalState = resolved,
+                            reconnectFailed = false,
+                            failureReason = lastStatus.errorMessage.orEmpty(),
+                            restartAttempted = restartAttempted,
+                            lastStatus = lastStatus
+                        )
+                    }
+                }
+                if (!hasSavedSession && !lastStatus.bridgeOnline) {
+                    return ReconnectOutcome(
+                        finalState = AgySessionAuthState.UNAUTHENTICATED,
+                        reconnectFailed = false,
+                        failureReason = lastStatus.errorMessage.orEmpty(),
+                        restartAttempted = restartAttempted,
+                        lastStatus = lastStatus
+                    )
+                }
+                if (idx < backoffDelaysMs.lastIndex) {
+                    delayFn(waitMs)
+                }
+            }
+            return null
+        }
+
+        pollWindow()?.let { return it }
+
+        // Attempt 1 timed out — trigger exactly 1 clean auto-restart of the bridge!
+        restartAttempted = true
+        restartBridge()
+        pollWindow()?.let { return it }
+
+        val reason = lastStatus.errorMessage?.takeIf { it.isNotBlank() }
+            ?: "Bridge did not respond on :8787 after auto-restart (~${(backoffDelaysMs.sum() * 2) / 1000}s)."
+        return ReconnectOutcome(
+            finalState = AgySessionAuthState.BOOTING_WITH_SAVED_SESSION,
+            reconnectFailed = true,
+            failureReason = reason,
+            restartAttempted = true,
+            lastStatus = lastStatus
+        )
+    }
+
     /**
      * Pure-Kotlin helper used on upgrade/restore and JVM unit tests:
      * copies missing/empty (or older after APK versionCode bump) files from backupDir -> targetDir.

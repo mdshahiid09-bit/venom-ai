@@ -359,6 +359,8 @@ data class TaskAgentUiState(
     val runningSessionStepLabels: Map<String, String> = emptyMap(),
     val isSilentReconnecting: Boolean = false,
     val sessionAuthState: AgySessionAuthState = AgySessionAuthState.BOOTING_WITH_SAVED_SESSION,
+    val reconnectFailed: Boolean = false,
+    val reconnectFailureReason: String = "",
     val quotaResetAtMs: Long = 0L,
     val lastErrorLog: String = ""
 )

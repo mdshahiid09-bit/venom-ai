@@ -1477,6 +1477,14 @@ private fun TasksTabWorkspaceContent(
         // Silent persistent auto-auth shimmer pill (NEVER flash the full auth card on reopen!)
         if (taskState.isSilentReconnecting) {
             AgySilentReconnectPill("Connecting silently...")
+        } else if (taskState.reconnectFailed) {
+            AgyReconnectFailedPill(
+                reason = taskState.reconnectFailureReason,
+                onRetry = {
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.silentRestoreAndRefreshAgyAuth(manualRetry = true)
+                },
+                onViewLogs = { ui.showTerminalDrawer = true }
+            )
         }
         // Top Terminal Logs Pill — ONLY visible while a command is actively running or error occurs!
         val hasRecentError = remember(ui.terminalLogLines, taskState.messages) {

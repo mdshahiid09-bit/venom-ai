@@ -802,13 +802,21 @@ class TaskAgentOrchestrator(
         return newId
     }
 
+    @Volatile
+    private var silentReconnectJob: kotlinx.coroutines.Job? = null
+
     /**
-     * Checks local Auth Vault cache off the Main thread and triggers a silent background
-     * refresh without flashing the full Google Sign-In card during the 2-5s reopen reconnect.
+     * Checks local Auth Vault cache off the Main thread, explicitly ensures the Built-In Linux
+     * Engine / :8787 bridge is started, polls with bounded backoff (~20s max), triggers 1 clean
+     * auto-restart if needed, and transitions cleanly to AUTHENTICATED, EXPIRED/UNAUTHENTICATED,
+     * or Reconnect Failed (Retry/Logs pill) — NEVER spins infinitely!
      */
-    fun silentRestoreAndRefreshAgyAuth() {
+    fun silentRestoreAndRefreshAgyAuth(manualRetry: Boolean = false) {
+        if (!manualRetry && silentReconnectJob?.isActive == true) return
+        silentReconnectJob?.cancel()
         val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
-        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        val keepAlive = _uiState.value.config.agyKeepAlive24x7
+        silentReconnectJob = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             // 1. Silently restore PRoot vault + /root/.gemini + /root/.local from filesDir/agy_auth_vault + EncryptedSharedPreferences
             val restoredFromMirror = AgyAuthPersistenceMirror.restoreIfMissingOrStale(appContext)
             val vaultDir = com.venomai.free.terminal.VenomLinuxEnvManager.getAuthVaultDir(appContext)
@@ -816,27 +824,57 @@ class TaskAgentOrchestrator(
                 vaultDir.exists() && (vaultDir.walkTopDown().maxDepth(4).any { it.isFile && it.length() > 16L })
             }.getOrDefault(false)
 
-            // 2. Enter BOOTING_WITH_SAVED_SESSION on frame 0 when saved session exists (NEVER flash Sign-In card!)
             if (hasSavedSession && !_uiState.value.agyBridgeStatus.authenticated) {
                 _uiState.update {
                     it.copy(
                         isSilentReconnecting = true,
+                        reconnectFailed = false,
+                        reconnectFailureReason = "",
                         sessionAuthState = AgySessionAuthState.BOOTING_WITH_SAVED_SESSION
                     )
                 }
             }
 
-            val st = providerClient.fetchAgyBridgeStatus(url)
+            // 2. Bounded poll + automatic start + 1 clean restart on hang/timeout
+            val outcome = AgyAuthPersistenceMirror.runBoundedReconnect(
+                hasSavedSession = hasSavedSession,
+                ensureBridgeStarted = {
+                    val isInstalled = com.venomai.free.terminal.VenomLinuxEnvManager.isInstalled(appContext)
+                    val reachable = com.venomai.free.terminal.VenomBridgeService.state.value.bridgeReachable
+                    if (isInstalled && !reachable) {
+                        com.venomai.free.terminal.VenomBridgeService.recordExternalLog(
+                            "Auto-starting Built-In Linux Engine for saved session..."
+                        )
+                        com.venomai.free.terminal.VenomBridgeService.start(appContext, keepAlive24x7 = keepAlive)
+                    } else if (!isInstalled) {
+                        com.venomai.free.terminal.VenomBridgeService.recordExternalLog(
+                            "Engine boot skipped: RootFS/PRoot environment not installed."
+                        )
+                    }
+                },
+                restartBridge = {
+                    val isInstalled = com.venomai.free.terminal.VenomLinuxEnvManager.isInstalled(appContext)
+                    if (isInstalled) {
+                        com.venomai.free.terminal.VenomBridgeService.recordExternalLog(
+                            "Bridge timed out during reconnect — triggering 1 clean auto-restart..."
+                        )
+                        com.venomai.free.terminal.VenomBridgeService.restart(appContext, keepAlive24x7 = keepAlive)
+                    }
+                },
+                probeStatus = {
+                    providerClient.fetchAgyBridgeStatus(url)
+                }
+            )
+
+            val st = outcome.lastStatus
             if (st.authenticated) {
-                // Keep dual-layer mirror fresh whenever agy confirms authenticated
                 AgyAuthPersistenceMirror.persistFromVault(appContext, st)
             }
-            val nextAuthState = AgyAuthPersistenceMirror.resolveSessionAuthState(
-                hasSavedSession = hasSavedSession || st.authenticated,
-                bridgeOnline = st.bridgeOnline,
-                authenticated = st.authenticated,
-                errorMessage = st.errorMessage
-            )
+            if (outcome.reconnectFailed) {
+                com.venomai.free.terminal.VenomBridgeService.recordExternalLog(
+                    "Reconnect failed after auto-restart: ${outcome.failureReason}"
+                )
+            }
 
             var updatedCfg = _uiState.value.config
             if (st.authenticated && st.models.isNotEmpty()) {
@@ -853,10 +891,12 @@ class TaskAgentOrchestrator(
                 state.copy(
                     config = updatedCfg,
                     agyBridgeStatus = st,
-                    isSilentReconnecting = nextAuthState == AgySessionAuthState.BOOTING_WITH_SAVED_SESSION,
-                    sessionAuthState = nextAuthState,
+                    isSilentReconnecting = false,
+                    reconnectFailed = outcome.reconnectFailed,
+                    reconnectFailureReason = outcome.failureReason,
+                    sessionAuthState = outcome.finalState,
                     isCheckingAgyBridge = false,
-                    lastErrorLog = if (!st.bridgeOnline && !st.errorMessage.isNullOrBlank()) st.errorMessage else state.lastErrorLog,
+                    lastErrorLog = if (outcome.failureReason.isNotBlank()) outcome.failureReason else state.lastErrorLog,
                     fetchedModels = if (updatedCfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI && st.models.isNotEmpty()) st.models else state.fetchedModels
                 )
             }
