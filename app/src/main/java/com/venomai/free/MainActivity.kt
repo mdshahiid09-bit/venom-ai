@@ -183,6 +183,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        faceUnlockReceiver?.let { receiver ->
+            runCatching { applicationContext.unregisterReceiver(receiver) }
+            faceUnlockReceiver = null
+        }
         if (isFinishing) {
             runCatching {
                 com.venomai.free.data.tools.ScreenVisionSessionBridge.autoPauseForPrivacyOrLock(null)

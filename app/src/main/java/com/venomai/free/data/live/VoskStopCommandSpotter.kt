@@ -29,6 +29,7 @@ class VoskStopCommandSpotter(
     private var recognizer: Recognizer? = null
     private val isReady = AtomicBoolean(false)
     private val initAttempted = AtomicBoolean(false)
+    @Volatile private var isReleased = false
     private val lastTriggerAtMs = AtomicLong(0L)
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -52,9 +53,10 @@ class VoskStopCommandSpotter(
         )
 
     fun ensureInitializedAsync() {
-        if (initAttempted.getAndSet(true)) return
+        if (isReleased || initAttempted.getAndSet(true)) return
         Thread({
             synchronized(lock) {
+                if (isReleased) return@synchronized
                 try {
                     val dir = VoskModelManager.getInternalModelDir(context)
                     val validation = VoskModelManager.validateModelDir(dir, "StopSpotter")
@@ -62,9 +64,15 @@ class VoskStopCommandSpotter(
                         Log.i(TAG, "[BARGE_IN_DIAG] VoskStopCommandSpotter inactive (Vosk model not installed; transcription + tap stop active)")
                         return@synchronized
                     }
+                    if (isReleased) return@synchronized
                     val loadedModel = Model(validation.modelDir.absolutePath)
                     val rec = Recognizer(loadedModel, 16000.0f, STOP_GRAMMAR_JSON)
                     rec.setWords(false)
+                    if (isReleased) {
+                        runCatching { rec.close() }
+                        runCatching { loadedModel.close() }
+                        return@synchronized
+                    }
                     model = loadedModel
                     recognizer = rec
                     isReady.set(true)
@@ -84,12 +92,13 @@ class VoskStopCommandSpotter(
         speakerRms: Float,
         aecActive: Boolean
     ) {
-        if (!isReady.get() || length <= 0) return
+        if (isReleased || !isReady.get() || length <= 0) return
         val now = System.currentTimeMillis()
         if (now - lastTriggerAtMs.get() < TRIGGER_COOLDOWN_MS) return
         if (micRms < 0.018f) return
 
         val detectedWord: String? = synchronized(lock) {
+            if (isReleased) return@synchronized null
             val rec = recognizer ?: return@synchronized null
             try {
                 val isFinal = rec.acceptWaveForm(pcm16kBytes, length)
@@ -130,6 +139,7 @@ class VoskStopCommandSpotter(
 
     fun resetSession() {
         synchronized(lock) {
+            if (isReleased) return@synchronized
             runCatching { recognizer?.reset() }
         }
     }
@@ -137,6 +147,7 @@ class VoskStopCommandSpotter(
     fun release() {
         isReady.set(false)
         synchronized(lock) {
+            isReleased = true
             runCatching { recognizer?.close() }
             runCatching { model?.close() }
             recognizer = null

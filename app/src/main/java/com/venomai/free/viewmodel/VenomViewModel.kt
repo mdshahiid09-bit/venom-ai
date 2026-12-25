@@ -487,7 +487,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     internal var lastActiveChatImages: List<com.venomai.free.data.chat.ChatAttachment> = emptyList()
     internal var lastActiveChatImagesAtMs: Long = 0L
     internal var lastInterruptHandledMs: Long = 0L
-    private val voskStopSpotter by lazy { com.venomai.free.data.live.VoskStopCommandSpotter(getApplication()) { w -> viewModelScope.launch { if (_uiState.value.connectionState == LiveConnectionState.SPEAKING || _uiState.value.connectionState == LiveConnectionState.THINKING) { audioEngine.recordExternalInterrupt("Stop Command ($w)"); liveClient.notifyLocalInterrupt(); playbackController.cancelActiveResponse(liveClient.currentSessionId(), null, "vosk_stop_word"); audioEngine.flushPlayback(); _uiState.update { it.copy(connectionState = LiveConnectionState.LISTENING, statusMessage = "Listening", outputAmplitude = 0f, interruptTelemetry = audioEngine.currentInterruptTelemetry()) } } } } }
+    private val voskStopSpotter = lazy { com.venomai.free.data.live.VoskStopCommandSpotter(getApplication()) { w -> viewModelScope.launch { if (_uiState.value.connectionState == LiveConnectionState.SPEAKING || _uiState.value.connectionState == LiveConnectionState.THINKING) { audioEngine.recordExternalInterrupt("Stop Command ($w)"); liveClient.notifyLocalInterrupt(); playbackController.cancelActiveResponse(liveClient.currentSessionId(), null, "vosk_stop_word"); audioEngine.flushPlayback(); _uiState.update { it.copy(connectionState = LiveConnectionState.LISTENING, statusMessage = "Listening", outputAmplitude = 0f, interruptTelemetry = audioEngine.currentInterruptTelemetry()) } } } } }
     @Volatile internal var pendingVoicePreviewPrompt: String? = null
     @Volatile internal var pendingLiveReconnectAfterTurnReason: String? = null
     @Volatile internal var pendingModelSwitchRollbackId: String? = null
@@ -677,7 +677,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 android.util.Log.i("VenomVoiceTurn", "[$reqId] INPUT_TRANSCRIPT chars=${eval.cleanedText.length}")
             }
             val lowerText = eval.cleanedText.lowercase()
-            val isExplicitStopCommand = voskStopSpotter.isAcceptedStopTranscript(lowerText)
+            val isExplicitStopCommand = voskStopSpotter.value.isAcceptedStopTranscript(lowerText)
             if (isExplicitStopCommand) {
                 val st = _uiState.value.connectionState
                 if (st == LiveConnectionState.SPEAKING || st == LiveConnectionState.THINKING) {
@@ -713,7 +713,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onOutputTranscription(text: String) {
-            voskStopSpotter.recordAssistantOutput(text)
+            voskStopSpotter.value.recordAssistantOutput(text)
             commitPendingUserTurnIfNeeded()
             val preview = synchronized(transcriptLock) {
                 val cur = pendingModelTranscript.toString()
@@ -1270,7 +1270,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         },
-        onPlaybackPcmForStopSpotter = { pcm, len, micRms, spkRms, aec -> voskStopSpotter.ensureInitializedAsync(); voskStopSpotter.feedPlaybackPcm(pcm, len, micRms, spkRms, aec) },
+        onPlaybackPcmForStopSpotter = { pcm, len, micRms, spkRms, aec -> voskStopSpotter.value.ensureInitializedAsync(); voskStopSpotter.value.feedPlaybackPcm(pcm, len, micRms, spkRms, aec) },
         onUserBargeIn = {
             lastInterruptHandledMs = System.currentTimeMillis()
             liveClient.notifyLocalInterrupt()
@@ -1359,7 +1359,6 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         runCatching { audioEngine.setVoiceGuardianEngine(voiceGuardianEngine) }
         runCatching { bindEventTriggersServiceBridge() }
         runCatching { bindAppLockScreenOffObserver() }
-        runCatching { initializeGoogleAuthSession() }
         com.venomai.free.comms.MessageAlertRuntimeBus.onNotificationReceived = { event ->
             handleIncomingMessageAlert(event)
         }
@@ -1420,6 +1419,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         seedConversationContextFromTranscripts(loadedTranscripts)
         syncAudioEngineOwnerGate()
+        runCatching { initializeGoogleAuthSession() }
         registerFaceGuardLiveVoiceBridge()
         toolsExecutor.phase1Executor = com.venomai.free.data.tools.Phase1UtilityToolsExecutor(
             context = appContext,
@@ -3225,6 +3225,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         com.venomai.free.data.assistant.VenomAssistantBridge.sessionActiveFlag.set(false)
         wakeWordEngine.shutdown()
         voiceGuardianEngine.release()
+        if (voskStopSpotter.isInitialized()) voskStopSpotter.value.release()
         com.venomai.free.comms.MessageAlertRuntimeBus.onNotificationReceived = null
         com.venomai.free.automation.AppInstallMonitorEngine.clearLiveAnnouncer()
         com.venomai.free.automation.ProductivityToolsEngine.clearVoiceCallback()

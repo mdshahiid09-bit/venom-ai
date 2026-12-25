@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import com.venomai.free.data.model.BargeInSensitivity
@@ -28,6 +29,7 @@ import com.venomai.free.data.model.OwnerVoiceProfile
 import com.venomai.free.data.model.VoiceVerificationDecision
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -884,10 +886,10 @@ class LiveAudioEngine(
     private fun startPlaybackLoop() {
         playbackJob = scope.launch {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-            while (isActive && isRunning.get()) {
+            while (isActive && isRunning.get() && !isPausedForExternalMic.get()) {
                 try {
-                    val chunk = playbackQueue.take()
-                    if (!isRunning.get()) break
+                    val chunk = playbackQueue.poll(PLAYBACK_POLL_TIMEOUT_MS, TimeUnit.MILLISECONDS) ?: continue
+                    if (!isActive || !isRunning.get() || isPausedForExternalMic.get()) break
                     val gen = playbackGeneration.get()
                     if (System.currentTimeMillis() < bargeInHoldUntilMs.get()) {
                         continue
@@ -897,9 +899,10 @@ class LiveAudioEngine(
                     lastPlaybackActiveMs.set(System.currentTimeMillis())
                     onOutputAmplitude(rms)
 
-                    // Write in 40ms sub-chunks (1920 bytes @ 24kHz 16-bit mono) so flushPlayback() interrupts in <40ms without AudioTrack lock contention
+                    // Write in 40ms sub-chunks using WRITE_NON_BLOCKING so audioTrackLock is never held across a blocked HAL write
                     var offset = 0
-                    while (offset < chunk.size && isRunning.get()) {
+                    var zeroWriteRetries = 0
+                    while (offset < chunk.size && isActive && isRunning.get() && !isPausedForExternalMic.get()) {
                         if (playbackGeneration.get() != gen || System.currentTimeMillis() < bargeInHoldUntilMs.get()) {
                             break
                         }
@@ -920,12 +923,12 @@ class LiveAudioEngine(
                                 }
                             }
                             LiveSpeechPlaybackSync.markChunkWritten()
-                            val res = track.write(chunk, offset, subLen, AudioTrack.WRITE_BLOCKING)
+                            val res = track.write(chunk, offset, subLen, AudioTrack.WRITE_NON_BLOCKING)
                             if (res < 0) {
                                 // Self-heal AudioTrack on ERROR_DEAD_OBJECT / HAL reset so voice never goes silent
                                 val healed = recreateAudioTrackLocked()
                                 if (healed != null) {
-                                    healed.write(chunk, offset, subLen, AudioTrack.WRITE_BLOCKING)
+                                    healed.write(chunk, offset, subLen, AudioTrack.WRITE_NON_BLOCKING)
                                 } else {
                                     res
                                 }
@@ -933,7 +936,14 @@ class LiveAudioEngine(
                                 res
                             }
                         }
-                        if (written <= 0) break
+                        if (written < 0) break
+                        if (written == 0) {
+                            zeroWriteRetries++
+                            if (zeroWriteRetries >= MAX_NON_BLOCKING_RETRIES) break
+                            delay(NON_BLOCKING_RETRY_DELAY_MS)
+                            continue
+                        }
+                        zeroWriteRetries = 0
                         offset += written
                     }
 
@@ -946,6 +956,8 @@ class LiveAudioEngine(
                         onOutputAmplitude(0f)
                     }
                 } catch (_: InterruptedException) {
+                    break
+                } catch (_: kotlinx.coroutines.CancellationException) {
                     break
                 } catch (_: Exception) {
                     // Continue safely
@@ -1305,6 +1317,9 @@ class LiveAudioEngine(
         private const val ECHO_GATE_TAIL_MS = 900L
         // 20ms of 24kHz 16-bit mono PCM = 960 bytes for ultra-snappy <20ms interrupt latency
         private const val PLAYBACK_SUBCHUNK_BYTES = 960
+        private const val PLAYBACK_POLL_TIMEOUT_MS = 100L
+        private const val NON_BLOCKING_RETRY_DELAY_MS = 5L
+        private const val MAX_NON_BLOCKING_RETRIES = 80
         // Drop residual server audio packets briefly (420ms) after local barge-in; auto-cleared immediately on new responseId
         private const val BARGE_IN_DROP_HOLD_MS = 280L
         // Keep up to 5 frames (200ms) pre-speech buffer so interrupting opening syllables are never clipped

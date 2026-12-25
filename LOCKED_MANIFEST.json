@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "policy": "ZERO_TAMPER_MAX_STRICT",
-  "updated_at_utc": "2026-12-25T19:08:29Z",
+  "updated_at_utc": "2026-12-25T19:25:15Z",
   "app_version": {
     "version_name": "1.0.449",
     "version_code": 450
@@ -257,7 +257,7 @@
     "wakeword_engine": {
       "status": "LOCKED",
       "description": "Wake Word Foreground Service, overlay controller, Vosk engine, sleep/wake matchers, and mic policy",
-      "locked_version": "1.0.447",
+      "locked_version": "1.0.449",
       "tests": [
         "SleepWakeWordMatcherTest"
       ],
@@ -278,9 +278,9 @@
           "lines": 853
         },
         "app/src/main/java/com/venomai/free/data/wakeword/VoskWakeWordEngine.kt": {
-          "sha256": "f1fbe23252e606af5d72c505bf7fb99f24becf9fcc4fbb8ce74e2929ad54c4f6",
-          "bytes": 18521,
-          "lines": 461
+          "sha256": "20733ed7868b23c45b24ee8d78c0ad98acfcfe37d7793dc0a129169cf8722e72",
+          "bytes": 20424,
+          "lines": 511
         },
         "app/src/main/java/com/venomai/free/data/wakeword/WakeWordForegroundService.kt": {
           "sha256": "bfc086f95e84c90e6804b3e0cb02901f65ce235e3447d73eb623aa559ff15190",
@@ -324,9 +324,9 @@
           "lines": 229
         },
         "app/src/main/java/com/venomai/free/viewmodel/VenomViewModel.kt": {
-          "sha256": "50b7a80a3c261de49fb0e1a318e7ca0f29a07f27fa8db8c9c4bcd1dd85d16643",
-          "bytes": 223270,
-          "lines": 3984
+          "sha256": "4f5b1064c33233ff441b322359e65fbc7d296a7c11a0b5e988ab2c3ee3e0498a",
+          "bytes": 223370,
+          "lines": 3985
         },
         "app/src/main/java/com/venomai/free/viewmodel/VenomViewModelStudiosAndTools.kt": {
           "sha256": "ae35cef16d92314cc89df240742e946c0ef93c5ee83364fac734b6010ae196d1",

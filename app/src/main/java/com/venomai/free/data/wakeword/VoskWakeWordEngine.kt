@@ -50,6 +50,8 @@ class VoskWakeWordEngine(
 
     // Used for media-guard watcher and captureOfflineCommand()
     @Volatile private var audioRecord: AudioRecord? = null
+    private var offlineJobRunning: Boolean = false
+    private var pendingModelShutdown: Boolean = false
     @Volatile private var activeJob: Job? = null
     @Volatile private var mediaGuardJob: Job? = null
 
@@ -342,6 +344,11 @@ class VoskWakeWordEngine(
             return
         }
 
+        synchronized(lock) {
+            activeRecognizer = recognizer
+            offlineJobRunning = true
+            pendingModelShutdown = false
+        }
         audioRecord = record
         running.set(true)
         onStatusChanged(WakeWordListeningStatus.OFFLINE_COMMAND)
@@ -355,21 +362,48 @@ class VoskWakeWordEngine(
                 while (isActive && running.get() && (System.currentTimeMillis() - startMs) < timeoutMs) {
                     val nRead = record.read(pcm, 0, pcm.size)
                     if (nRead <= 0) continue
-                    val isFinal = recognizer.acceptWaveForm(pcm, nRead)
+                    val stepResult = synchronized(lock) {
+                        if (!running.get() || activeRecognizer !== recognizer || voskModel == null) {
+                            null
+                        } else {
+                            val isFinal = recognizer.acceptWaveForm(pcm, nRead)
+                            val raw = if (isFinal) recognizer.result else recognizer.partialResult
+                            isFinal to raw
+                        }
+                    } ?: break
                     val text = WakeWordMatcher.extractTextFromVoskJson(
-                        if (isFinal) recognizer.result else recognizer.partialResult,
-                        isPartial = !isFinal
+                        stepResult.second,
+                        isPartial = !stepResult.first
                     )
                     if (text.isNotBlank()) bestText = text
-                    if (isFinal && bestText.isNotBlank()) break
+                    if (stepResult.first && bestText.isNotBlank()) break
                 }
                 if (bestText.isBlank()) {
-                    bestText = WakeWordMatcher.extractTextFromVoskJson(recognizer.finalResult, isPartial = false)
+                    val finalJson = synchronized(lock) {
+                        if (activeRecognizer === recognizer && voskModel != null) {
+                            recognizer.finalResult
+                        } else {
+                            ""
+                        }
+                    }
+                    if (finalJson.isNotBlank()) {
+                        bestText = WakeWordMatcher.extractTextFromVoskJson(finalJson, isPartial = false)
+                    }
                 }
             } catch (e: Exception) {
                 WakeWordDebugTracker.log("OFFLINE_CMD", "captureOfflineCommand error: ${e.message}", isError = true)
             } finally {
-                try { recognizer.close() } catch (_: Throwable) {}
+                synchronized(lock) {
+                    try { recognizer.close() } catch (_: Throwable) {}
+                    if (activeRecognizer === recognizer) {
+                        activeRecognizer = null
+                    }
+                    offlineJobRunning = false
+                    if (pendingModelShutdown) {
+                        pendingModelShutdown = false
+                        releaseModelLocked()
+                    }
+                }
                 stopOfflineAudioRecordInternal(record)
                 onCaptured(bestText.trim())
             }
@@ -388,11 +422,17 @@ class VoskWakeWordEngine(
 
         val svc: SpeechService?
         val rec: Recognizer?
+        val isOfflineActive: Boolean
         synchronized(lock) {
             svc = speechService
             speechService = null
-            rec = activeRecognizer
-            activeRecognizer = null
+            isOfflineActive = offlineJobRunning
+            if (!isOfflineActive) {
+                rec = activeRecognizer
+                activeRecognizer = null
+            } else {
+                rec = null
+            }
         }
 
         if (svc != null) {
@@ -404,14 +444,20 @@ class VoskWakeWordEngine(
             }
         }
         if (rec != null) {
-            try { rec.close() } catch (_: Throwable) {}
+            synchronized(lock) {
+                try { rec.close() } catch (_: Throwable) {}
+            }
         }
 
         val ar = audioRecord
-        audioRecord = null
+        if (!isOfflineActive) {
+            audioRecord = null
+        }
         if (ar != null) {
             try { ar.stop() } catch (_: Throwable) {}
-            try { ar.release() } catch (_: Throwable) {}
+            if (!isOfflineActive) {
+                try { ar.release() } catch (_: Throwable) {}
+            }
         }
         activeJob?.cancel()
         activeJob = null
@@ -433,7 +479,11 @@ class VoskWakeWordEngine(
     fun shutdown() {
         stopListeningSync(WakeWordListeningStatus.OFF)
         synchronized(lock) {
-            releaseModelLocked()
+            if (offlineJobRunning) {
+                pendingModelShutdown = true
+            } else {
+                releaseModelLocked()
+            }
         }
     }
 

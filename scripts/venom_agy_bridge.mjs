@@ -159,10 +159,17 @@ function startStaticPreviewServer(rootDir, entryFile = "index.html") {
     }
 
     const srv = http.createServer((req, res) => {
-      const reqUrl = decodeURIComponent((req.url || "/").split("?")[0]);
+      let reqUrl = "/";
+      try {
+        reqUrl = decodeURIComponent((req.url || "/").split("?")[0]);
+      } catch {
+        res.writeHead(400);
+        return res.end("Bad Request");
+      }
+      const previewRoot = path.resolve(previewState.dir);
       let rel = reqUrl === "/" ? previewState.entryFile : reqUrl.replace(/^\/+/, "");
-      let target = path.resolve(previewState.dir, rel);
-      if (!target.startsWith(previewState.dir)) {
+      let target = path.resolve(previewRoot, rel);
+      if (target !== previewRoot && !target.startsWith(previewRoot + path.sep)) {
         res.writeHead(403);
         return res.end("Forbidden");
       }
@@ -171,9 +178,10 @@ function startStaticPreviewServer(rootDir, entryFile = "index.html") {
       }
       if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
         // SPA fallback to entryFile
-        const fallback = path.join(previewState.dir, previewState.entryFile);
-        if (fs.existsSync(fallback)) target = fallback;
-        else {
+        const fallback = path.resolve(previewRoot, previewState.entryFile);
+        if ((fallback === previewRoot || fallback.startsWith(previewRoot + path.sep)) && fs.existsSync(fallback)) {
+          target = fallback;
+        } else {
           res.writeHead(404);
           return res.end("Not found");
         }
@@ -519,9 +527,19 @@ function addProjectAllowedCommand(cwd, cmd) {
   }
 }
 
-function removeVenomPreToolHook(workspaceDir) {
+const workspaceHookRefCounts = new Map(); // absWorkspace -> { count, prevHooksExists, prevHooksRaw }
+
+function shellSingleQuote(value) {
+  return `'${String(value).replace(/'/g, "'\\''")}'`;
+}
+
+function removeVenomPreToolHook(workspaceDir, force = false) {
   if (!workspaceDir) return;
-  const agentsDir = path.join(workspaceDir, ".agents");
+  const absWs = path.resolve(workspaceDir);
+  if (!force && (workspaceHookRefCounts.get(absWs)?.count || 0) > 0) {
+    return;
+  }
+  const agentsDir = path.join(absWs, ".agents");
   const hooksPath = path.join(agentsDir, "hooks.json");
   const scriptPath = path.join(agentsDir, "venom-pre-tool-gate.mjs");
   try { if (fs.existsSync(scriptPath)) fs.unlinkSync(scriptPath); } catch {}
@@ -536,18 +554,20 @@ function removeVenomPreToolHook(workspaceDir) {
 }
 
 function installVenomPreToolHook(workspaceDir, sessionId, mode = activePermissionState.mode) {
-  if (!workspaceDir || !fs.existsSync(workspaceDir)) return () => {};
+  if (!workspaceDir || !fs.existsSync(workspaceDir)) return { ok: false, cleanup: () => {} };
+  const absWs = path.resolve(workspaceDir);
   const normMode = normalizePermissionMode(mode) || "ask";
   // Full Access: NEVER install blocking approval hook; remove any leftover stale hook immediately!
   if (normMode === "full_access") {
-    removeVenomPreToolHook(workspaceDir);
-    return () => {};
+    removeVenomPreToolHook(absWs);
+    return { ok: true, cleanup: () => {} };
   }
-  const agentsDir = path.join(workspaceDir, ".agents");
+  const agentsDir = path.join(absWs, ".agents");
   const hooksPath = path.join(agentsDir, "hooks.json");
   const scriptPath = path.join(agentsDir, "venom-pre-tool-gate.mjs");
-  const prevHooksExists = fs.existsSync(hooksPath);
-  const prevHooksRaw = prevHooksExists ? fs.readFileSync(hooksPath, "utf8") : "";
+  const existingRef = workspaceHookRefCounts.get(absWs);
+  const prevHooksExists = existingRef ? existingRef.prevHooksExists : fs.existsSync(hooksPath);
+  const prevHooksRaw = existingRef ? existingRef.prevHooksRaw : (prevHooksExists ? fs.readFileSync(hooksPath, "utf8") : "");
   try {
     fs.mkdirSync(agentsDir, { recursive: true });
     const hookScript = `#!/usr/bin/env node
@@ -558,11 +578,11 @@ process.stdin.on("end", () => {
   let payload = {};
   try { payload = JSON.parse(raw || "{}"); } catch {}
   const body = JSON.stringify({
-    sessionId: ${JSON.stringify(sessionId)},
+    sessionId: process.env.VENOM_SESSION_ID || ${JSON.stringify(sessionId)},
     conversationId: payload.conversationId || "",
     stepIdx: payload.stepIdx ?? -1,
     toolCall: payload.toolCall || {},
-    cwd: payload.cwd || ${JSON.stringify(workspaceDir)},
+    cwd: payload.cwd || ${JSON.stringify(absWs)},
   });
   const bridgeToken = process.env.VENOM_BRIDGE_TOKEN || "";
   const reqHeaders = { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) };
@@ -603,7 +623,7 @@ process.stdin.on("end", () => {
           hooks: [
             {
               type: "command",
-              command: `node "${scriptPath.replace(/"/g, '\\"')}"`,
+              command: `node ${shellSingleQuote(scriptPath)}`,
               timeout: 120,
             },
           ],
@@ -612,17 +632,32 @@ process.stdin.on("end", () => {
     };
     fs.writeFileSync(hooksPath, JSON.stringify(merged, null, 2), "utf8");
   } catch {
-    return () => {};
+    return { ok: false, cleanup: () => {} };
   }
-  return () => {
-    try { if (fs.existsSync(scriptPath)) fs.unlinkSync(scriptPath); } catch {}
-    try {
-      if (prevHooksExists) {
-        fs.writeFileSync(hooksPath, prevHooksRaw, "utf8");
-      } else {
-        removeVenomPreToolHook(workspaceDir);
+  const nextCount = (existingRef?.count || 0) + 1;
+  workspaceHookRefCounts.set(absWs, { count: nextCount, prevHooksExists, prevHooksRaw });
+  let cleaned = false;
+  return {
+    ok: true,
+    cleanup: () => {
+      if (cleaned) return;
+      cleaned = true;
+      const cur = workspaceHookRefCounts.get(absWs);
+      if (!cur) return;
+      if (cur.count > 1) {
+        workspaceHookRefCounts.set(absWs, { ...cur, count: cur.count - 1 });
+        return;
       }
-    } catch {}
+      workspaceHookRefCounts.delete(absWs);
+      try { if (fs.existsSync(scriptPath)) fs.unlinkSync(scriptPath); } catch {}
+      try {
+        if (cur.prevHooksExists) {
+          fs.writeFileSync(hooksPath, cur.prevHooksRaw, "utf8");
+        } else {
+          removeVenomPreToolHook(absWs, true);
+        }
+      } catch {}
+    },
   };
 }
 
@@ -768,7 +803,7 @@ function runCmd(args, opts = {}) {
         timeout: opts.timeoutMs || 25000,
         maxBuffer: 12 * 1024 * 1024,
         cwd: opts.cwd && fs.existsSync(opts.cwd) ? opts.cwd : process.cwd(),
-        env: AGY_ENV,
+        env: opts.env || AGY_ENV,
       },
       (err, stdout, stderr) => {
         resolve({
@@ -1602,7 +1637,7 @@ function buildAgyArgs(body, prompt, outputFormat) {
   if (workspaceDir && fs.existsSync(workspaceDir)) {
     args.push("--add-dir", workspaceDir);
   }
-  return { args, workspaceDir, model, validMode, validEffort };
+  return { args, workspaceDir, model, validMode, validEffort, printTimeoutSec };
 }
 
 const server = http.createServer(async (req, res) => {
@@ -2273,7 +2308,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 400, { error: { message: "Empty prompt." } });
     }
 
-    const { args, workspaceDir, model, validMode, validEffort } = buildAgyArgs(body, prompt, "stream-json");
+    const { args, workspaceDir, model, validMode, validEffort, printTimeoutSec } = buildAgyArgs(body, prompt, "stream-json");
     const effectiveCwd = workspaceDir && fs.existsSync(workspaceDir) ? workspaceDir : process.cwd();
     const beforeSnap = snapshotWorkspace(effectiveCwd);
     const beforeImgSnap = snapshotImageFiles(effectiveCwd);
@@ -2312,9 +2347,15 @@ const server = http.createServer(async (req, res) => {
     let cleanupHook = () => {};
     const effectiveArgs = [...args];
     if (wantPreToolApproval) {
-      cleanupHook = installVenomPreToolHook(effectiveCwd, sessionId, reqPermMode);
-      if (!effectiveArgs.includes("--dangerously-skip-permissions")) {
-        effectiveArgs.push("--dangerously-skip-permissions");
+      const hookRes = installVenomPreToolHook(effectiveCwd, sessionId, reqPermMode);
+      cleanupHook = hookRes.cleanup;
+      if (hookRes.ok) {
+        if (!effectiveArgs.includes("--dangerously-skip-permissions")) {
+          effectiveArgs.push("--dangerously-skip-permissions");
+        }
+      } else {
+        const skipIdx = effectiveArgs.indexOf("--dangerously-skip-permissions");
+        if (skipIdx >= 0) effectiveArgs.splice(skipIdx, 1);
       }
     } else {
       removeVenomPreToolHook(effectiveCwd);
@@ -2323,9 +2364,10 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    const childEnv = { ...AGY_ENV, VENOM_SESSION_ID: sessionId };
     const child = spawn(AGY_BIN, effectiveArgs, {
       cwd: effectiveCwd,
-      env: AGY_ENV,
+      env: childEnv,
       stdio: ["ignore", "pipe", "pipe"],
       detached: true,
     });
@@ -2345,9 +2387,10 @@ const server = http.createServer(async (req, res) => {
     let deniedActions = [];
     let finalUsage = null;
 
+    const streamTimeoutMs = printTimeoutSec * 1000 + 15000;
     const timeoutTimer = setTimeout(() => {
       killProcessGroup(child);
-    }, 240000);
+    }, streamTimeoutMs);
 
     const handleLine = (rawLine) => {
       const line = stripAnsi(rawLine);
@@ -2528,10 +2571,31 @@ const server = http.createServer(async (req, res) => {
       // Safety net: if stream-json exited 0 with empty parsed text, retry once with plain --output-format text!
       if (code === 0 && !finalText) {
         console.log(`[Venom-AGY Bridge] stream-json produced empty text; retrying with --output-format text`);
-        const textArgs = buildAgyArgs(body, prompt, "text").args;
-        const fallbackRes = await runCmd(textArgs, { timeoutMs: 120000, cwd: effectiveCwd });
-        const fbOut = stripAnsi(fallbackRes.stdout || fallbackRes.stderr).trim();
-        if (fbOut) finalText = fbOut;
+        const textArgs = [...buildAgyArgs(body, prompt, "text").args];
+        const fbHook = wantPreToolApproval
+          ? installVenomPreToolHook(effectiveCwd, sessionId, reqPermMode)
+          : { ok: true, cleanup: () => {} };
+        if (wantPreToolApproval) {
+          if (fbHook.ok) {
+            if (!textArgs.includes("--dangerously-skip-permissions")) {
+              textArgs.push("--dangerously-skip-permissions");
+            }
+          } else {
+            const skipIdx = textArgs.indexOf("--dangerously-skip-permissions");
+            if (skipIdx >= 0) textArgs.splice(skipIdx, 1);
+          }
+        }
+        try {
+          const fallbackRes = await runCmd(textArgs, {
+            timeoutMs: Math.min(streamTimeoutMs, 120000),
+            cwd: effectiveCwd,
+            env: childEnv,
+          });
+          const fbOut = stripAnsi(fallbackRes.stdout || fallbackRes.stderr).trim();
+          if (fbOut) finalText = fbOut;
+        } finally {
+          fbHook.cleanup();
+        }
       }
 
       if (code !== 0 && looksUnauthenticated(errCombined + " " + finalText)) {
