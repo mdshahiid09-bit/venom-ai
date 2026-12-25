@@ -19,8 +19,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.ClickableText
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -446,6 +449,35 @@ private fun highlightCodeBlock(
 }
 
 @Composable
+private fun RichLinkOrLongPressText(
+    text: AnnotatedString,
+    style: TextStyle,
+    onUrlClick: (String) -> Unit,
+    onLongPress: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    var layoutResult by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+    Text(
+        text = text,
+        style = style,
+        onTextLayout = { layoutResult = it },
+        modifier = modifier.pointerInput(text, onLongPress) {
+            detectTapGestures(
+                onTap = { pos ->
+                    val layout = layoutResult ?: return@detectTapGestures
+                    val offset = layout.getOffsetForPosition(pos)
+                    text.getStringAnnotations(tag = "URL", start = offset, end = offset)
+                        .firstOrNull()?.item?.let(onUrlClick)
+                },
+                onLongPress = if (onLongPress != null) {
+                    { onLongPress() }
+                } else null
+            )
+        }
+    )
+}
+
+@Composable
 fun RichAgyMarkdownRenderer(
     markdown: String,
     citations: List<AgySourceCitation> = emptyList(),
@@ -453,6 +485,7 @@ fun RichAgyMarkdownRenderer(
     onRunCode: ((String) -> Unit)? = null,
     onApplyDiff: ((String) -> Unit)? = null,
     onFeedback: (String) -> Unit = {},
+    onLongPress: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val blocks = remember(markdown) { parseRichMarkdownBlocks(markdown) }
@@ -516,20 +549,15 @@ fun RichAgyMarkdownRenderer(
                         buildRichInlineAnnotatedString(block.text, resolvedCitations, primaryText, codeBg, codeText, accent)
                     }
                     val bodySize = if (isLongStructured) 15.sp else 14.5.sp
-                    @Suppress("DEPRECATION")
-                    ClickableText(
+                    RichLinkOrLongPressText(
                         text = annotated,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontSize = bodySize,
                             lineHeight = bodySize * 1.5f,
                             color = primaryText
                         ),
-                        onClick = { offset ->
-                            annotated.getStringAnnotations(tag = "URL", start = offset, end = offset)
-                                .firstOrNull()?.item?.let { url ->
-                                    openInCustomTabOrBrowser(context, url, tabColor)
-                                }
-                        }
+                        onUrlClick = { url -> openInCustomTabOrBrowser(context, url, tabColor) },
+                        onLongPress = onLongPress
                     )
                 }
 
@@ -585,19 +613,16 @@ fun RichAgyMarkdownRenderer(
                                         .clip(CircleShape)
                                         .background(VenomColors.CyanAccent)
                                 )
-                                @Suppress("DEPRECATION")
-                                ClickableText(
+                                RichLinkOrLongPressText(
                                     text = annotated,
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontSize = if (isLongStructured) 14.5.sp else 14.sp,
                                         lineHeight = 21.sp,
                                         color = primaryText
                                     ),
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { offset ->
-                                        annotated.getStringAnnotations(tag = "URL", start = offset, end = offset)
-                                            .firstOrNull()?.item?.let { openInCustomTabOrBrowser(context, it, tabColor) }
-                                    }
+                                    onUrlClick = { url -> openInCustomTabOrBrowser(context, url, tabColor) },
+                                    onLongPress = onLongPress,
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
@@ -635,18 +660,15 @@ fun RichAgyMarkdownRenderer(
                                 val titleAnnotated = remember(block.title, resolvedCitations, primaryText) {
                                     buildRichInlineAnnotatedString(block.title, resolvedCitations, primaryText, codeBg, codeText, accent)
                                 }
-                                @Suppress("DEPRECATION")
-                                ClickableText(
+                                RichLinkOrLongPressText(
                                     text = titleAnnotated,
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontSize = 14.5.sp,
                                         lineHeight = 21.sp,
                                         color = primaryText
                                     ),
-                                    onClick = { offset ->
-                                        titleAnnotated.getStringAnnotations(tag = "URL", start = offset, end = offset)
-                                            .firstOrNull()?.item?.let { openInCustomTabOrBrowser(context, it, tabColor) }
-                                    }
+                                    onUrlClick = { url -> openInCustomTabOrBrowser(context, url, tabColor) },
+                                    onLongPress = onLongPress
                                 )
                                 block.bodyLines.forEach { bLine ->
                                     val isSubBullet = mdBulletLineRegex.matches(bLine)
@@ -664,19 +686,16 @@ fun RichAgyMarkdownRenderer(
                                                     .background(VenomColors.CyanAccent.copy(alpha = 0.85f))
                                             )
                                         }
-                                        @Suppress("DEPRECATION")
-                                        ClickableText(
+                                        RichLinkOrLongPressText(
                                             text = lineAnn,
                                             style = MaterialTheme.typography.bodySmall.copy(
                                                 fontSize = 13.5.sp,
                                                 lineHeight = 20.sp,
                                                 color = VenomColors.TextSecondary
                                             ),
-                                            modifier = Modifier.weight(1f),
-                                            onClick = { offset ->
-                                                lineAnn.getStringAnnotations(tag = "URL", start = offset, end = offset)
-                                                    .firstOrNull()?.item?.let { openInCustomTabOrBrowser(context, it, tabColor) }
-                                            }
+                                            onUrlClick = { url -> openInCustomTabOrBrowser(context, url, tabColor) },
+                                            onLongPress = onLongPress,
+                                            modifier = Modifier.weight(1f)
                                         )
                                     }
                                 }
@@ -771,7 +790,7 @@ fun RichAgyMarkdownRenderer(
                                 var copiedCode by remember(block.content) { mutableStateOf(false) }
                                 LaunchedEffect(copiedCode) {
                                     if (copiedCode) {
-                                        kotlinx.coroutines.delay(1800L)
+                                        kotlinx.coroutines.delay(5000L)
                                         copiedCode = false
                                     }
                                 }

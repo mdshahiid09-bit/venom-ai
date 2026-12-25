@@ -796,6 +796,7 @@ fun AgyAdaptiveRichMarkdown(
     onRunCode: ((String) -> Unit)? = null,
     onApplyDiff: ((String) -> Unit)? = null,
     onFeedback: (String) -> Unit = {},
+    onLongPress: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     com.venomai.free.ui.components.RichAgyMarkdownRenderer(
@@ -805,6 +806,7 @@ fun AgyAdaptiveRichMarkdown(
         onRunCode = onRunCode,
         onApplyDiff = onApplyDiff,
         onFeedback = onFeedback,
+        onLongPress = onLongPress,
         modifier = modifier
     )
 }

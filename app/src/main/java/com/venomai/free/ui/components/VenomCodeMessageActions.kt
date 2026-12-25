@@ -1,35 +1,36 @@
 package com.venomai.free.ui.components
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,28 +41,76 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.venomai.free.R
 import com.venomai.free.ui.haptics.HapticStyle
 import com.venomai.free.ui.haptics.VenomHaptics
 import com.venomai.free.ui.theme.VenomColors
+import kotlinx.coroutines.delay
 
 /**
- * Sleek floating theme-matching glass popup shown on tap-and-hold (long-press)
- * of both User and AI messages. ZERO triangle shapes, crisp vector icons, subtle
- * dimmed backdrop, and exact 5 real actions: Copy, Regenerate, Edit, Share, Delete.
+ * Subtle mini Copy button with smooth 5-second emerald green checkmark confirmation.
  */
 @Composable
-fun VenomCodeFloatingMessageMenuDialog(
+fun VenomCodeMiniCopyButton(
+    onCopy: () -> Unit,
+    contentDescription: String = "Copy message",
+    iconSize: Dp = 14.dp,
+    modifier: Modifier = Modifier
+) {
+    val view = LocalView.current
+    val haptic = LocalHapticFeedback.current
+    var copied by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(5000L)
+            copied = false
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .clickable {
+                VenomHaptics.perform(view, HapticStyle.TICK)
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCopy()
+                copied = true
+            }
+            .padding(4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Crossfade(
+            targetState = copied,
+            animationSpec = tween(durationMillis = 200),
+            label = "miniCopyTick"
+        ) { isCopied ->
+            Icon(
+                painter = painterResource(id = if (isCopied) R.drawable.ic_check else R.drawable.ic_copy),
+                contentDescription = if (isCopied) "Copied" else contentDescription,
+                tint = if (isCopied) VenomColors.EmeraldAccent else VenomColors.TextMuted,
+                modifier = Modifier.size(iconSize)
+            )
+        }
+    }
+}
+
+/**
+ * Sleek rounded ModalBottomSheet shown on tap-and-hold (long-press) of both User and AI messages.
+ * ZERO triangle shapes, crisp vector icons, large tap targets, and exact 5 real actions:
+ * Copy, Regenerate, Edit, Share, Delete (red accent).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VenomCodeMessageActionsSheet(
     messagePreview: String,
     isUser: Boolean,
     onDismiss: () -> Unit,
@@ -73,19 +122,7 @@ fun VenomCodeFloatingMessageMenuDialog(
 ) {
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
-    var appeared by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { appeared = true }
-
-    val scale by animateFloatAsState(
-        targetValue = if (appeared) 1f else 0.92f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
-        label = "floatingMsgMenuScale"
-    )
-    val alpha by animateFloatAsState(
-        targetValue = if (appeared) 1f else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label = "floatingMsgMenuAlpha"
-    )
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val triggerAction: (() -> Unit) -> Unit = { action ->
         VenomHaptics.perform(view, HapticStyle.TICK)
@@ -94,150 +131,131 @@ fun VenomCodeFloatingMessageMenuDialog(
         action()
     }
 
-    Dialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        sheetState = sheetState,
+        containerColor = VenomColors.MidnightSurface,
+        contentColor = VenomColors.TextPrimary,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 10.dp, bottom = 6.dp)
+                    .size(width = 38.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(VenomColors.GlassBorderSubtle)
+            )
+        }
     ) {
-        Box(
+        Column(
             modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = (if (VenomColors.isDarkMode) 0.56f else 0.34f) * alpha))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss
-                )
-                .padding(horizontal = 24.dp),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(
+            val snippet = messagePreview.trim().replace("\n", " ").take(84)
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 310.dp)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        this.alpha = alpha
-                    }
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(VenomColors.MidnightSurface.copy(alpha = 0.96f))
-                    .border(1.dp, VenomColors.GlassBorder, RoundedCornerShape(24.dp))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {}
-                    )
-                    .padding(vertical = 10.dp)
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Optional subtle message snippet header for clear visual anchoring
-                val snippet = messagePreview.trim().replace("\n", " ").take(72)
-                if (snippet.isNotBlank()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(if (isUser) VenomColors.CyanAccent else VenomColors.VioletAccent)
-                        )
-                        Text(
-                            text = snippet,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = VenomColors.TextMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    HorizontalDivider(
-                        color = VenomColors.GlassBorderSubtle,
-                        modifier = Modifier.padding(vertical = 4.dp)
-                    )
-                }
-
-                FloatingMenuOptionRow(
-                    iconRes = R.drawable.ic_copy,
-                    label = "Copy",
-                    tint = VenomColors.TextPrimary,
-                    iconBg = VenomColors.CyanAccent.copy(alpha = 0.14f),
-                    iconTint = VenomColors.CyanAccent,
-                    onClick = { triggerAction(onCopy) }
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(if (isUser) VenomColors.CyanAccent else VenomColors.VioletAccent)
                 )
-                FloatingMenuOptionRow(
-                    iconRes = R.drawable.ic_refresh,
-                    label = "Regenerate",
-                    tint = VenomColors.TextPrimary,
-                    iconBg = VenomColors.VioletAccent.copy(alpha = 0.14f),
-                    iconTint = VenomColors.VioletAccent,
-                    onClick = { triggerAction(onRegenerate) }
-                )
-                FloatingMenuOptionRow(
-                    iconRes = R.drawable.ic_document,
-                    label = "Edit",
-                    tint = VenomColors.TextPrimary,
-                    iconBg = VenomColors.EmeraldAccent.copy(alpha = 0.14f),
-                    iconTint = VenomColors.EmeraldAccent,
-                    onClick = { triggerAction(onEdit) }
-                )
-                FloatingMenuOptionRow(
-                    iconRes = R.drawable.ic_share,
-                    label = "Share",
-                    tint = VenomColors.TextPrimary,
-                    iconBg = VenomColors.CyanAccent.copy(alpha = 0.12f),
-                    iconTint = VenomColors.CyanAccent,
-                    onClick = { triggerAction(onShare) }
-                )
-                HorizontalDivider(
-                    color = VenomColors.GlassBorderSubtle,
-                    modifier = Modifier.padding(vertical = 4.dp, horizontal = 14.dp)
-                )
-                FloatingMenuOptionRow(
-                    iconRes = R.drawable.ic_trash,
-                    label = "Delete",
-                    tint = VenomColors.CrimsonAccent,
-                    iconBg = VenomColors.CrimsonAccent.copy(alpha = 0.14f),
-                    iconTint = VenomColors.CrimsonAccent,
-                    onClick = { triggerAction(onDelete) }
+                Text(
+                    text = snippet.ifBlank { if (isUser) "Your message" else "Venom Code reply" },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = VenomColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
             }
+
+            SheetActionRow(
+                iconRes = R.drawable.ic_copy,
+                label = "Copy",
+                tint = VenomColors.TextPrimary,
+                accent = VenomColors.CyanAccent,
+                onClick = { triggerAction(onCopy) }
+            )
+            SheetActionRow(
+                iconRes = R.drawable.ic_refresh,
+                label = "Regenerate",
+                tint = VenomColors.TextPrimary,
+                accent = VenomColors.VioletAccent,
+                onClick = { triggerAction(onRegenerate) }
+            )
+            SheetActionRow(
+                iconRes = R.drawable.ic_document,
+                label = "Edit",
+                tint = VenomColors.TextPrimary,
+                accent = VenomColors.EmeraldAccent,
+                onClick = { triggerAction(onEdit) }
+            )
+            SheetActionRow(
+                iconRes = R.drawable.ic_share,
+                label = "Share",
+                tint = VenomColors.TextPrimary,
+                accent = VenomColors.CyanAccent,
+                onClick = { triggerAction(onShare) }
+            )
+
+            HorizontalDivider(
+                color = VenomColors.GlassBorderSubtle,
+                modifier = Modifier.padding(vertical = 2.dp)
+            )
+
+            SheetActionRow(
+                iconRes = R.drawable.ic_trash,
+                label = "Delete",
+                tint = VenomColors.CrimsonAccent,
+                accent = VenomColors.CrimsonAccent,
+                onClick = { triggerAction(onDelete) }
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }
 
 @Composable
-private fun FloatingMenuOptionRow(
+private fun SheetActionRow(
     @DrawableRes iconRes: Int,
     label: String,
     tint: Color,
-    iconBg: Color,
-    iconTint: Color,
+    accent: Color,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(VenomColors.GlassFillStrong)
+            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(32.dp)
+                .size(34.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(iconBg),
+                .background(accent.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 painter = painterResource(id = iconRes),
                 contentDescription = label,
-                tint = iconTint,
-                modifier = Modifier.size(16.dp)
+                tint = accent,
+                modifier = Modifier.size(17.dp)
             )
         }
         Text(
@@ -247,7 +265,6 @@ private fun FloatingMenuOptionRow(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f)
         )
-        Spacer(modifier = Modifier.size(2.dp))
     }
 }
 

@@ -2578,13 +2578,10 @@ private fun TaskMessageItem(
                 if (msg.workedDurationSec > 0) {
                     AgyWorkedDurationLabel(durationSec = msg.workedDurationSec)
                 }
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_copy),
+                com.venomai.free.ui.components.VenomCodeMiniCopyButton(
+                    onCopy = onCopy,
                     contentDescription = "Copy reply",
-                    tint = TasksUiTokens.TextMuted,
-                    modifier = Modifier
-                        .size(14.dp)
-                        .clickable(onClick = onCopy)
+                    iconSize = 14.dp
                 )
             }
         }
@@ -2635,6 +2632,7 @@ private fun TaskMessageItem(
             var showLongPressMenu by remember { mutableStateOf(false) }
             var longPressBounce by remember { mutableStateOf(false) }
             val msgHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+            val msgView = androidx.compose.ui.platform.LocalView.current
             LaunchedEffect(longPressBounce) {
                 if (longPressBounce) {
                     kotlinx.coroutines.delay(110L)
@@ -2659,6 +2657,7 @@ private fun TaskMessageItem(
             }
             val triggerLongPress: () -> Unit = {
                 msgHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                msgView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                 longPressBounce = true
                 showLongPressMenu = true
             }
@@ -2702,7 +2701,8 @@ private fun TaskMessageItem(
                             webSearchEnabled = webSearchEnabled,
                             onRunCode = onRunCode,
                             onApplyDiff = onApplyDiff,
-                            onFeedback = onFeedback
+                            onFeedback = onFeedback,
+                            onLongPress = triggerLongPress
                         )
                     } else {
                         Text(
@@ -2735,7 +2735,7 @@ private fun TaskMessageItem(
                 }
             }
             if (showLongPressMenu) {
-                com.venomai.free.ui.components.VenomCodeFloatingMessageMenuDialog(
+                com.venomai.free.ui.components.VenomCodeMessageActionsSheet(
                     messagePreview = msg.text.ifBlank { msg.artifacts.firstOrNull()?.displayName.orEmpty() },
                     isUser = isUser,
                     onDismiss = { showLongPressMenu = false },
@@ -2759,13 +2759,10 @@ private fun TaskMessageItem(
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     color = TasksUiTokens.TextMuted
                 )
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_copy),
+                com.venomai.free.ui.components.VenomCodeMiniCopyButton(
+                    onCopy = onCopy,
                     contentDescription = "Copy message",
-                    tint = TasksUiTokens.TextMuted,
-                    modifier = Modifier
-                        .size(13.dp)
-                        .clickable(onClick = onCopy)
+                    iconSize = 13.dp
                 )
             }
         }
