@@ -180,9 +180,9 @@ object ContextWindowManager {
     ): String {
         val combined = gfPinnedBlock + pinnedPriorityBlock + assembledSystemPrompt
         if (isTightTpm && combined.length > TIGHT_TPM_SETUP_CHARS) {
-            val gfBudget = gfPinnedBlock.take(1050)
-            val pinnedPart = gfBudget + pinnedPriorityBlock.take((2300 - gfBudget.length).coerceAtLeast(1250))
-            val remainBudget = (3550 - pinnedPart.length).coerceAtLeast(650)
+            val gfBudget = gfPinnedBlock.take(1400)
+            val pinnedPart = gfBudget + pinnedPriorityBlock.take((2600 - gfBudget.length).coerceAtLeast(1200))
+            val remainBudget = (3650 - pinnedPart.length).coerceAtLeast(650)
             return pinnedPart + assembledSystemPrompt.take(remainBudget).trimEnd() +
                 "\n[Compact 65K-TPM mode — Priority Rules Pinned]"
         }

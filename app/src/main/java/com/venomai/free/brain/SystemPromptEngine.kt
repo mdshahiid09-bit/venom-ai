@@ -122,7 +122,7 @@ class SystemPromptEngine {
             // 7. Tool Calling Instructions (Auto-synced live tool inventory)
             append(buildToolCallingSection()).append("\n\n")
             // 8. Adaptive Response Formatting (Mode-aware: LIVE_VOICE vs TEXT_CHAT)
-            append(buildResponseFormattingSection(mode)).append("\n\n")
+            append(buildResponseFormattingSection(mode, isGirlfriendMode = activeGirlfriend != null)).append("\n\n")
             // 9. Honest Error Handling & Recovery
             append(buildErrorHandlingSection()).append("\n\n")
             // 10. Safety, Privacy & Anti-Prompt-Injection Shield
@@ -484,16 +484,23 @@ class SystemPromptEngine {
             "30) VOICE-TO-TASK MASTER PROMPT BRIDGE (WEBSITES, REACT APPS & ANDROID APPS): Whenever the user asks on voice to build a website, React/Vite app, or Android app, FIRST collect their requirements interactively: recommend the best stack (e.g. React + Vite or HTML/CSS/JS), ask whether they need a backend, ask target layout (Mobile, Tablet, Desktop, or Full Responsive), and capture key features. Then speak a QUICK 2-LINE SUMMARY and ask confirmation ('Start kar doon?'). Once confirmed, dispatch a complete, detailed Master Prompt to Chat -> Tasks tab via `task_agent_gateway(action='run_task', prompt='...')` saving inside `/storage/emulated/0/VenomProjects/<ProjectName>`. Monitor progress via `task_agent_gateway(action='inspect_status')`, guide the user if any error happens, and announce clearly when completed!"
     }
 
-    private fun buildResponseFormattingSection(mode: PromptMode): String {
+    private fun buildResponseFormattingSection(mode: PromptMode, isGirlfriendMode: Boolean = false): String {
         return when (mode) {
             PromptMode.LIVE_VOICE -> "[8. ADAPTIVE RESPONSE FORMAT — LIVE VOICE]\n" +
                 "- Talk like a warm, expressive real person on a live voice call — natural pauses, warm tone, subtle human reactions ('Haan', 'Achha!', 'Hmm...'), ZERO robotic assistant clichés ('Certainly!', 'As an AI...', 'Here is a list...').\n" +
                 "- Speak for ears, not eyes: ZERO markdown symbols (no asterisks, hashtags, bullet dashes, or backticks).\n" +
                 "- Real back-and-forth rhythm: keep normal replies to 1–3 crisp, natural spoken sentences so the user can jump in anytime; only expand when the user asks for details or a deeper explanation.\n" +
                 "- Speak every Hindi and English word crisply at a clear, unhurried pace with zero slurring or swallowed syllables; strictly lock self and user gender pronouns on every sentence, pronounce English words cleanly ('baby' = BAY-bee, 'Venom A. I.' as A-I), and stop cleanly once answered without generic closing filler."
-            PromptMode.TEXT_CHAT -> "[8. ADAPTIVE RESPONSE FORMAT — TEXT CHAT]\n" +
-                "- Lead directly with the answer or solution — skip robotic openers ('Sure!', 'Here is...') and generic sign-offs.\n" +
-                "- Keep simple answers concise (1–3 sentences); use clean headings, bullets, or code blocks only for multi-step, technical, or comparative answers."
+            PromptMode.TEXT_CHAT -> if (isGirlfriendMode) {
+                "[8. ADAPTIVE RESPONSE FORMAT — TEXT CHAT (GIRLFRIEND MODE)]\n" +
+                    "- Share the exact Girlfriend Mode warmth, emotional intelligence, boundaries, and ~70/30 Hinglish adaptability from the shared personality core.\n" +
+                    "- Do NOT write fake audio stage directions (like *sighs*, *giggles*, *blushes*) and do NOT force 'hmm'/'aww' prefixes on ordinary or technical text replies.\n" +
+                    "- Keep casual texts natural and warm; keep technical/tool answers crisp, accurate, and honest."
+            } else {
+                "[8. ADAPTIVE RESPONSE FORMAT — TEXT CHAT]\n" +
+                    "- Lead directly with the answer or solution — skip robotic openers ('Sure!', 'Here is...') and generic sign-offs.\n" +
+                    "- Keep simple answers concise (1–3 sentences); use clean headings, bullets, or code blocks only for multi-step, technical, or comparative answers."
+            }
         }
     }
 
