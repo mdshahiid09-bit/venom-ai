@@ -141,101 +141,28 @@ fun TaskArtifactPreviewDialog(
                 }.getOrNull()
             }
 
-            Box(
+            // Strict 3-band Column wrapped in system bar safe insets:
+            // [Top Bar] -> [Box(weight(1f)) Fit zoomable image] -> [Bottom Action Bar above nav bar]
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color(0xFF05070B))
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
                     .onSizeChanged { containerSize = it }
             ) {
-                // Full-screen pinch/double-tap zoom + pan clamped + swipe-down dismiss image surface
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(Unit) {
-                            detectTapGestures(
-                                onTap = { showControls = !showControls },
-                                onDoubleTap = {
-                                    if (scale > 1.05f) {
-                                        scale = 1f
-                                        offsetX = 0f
-                                        offsetY = 0f
-                                    } else {
-                                        scale = 2.5f
-                                    }
-                                }
-                            )
-                        }
-                        .pointerInput(Unit) {
-                            detectTransformGestures { _, pan, zoom, _ ->
-                                val nextScale = (scale * zoom).coerceIn(1f, 5f)
-                                scale = nextScale
-                                if (nextScale > 1.01f) {
-                                    val maxX = (containerSize.width * (nextScale - 1f)) / 2f
-                                    val maxY = (containerSize.height * (nextScale - 1f)) / 2f
-                                    offsetX = (offsetX + pan.x).coerceIn(-maxX, maxX)
-                                    offsetY = (offsetY + pan.y).coerceIn(-maxY, maxY)
-                                    dismissDragY = 0f
-                                } else {
-                                    offsetX = 0f
-                                    offsetY = 0f
-                                }
-                            }
-                        }
-                        .pointerInput(scale) {
-                            if (scale <= 1.02f) {
-                                detectVerticalDragGestures(
-                                    onDragEnd = {
-                                        if (dismissDragY > 180f) {
-                                            onDismiss()
-                                        }
-                                        dismissDragY = 0f
-                                    },
-                                    onDragCancel = { dismissDragY = 0f },
-                                    onVerticalDrag = { _, dragAmount ->
-                                        dismissDragY = (dismissDragY + dragAmount).coerceAtLeast(0f)
-                                    }
-                                )
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (bmp != null) {
-                        Image(
-                            bitmap = bmp,
-                            contentDescription = artifact.displayName,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    scaleX = scale
-                                    scaleY = scale
-                                    translationX = offsetX
-                                    translationY = offsetY + dismissDragY
-                                    alpha = (1f - (dismissDragY / 700f)).coerceIn(0.45f, 1f)
-                                }
-                        )
-                    } else {
-                        Text(
-                            text = "Image preview unavailable.",
-                            color = Color(0xA6FFFFFF),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                }
-
-                // Floating Top Bar (statusBarsPadding safe-area)
+                // Top Bar (never bleeds behind status bar)
                 AnimatedVisibility(
                     visible = showControls,
                     enter = fadeIn(),
-                    exit = fadeOut(),
-                    modifier = Modifier.align(Alignment.TopCenter)
+                    exit = fadeOut()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0x9905070B))
-                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                            .statusBarsPadding()
+                            .background(Color(0xCC0A0F1A))
+                            .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp))
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -314,20 +241,95 @@ fun TaskArtifactPreviewDialog(
                     }
                 }
 
-                // Floating Bottom Bar: 5 Image Studio Tools (Edit, Markup, Resize, Remove, Regenerate)
+                // Middle zoomable/pannable Fit image viewport (guaranteed visible between top & bottom bars)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onTap = { showControls = !showControls },
+                                onDoubleTap = {
+                                    if (scale > 1.05f) {
+                                        scale = 1f
+                                        offsetX = 0f
+                                        offsetY = 0f
+                                    } else {
+                                        scale = 2.5f
+                                    }
+                                }
+                            )
+                        }
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val nextScale = (scale * zoom).coerceIn(1f, 5f)
+                                scale = nextScale
+                                if (nextScale > 1.01f) {
+                                    val maxX = (containerSize.width * (nextScale - 1f)) / 2f
+                                    val maxY = (containerSize.height * (nextScale - 1f)) / 2f
+                                    offsetX = (offsetX + pan.x).coerceIn(-maxX, maxX)
+                                    offsetY = (offsetY + pan.y).coerceIn(-maxY, maxY)
+                                    dismissDragY = 0f
+                                } else {
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                }
+                            }
+                        }
+                        .pointerInput(scale) {
+                            if (scale <= 1.02f) {
+                                detectVerticalDragGestures(
+                                    onDragEnd = {
+                                        if (dismissDragY > 180f) {
+                                            onDismiss()
+                                        }
+                                        dismissDragY = 0f
+                                    },
+                                    onDragCancel = { dismissDragY = 0f },
+                                    onVerticalDrag = { _, dragAmount ->
+                                        dismissDragY = (dismissDragY + dragAmount).coerceAtLeast(0f)
+                                    }
+                                )
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = artifact.displayName,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 6.dp, vertical = 6.dp)
+                                .graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                    translationX = offsetX
+                                    translationY = offsetY + dismissDragY
+                                    alpha = (1f - (dismissDragY / 700f)).coerceIn(0.45f, 1f)
+                                }
+                        )
+                    } else {
+                        Text(
+                            text = "Image preview unavailable.",
+                            color = Color(0xA6FFFFFF),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+
+                // Bottom Action Bar (strictly above gesture bar & 3-button navigation bar)
                 AnimatedVisibility(
                     visible = showControls,
                     enter = fadeIn(),
-                    exit = fadeOut(),
-                    modifier = Modifier.align(Alignment.BottomCenter)
+                    exit = fadeOut()
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xE005070B))
-                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                            .navigationBarsPadding()
-                            .imePadding()
+                            .background(Color(0xE60A0F1A))
+                            .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                             .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -382,7 +384,7 @@ fun TaskArtifactPreviewDialog(
                                 }
                             }
                         }
-                        // 5-tool row (fully visible above gesture bar & 3-button nav bar)
+                        // 5-tool row (completely visible above navigation bar)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

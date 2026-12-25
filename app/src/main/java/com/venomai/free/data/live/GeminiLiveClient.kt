@@ -60,6 +60,7 @@ class GeminiLiveClient(
         fun onGenerationComplete(sessionId: Long, responseId: String?) {}
         fun onToolCallCancellation(sessionId: Long, canceledIds: List<String>) {}
         fun onVoiceIdentityResetRequested(utterance: String) {}
+        fun onGoAwayReconnectRequested(timeLeft: String?) {}
         fun onInterrupted(sessionId: Long, responseId: String?)
         fun onTurnComplete(sessionId: Long, responseId: String?)
         fun onDisconnected(code: Int, reason: String)
@@ -91,6 +92,9 @@ class GeminiLiveClient(
     @Volatile private var lastInteractionStatus: String? = null
     @Volatile private var lastVocalCueIdForTurn: String? = null
     @Volatile private var lastVocalCueTurnId: Long = -1L
+    @Volatile private var lastAntiRepeatTurnId: Long = -1L
+    @Volatile private var activeGirlfriendModeEnabled: Boolean = false
+    private val vocalReactionTracker = com.venomai.free.brain.VocalReactionTracker()
     @Volatile private var lastVoiceResetRequestedAtMs: Long = 0L
     private val currentTurnUserTranscript = StringBuilder()
     private val interruptGuard = LiveInterruptGuard()
@@ -144,6 +148,9 @@ class GeminiLiveClient(
         lastInteractionStatus = null
         activeModelId = VenomPresets.normalizeCustomModelId(settings.modelId)
             .ifBlank { DEFAULT_STABLE_LIVE_MODEL }
+        activeGirlfriendModeEnabled = girlfriendMode.enabled
+        lastAntiRepeatTurnId = -1L
+        vocalReactionTracker.reset()
         isExplicitClose.set(false)
         isSetupCompleted.set(false)
         connectStartMs = System.currentTimeMillis()
@@ -222,7 +229,7 @@ class GeminiLiveClient(
         val assembledSystemPrompt = promptEngine.assemble(
             settings = settings,
             memories = memories,
-            recentContext = recentContext,
+            recentContext = com.venomai.free.brain.ContextWindowManager.compactLiveConversationTurns(recentContext, isTightTpm = isTightTpm),
             mode = PromptMode.LIVE_VOICE,
             userProfile = userProfile,
             customInstructions = customInstructions,
@@ -289,15 +296,19 @@ class GeminiLiveClient(
         } else {
             ""
         }
-        val combinedPrompt = gfPinnedBlock + pinnedPriorityBlock + assembledSystemPrompt
-        val fullSystemPrompt = if (isTightTpm && combinedPrompt.length > 3600) {
-            val gfBudget = gfPinnedBlock.take(1050)
-            val pinnedPart = gfBudget + pinnedPriorityBlock.take((2300 - gfBudget.length).coerceAtLeast(1250))
-            val remainBudget = (3550 - pinnedPart.length).coerceAtLeast(650)
-            pinnedPart + assembledSystemPrompt.take(remainBudget).trimEnd() + "\n[Compact 65K-TPM mode — Priority Rules Pinned]"
-        } else {
-            combinedPrompt
-        }
+        com.venomai.free.brain.ContextWindowManager.prepareSessionResumptionContext(settings.apiKey, cleanModelId)
+        val savedResumeForPrompt = com.venomai.free.brain.ContextWindowManager.getValidSessionResumptionHandle()
+        val persistedSummaryHint = if (savedResumeForPrompt.isNullOrBlank()) {
+            com.venomai.free.brain.ContextWindowManager.getSavedSummary()
+                .takeIf { it.isNotBlank() }
+                ?.let { "\n[Earlier Session Summary]: $it\n" }.orEmpty()
+        } else ""
+        val fullSystemPrompt = com.venomai.free.brain.ContextWindowManager.assembleSetupPrompt(
+            gfPinnedBlock = gfPinnedBlock,
+            pinnedPriorityBlock = pinnedPriorityBlock + persistedSummaryHint,
+            assembledSystemPrompt = assembledSystemPrompt,
+            isTightTpm = isTightTpm
+        )
 
         val payload = buildJsonObject {
             put("setup", buildJsonObject {
@@ -352,9 +363,13 @@ class GeminiLiveClient(
                             } else {
                                 "NEVER switch away from ${activeSelectedLanguage} unless the user changes the language setting. "
                             }) +
-                            "If you hear lone foreign/noise words like 'qué', 'aló', 'gracias', or room chatter, stay completely silent. CRITICAL FEMALE GRAMMAR LOCK: You are ALWAYS female. In Hindi/Hinglish ALWAYS use ONLY feminine self-verbs: kar sakti hoon, karti hoon, kar rahi hoon, bol rahi hoon, dekh rahi hoon, sun rahi hoon, bata sakti hoon, samajh gayi, meri. Example: ALWAYS say Main aapki kya madad kar sakti hoon? — NEVER say kar sakta hoon, karta hoon, kar raha hoon, or samajh gaya! INDIAN PLACE-NAME PRONUNCIATION (STRICT): Pronounce every Indian state, district, and town cleanly using exact syllable stress — Bihar = bi-HAAR (बिहार, NEVER Bahar), Forbesganj = FORBS-ganj (फ़ोर्ब्सगंज, NEVER fobganj), Araria = a-RA-ri-ya (अररिया), Patna = PAT-na (पटना), Purnia = PUR-ni-ya (पूर्णिया), Katihar = ka-ti-HAAR (कटिहार), Kishanganj = ki-shan-GANJ (किशनगंज), Supaul = su-PAUL (सुपौल), Darbhanga = dar-BHAN-ga (दरभंगा), Bhagalpur = bha-gal-PUR (भागलपुर), Muzaffarpur = mu-zaf-far-PUR (मुज़फ्फरपुर), and clearly articulate all Indian -ganj/-pur/-garh/-nagar/-abad town endings. INSTANT WEATHER RULE: For weather questions (like Aaj ka mausam kaisa hai?), call the weather/location tool immediately and speak temperature + condition right away in 1 crisp female Hinglish sentence with ZERO filler delay." +
+                            "If you hear lone foreign/noise words like 'qué', 'aló', 'gracias', or room chatter, stay completely silent. CRITICAL FEMALE GRAMMAR LOCK: You are ALWAYS female. In Hindi/Hinglish ALWAYS use ONLY feminine self-verbs: kar sakti hoon, karti hoon, kar rahi hoon, bol rahi hoon, dekh rahi hoon, sun rahi hoon, bata sakti hoon, samajh gayi, meri. Example: ALWAYS say Main aapki kya madad kar sakti hoon? — NEVER say kar sakta hoon, karta hoon, kar raha hoon, or samajh gaya! INDIAN PLACE-NAME PRONUNCIATION (STRICT): Pronounce every Indian state, district, and town cleanly using exact syllable stress — Bihar = bi-HAAR (बिहार, NEVER Bahar), Forbesganj = FORBS-ganj (फ़ोर्ब्सगंज, NEVER fobganj), Araria = a-RA-ri-ya (अररिया), Patna = PAT-na (पटना), Purnia = PUR-ni-ya (पूर्णिया), Katihar = ka-ti-HAAR (कटिहार), Kishanganj = ki-shan-GANJ (किशनगंज), Supaul = su-PAUL (सुपौल), Darbhanga = dar-BHAN-ga (दरभंगा), Bhagalpur = bha-gal-PUR (भागलपुर), Muzaffarpur = mu-zaf-far-PUR (मुज़फ्फरपुर), and clearly articulate all Indian -ganj/-pur/-garh/-nagar/-abad town endings. INSTANT WEATHER RULE: For weather questions (like Aaj ka mausam kaisa hai?), call the weather/location tool immediately and speak temperature + condition right away in 1 crisp female Hinglish sentence." +
                             VoiceIdentityShieldPolicy.buildImmutableVoiceLockDirective(safeVoiceName, girlfriendMode.enabled)
-                        add(buildJsonObject { put("text", fullSystemPrompt + sessionClockAnchor + keyboardLiveRuleAnchor + com.venomai.free.guardian.HomeGuardianPolicy.SYSTEM_PROMPT_BLOCK + finalLanguageLockAnchor) })
+                        val assembledFinalSystemInstruction = appendGirlfriendFinalAnchor(
+                            baseSystemInstruction = fullSystemPrompt + sessionClockAnchor + keyboardLiveRuleAnchor + com.venomai.free.guardian.HomeGuardianPolicy.SYSTEM_PROMPT_BLOCK + finalLanguageLockAnchor,
+                            girlfriendEnabled = girlfriendMode.enabled
+                        )
+                        add(buildJsonObject { put("text", assembledFinalSystemInstruction) })
                     })
                 })
                 val requiresNonBlockingTools = LiveModelCapabilities.requiresNonBlockingTools(
@@ -404,11 +419,20 @@ class GeminiLiveClient(
                     compatSetupMode = compatSetupMode,
                     isTightTpm = isTightTpm
                 )?.let { compression ->
+                    com.venomai.free.brain.ContextWindowManager.updateTriggerTokenBudget(compression.triggerTokens)
                     put("contextWindowCompression", buildJsonObject {
                         put("triggerTokens", compression.triggerTokens.toString())
                         put("slidingWindow", buildJsonObject {
                             put("targetTokens", compression.targetTokens.toString())
                         })
+                    })
+                }
+                if (!compatSetupMode) {
+                    val savedResumeHandle = com.venomai.free.brain.ContextWindowManager.getValidSessionResumptionHandle()
+                    put("sessionResumption", buildJsonObject {
+                        if (!savedResumeHandle.isNullOrBlank()) {
+                            put("handle", savedResumeHandle)
+                        }
                     })
                 }
                 put("realtimeInputConfig", buildJsonObject {
@@ -452,7 +476,7 @@ class GeminiLiveClient(
                     add(buildJsonObject {
                         put("id", id)
                         put("name", name)
-                        put("response", buildJsonObject { put("result", resultText) })
+                        put("response", buildJsonObject { put("result", com.venomai.free.brain.ContextWindowManager.truncateToolResult(resultText, name)) })
                     })
                 })
             })
@@ -712,6 +736,29 @@ class GeminiLiveClient(
                 return
             }
 
+            root["sessionResumptionUpdate"]?.jsonObject?.let { sr ->
+                val resumable = sr["resumable"]?.jsonPrimitive?.booleanOrNull ?: false
+                val newHandle = sr["newHandle"]?.jsonPrimitive?.contentOrNull
+                if (resumable && !newHandle.isNullOrBlank()) {
+                    com.venomai.free.brain.ContextWindowManager.saveSessionResumptionHandle(newHandle)
+                }
+            }
+
+            root["goAway"]?.jsonObject?.let { ga ->
+                val timeLeft = ga["timeLeft"]?.jsonPrimitive?.contentOrNull
+                Log.w("GeminiLiveClient", "Server GoAway received (timeLeft=$timeLeft)")
+                listener.onGoAwayReconnectRequested(timeLeft)
+            }
+
+            root["usageMetadata"]?.jsonObject?.let { um ->
+                val total = um["totalTokenCount"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+                val promptTok = um["promptTokenCount"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+                val respTok = um["responseTokenCount"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+                if (total > 0) {
+                    com.venomai.free.brain.ContextWindowManager.recordServerUsageMetadata(total, promptTok, respTok)
+                }
+            }
+
             root["toolCallCancellation"]?.jsonObject?.get("ids")?.jsonArray?.let { idsArr ->
                 val canceled = interruptGuard.onToolCallCancellation(
                     idsArr.mapNotNull { it.jsonPrimitive.contentOrNull }
@@ -802,6 +849,15 @@ class GeminiLiveClient(
                                 injectSilentContext(directive)
                             }
                         }
+                    if (activeGirlfriendModeEnabled) {
+                        val turnNow = currentTurnId.get()
+                        if (lastAntiRepeatTurnId != turnNow) {
+                            vocalReactionTracker.buildAvoidRepeatDirective()?.let { antiRepeatDirective ->
+                                lastAntiRepeatTurnId = turnNow
+                                injectSilentContext(antiRepeatDirective)
+                            }
+                        }
+                    }
                     if (wasInterruptedTurn &&
                         LiveInterruptGuard.isStandaloneStopUtterance(combinedUtterance) &&
                         interruptGuard.claimStopAckTurn(nowMs)
@@ -823,6 +879,9 @@ class GeminiLiveClient(
                         Log.d("GeminiLiveClient", "NoiseTranscriptFilter suppressed foreign noise reply: '$txt'")
                     }
                     if (!activeNoiseTurnSuppressed) {
+                        if (activeGirlfriendModeEnabled) {
+                            vocalReactionTracker.recordFromAssistantText(txt)
+                        }
                         listener.onOutputTranscription(txt)
                     }
                 }
@@ -1050,6 +1109,35 @@ class GeminiLiveClient(
                         })
                     })
                     put("required", buildJsonArray { })
+                })
+            },
+            buildJsonObject {
+                put("name", "send_whatsapp_ai_voice_note")
+                put("description", "Record and send a real WhatsApp audio voice note by holding the mic button, locking, and speaking with Venom AI own voice (NOT text).")
+                put("parameters", buildJsonObject {
+                    put("type", "OBJECT")
+                    put("properties", buildJsonObject {
+                        put("recipient", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Contact name or phone number")
+                        })
+                        put("spoken_script", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Natural concise message Venom AI will speak into the WhatsApp voice note")
+                        })
+                        put("tone", buildJsonObject {
+                            put("type", "STRING")
+                            put("description", "Optional tone: Auto Active, Contact-Aware, or explicit tone")
+                        })
+                        put("direct_send", buildJsonObject {
+                            put("type", "BOOLEAN")
+                            put("description", "true when user explicitly says turant/direct/seedha bhej do")
+                        })
+                    })
+                    put("required", buildJsonArray {
+                        add(JsonPrimitive("recipient"))
+                        add(JsonPrimitive("spoken_script"))
+                    })
                 })
             },
             buildJsonObject {
@@ -2357,7 +2445,7 @@ class GeminiLiveClient(
                         add(buildJsonObject {
                             put("id", id)
                             put("name", name)
-                            put("response", buildJsonObject { put("result", resultText) })
+                            put("response", buildJsonObject { put("result", com.venomai.free.brain.ContextWindowManager.truncateToolResult(resultText, name)) })
                         })
                     }
                 })
@@ -2382,7 +2470,7 @@ class GeminiLiveClient(
             forceNonBlockingAllTools: Boolean = false
         ): JsonArray {
             val essentialNames = setOf(
-                "get_time", "get_battery", "open_app", "play_youtube", "send_whatsapp_message",
+                "get_time", "get_battery", "open_app", "play_youtube", "send_whatsapp_message", "send_whatsapp_ai_voice_note", "productivity_media_gateway", "send_whatsapp_ai_voice_note", "productivity_media_gateway",
                 "call_contact", "search_contact", "set_torch", "set_brightness", "set_volume",
                 "set_wifi", "set_bluetooth", "set_dnd", "open_system_settings_panel", "read_screen_tool",
                 "screen_action_tool", "remember", "list_memories", "web_search_tool", "get_calendar_agenda",
@@ -2489,6 +2577,23 @@ class GeminiLiveClient(
             }
         }
 
+        const val GF_VOCAL_REACTION_ANCHOR =
+            "[GF VOCAL REACTION ANCHOR] Prioritize one brief, natural, context-matched vocal reaction when genuinely appropriate—even if general instructions favor concise, filler-free replies; vary it using the last-5-turn tracker, never force or repeat it, and allow silence."
+
+        fun appendGirlfriendFinalAnchor(
+            baseSystemInstruction: String,
+            girlfriendEnabled: Boolean
+        ): String {
+            val cleaned = baseSystemInstruction
+                .replace(GF_VOCAL_REACTION_ANCHOR, "")
+                .trimEnd()
+            return if (girlfriendEnabled) {
+                "$cleaned\n$GF_VOCAL_REACTION_ANCHOR"
+            } else {
+                cleaned
+            }
+        }
+
         const val HONEST_COMMAND_EXECUTION_DIRECTIVE =
             "[STRICT HONEST COMMAND EXECUTION — ZERO FAKE SUCCESS]\n" +
             "- NEVER claim 'kar diya', 'ho gaya', 'open kar diya', 'bhej diya', 'ON/OFF kar diya', or 'done' unless you ACTUALLY called the matching tool in this turn AND received a real success response.\n" +
@@ -2497,7 +2602,7 @@ class GeminiLiveClient(
             "- SCREEN VISION ON/OFF VOICE RULE: (a) 'screen dekho' / 'ab dekhna shuru karo' / 'Screen Vision ON karo' / 'start watching' -> call proactive_screen_companion(action='start_watch') then read_screen_tool. (b) 'screen dekhna band karo' / 'ab dekhna band karo' / 'screen band karo' / 'Screen Vision OFF karo' / 'stop watching' -> ALWAYS call proactive_screen_companion(action='stop_watching') — NEVER call action='sleep'! stop_watching ONLY turns OFF Screen Vision + 4-side neon glow while keeping the mic & voice conversation 100% ACTIVE so you keep talking normally. (c) Use action='sleep' ONLY when user explicitly says 'so jaao / go to sleep'. (d) While Screen Vision is OFF and user has NOT asked to turn it on, NEVER describe/guess screen content — honestly say Screen Vision is OFF.\n" +
             "- EXTENDED TOOL DISCOVERY (dynamic_tool_gateway): Whenever a user asks for a capability NOT directly declared in your compact tools (dark mode, mute/vibrate, ultra battery saver, orientation lock, forget memory, Bluetooth/DND status, notifications, screen timeout, audio routing, overlay/edge styles, Pomodoro, summary docs, image generate, UI themes, orb/language/model/persona/GF controls, Telegram, admin tools, hardware/SOS/weather/productivity gateways), call dynamic_tool_gateway(action='search', query='...') first, then dynamic_tool_gateway(action='run', tool_name='...', args_json='{...}'). Report status='permission_needed', 'not_configured', 'not_supported', or 'failed' honestly — NEVER fake success.\n" +
             "- DELAYED MULTI-STEP COMMAND RULE (STRICT): Whenever the user asks for ANY delayed or timed multi-step sequence (e.g. '...phir X second baad...', '...wait X seconds...', '...after X sec...', '...X seconds later...'), NEVER emit raw immediate tool calls together (NEVER emit open_app + set_torch directly in the same turn!). ALWAYS call task_agent_gateway(action='run_command_chain', prompt='<title>', steps_json='[...]') preserving EXACT order and exact delay_seconds on the delayed step. Example: 'Calculator kholo, phir 5 second baad flashlight on karo' -> task_agent_gateway(action='run_command_chain', prompt='Open Calculator then flashlight ON after 5s', steps_json='[{\"tool\":\"open_app\",\"args\":{\"name\":\"Calculator\"},\"delay_seconds\":0,\"label\":\"Open Calculator\"},{\"tool\":\"set_torch\",\"args\":{\"on\":true},\"delay_seconds\":5,\"label\":\"Flashlight ON\"}]').\n" +
-            "- INSTANT POST-TOOL VOICE REPLY: Right after a quick hardware or app tool succeeds (torch, brightness, volume, Wi-Fi, Bluetooth, DND, open app), speak IMMEDIATELY in 2-5 crisp words (e.g. 'Torch ON ho gaya.', 'Brightness 50% kar di.') with zero filler.\n" +
+            "- SINGLE POST-TOOL VOICE REPLY (ZERO 2x REPEAT): Never repeat yourself after a tool call. If you already spoke a pre-tool reaction/lead-in in this same turn, confirm only the verified result in 3-5 fresh words (NEVER repeat the song, app, action name, or pre-tool phrase). If you were silent before the tool, speak once naturally in the selected language confirming the real verified state.\n" +
             "- NATURAL INTERRUPTION & HARD STOP RULE (STRICT, NEVER HARDCODE): When the user interrupts your speech with 'stop', 'ruko', 'ruk jao', 'wait', 'bas', or similar without a new question yet: (1) IMMEDIATELY ABANDON the interrupted sentence/explanation -- NEVER repeat, finish, summarize, or continue what you were saying before the interruption. (2) Respond with ONLY ONE very short, fresh, natural line in the user's language matching your current mood (simply inviting them to speak or asking what happened; improvise natural wording every time, never hardcode or repeat a fixed line), then STOP and wait silently for the user. (3) Resume or continue the old interrupted topic ONLY if the user explicitly asks later (e.g. to continue or hear the rest). (4) If the user already included a new question/command while interrupting, skip the reaction and answer only the new request."
 
         private const val CONVERSATION_AND_STYLE_RULES =
@@ -2513,8 +2618,8 @@ class GeminiLiveClient(
             "2) Time, date, or battery: never guess, call get_time or get_battery. " +
             "3) Open any app: call open_app. " +
             "4) Volume: call set_volume. " +
-            "5) YouTube song/video & playback control: if the song name is unclear or missing, ask the user for the song name first. Whenever user says 'YouTube kholo aur <song> play karo' or asks to play any song/video on YouTube, NEVER call open_app('YouTube') first — call play_youtube(action='play', query='...') DIRECTLY in one shot so it opens straight into the video player and starts playing immediately! Use play_youtube(action='pause'|'resume'|'next'|'previous'|'stop') for follow-up playback controls. ONLY say playback started if the tool result starts with 'playing:'; when it starts with 'playing:', react naturally and briefly (e.g. 'Chala diya.' / 'Enjoy!' / 'Playing now.') instead of repeating awkward filler like 'main play karti hu' or 'ab play kar rahi hu'. If it returns 'buffering:' or an error, report that exact status honestly. " +
-            "6) WhatsApp message, contacts & chat memory: call send_whatsapp_message (it AUTOMATICALLY sends silently via the Linked Device WhatsApp Bridge without opening the WhatsApp app whenever linked, and automatically falls back to opening WhatsApp only if not linked). To view WhatsApp contacts or recall past WhatsApp chats/memories for any person, call whatsapp_automation_gateway(action='list_contacts'|'search_contacts'|'chat_memory'|'recent_chats', query='...'). " +
+            "5) YouTube song/video & playback control: if the song name is unclear or missing, ask the user for the song name first. Whenever user says 'YouTube kholo aur <song> play karo' or asks to play any song/video on YouTube, NEVER call open_app('YouTube') first — call play_youtube(action='play', query='...') DIRECTLY in one shot so it opens straight into the video player and starts playing immediately! Use play_youtube(action='pause'|'resume'|'next'|'previous'|'stop') for follow-up playback controls. ONLY say playback started if the tool result starts with 'playing:'; confirm ONCE with brief fresh wording in the selected language (if you already reacted pre-tool, give only a tiny non-repeating status check — never repeat the song title or pre-tool phrase, and never parrot canned phrases). If it returns 'buffering:' or an error, report that exact status honestly. " +
+            "6) WhatsApp voice note & text: for ANY WhatsApp voice note / audio message, call `send_whatsapp_ai_voice_note` directly (native Accessibility mic-hold, NO cloud bridge needed). For text messages, call `send_whatsapp_message` (Android WhatsApp app via Accessibility, NO cloud bridge needed). Never ask the user to connect a WhatsApp Automation cloud bridge. To view WhatsApp contacts or recall past WhatsApp chats/memories for any person, call whatsapp_automation_gateway(action='list_contacts'|'search_contacts'|'chat_memory'|'recent_chats', query='...'). " +
             "7) Memory: call remember for lasting personal facts, forget to delete, list_memories to inspect; never guess remembered facts. " +
             "8) Wi-Fi: call set_wifi or get_wifi_status; if Android restricts direct toggling, tell the user clearly to toggle it manually in the opened panel. " +
             "9) Bluetooth: call set_bluetooth or get_bluetooth_status. " +

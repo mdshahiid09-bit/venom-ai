@@ -237,6 +237,11 @@ class VenomBridgeService : Service() {
                 }
                 restarts++
                 VenomLinuxEnvManager.migrateLegacyAuthToVault(applicationContext)
+                // Restore mirrored Agy auth tokens from filesDir/agy_auth_vault + EncryptedSharedPreferences
+                // BEFORE launching the :8787 PRoot bridge (survives APK versionCode upgrades seamlessly!).
+                runCatching {
+                    com.venomai.free.taskagent.AgyAuthPersistenceMirror.restoreIfMissingOrStale(applicationContext)
+                }
                 val authVaultDir = VenomLinuxEnvManager.ensureAuthVaultDirs(applicationContext)
                 VenomLinuxEnvManager.ensureNetworkConfig(rootfsDir)
                 val launchMsg = "Launching Built-In Linux Engine (attempt #$restarts)..."
@@ -429,7 +434,18 @@ class VenomBridgeService : Service() {
         private val _state = MutableStateFlow(BridgeServiceState())
         val state: StateFlow<BridgeServiceState> = _state.asStateFlow()
 
-        fun activeBaseUrl(): String = "http://127.0.0.1:${_state.value.activePort}" 
+        fun activeBaseUrl(): String = "http://127.0.0.1:${_state.value.activePort}"
+
+        /**
+         * Records bridge boot / reconnect failure reasons straight into Engine Logs tab.
+         */
+        fun recordExternalLog(line: String) {
+            val ts = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+            val entry = "[$ts] $line"
+            _state.update { st ->
+                st.copy(engineLogs = (st.engineLogs + entry).takeLast(160))
+            }
+        }
 
         fun start(context: Context, keepAlive24x7: Boolean) {
             saveKeepAlive(context, keepAlive24x7)

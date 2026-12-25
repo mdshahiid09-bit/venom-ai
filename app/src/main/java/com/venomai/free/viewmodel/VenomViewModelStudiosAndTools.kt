@@ -167,6 +167,7 @@ internal fun VenomViewModel.editMemoryImpl(id: String, newText: String, newCateg
         return
     }
     if (memoryStore.update(id, cleaned, newCategory)) {
+        com.venomai.free.brain.ContextWindowManager.forgetAndStartFresh()
         reloadMemories()
         addLog("MEMORY", "Updated memory [$newCategory]")
         _uiState.update { it.copy(snackbarMessage = "Memory updated.") }
@@ -228,6 +229,67 @@ internal fun VenomViewModel.isKeyboardPaidUnlocked(): Boolean {
     val st = _uiState.value
     return st.licenseState.isOwnerMasterBypass() ||
         com.venomai.free.telegram.TelegramAutomationEngine.isPaidUnlocked(st.currentEntitlements())
+}
+
+/**
+ * Wires real Gemini Live voice playback (ZERO local Android TextToSpeech), 3-layer mic/audio
+ * release & restore, and real plan entitlement into WhatsAppVoiceNoteController.
+ */
+internal fun VenomViewModel.bindWhatsAppVoiceNoteHooks() {
+    val ctrl = com.venomai.free.wavoice.WhatsAppVoiceNoteController
+    ctrl.activeEntitlementChecker = {
+        val st = _uiState.value
+        val isLiveMasterAdmin = com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(_authState.value.user) &&
+            _adminPlanPreviewMode.value == com.venomai.free.auth.AdminPlanPreviewMode.ADMIN
+        isLiveMasterAdmin ||
+            st.licenseState.isOwnerMasterBypass() ||
+            st.licenseState.isAdminLicense() ||
+            st.licenseState.hasActivePaidOrEvalAccess() ||
+            st.rtdbState.snapshot.freePlanPolicy.allowPremiumFeaturesOnFree ||
+            entitlementManager.entitlement.value.isPaidSubscription
+    }
+    ctrl.activeAudioReleaseHook = {
+        audioEngine.pauseAndReleaseForExternalMic()
+    }
+    ctrl.activeAudioRestoreHook = { snap ->
+        (snap as? LiveAudioEngine.ExternalMicAudioSnapshot)?.let {
+            audioEngine.resumeAfterExternalMic(it)
+        }
+    }
+    ctrl.activePrepareSpeechHook = { script, maxSec ->
+        val st = _uiState.value
+        com.venomai.free.wavoice.WhatsAppGeminiVoicePlayer.prepareSpeech(
+            script = script,
+            maxDurationSeconds = maxSec,
+            settings = st.settings,
+            userProfile = st.userProfile,
+            customInstructions = st.customInstructions,
+            girlfriendMode = st.girlfriendMode,
+            licenseState = st.licenseState,
+            freePlanPolicy = st.rtdbState.snapshot.freePlanPolicy,
+            featureFlags = st.rtdbState.snapshot.featureFlags,
+            isCancelled = { ctrl.isCancelRequested() }
+        )
+    }
+    ctrl.activeSpeakHook = { script ->
+        val st = _uiState.value
+        val cfg = com.venomai.free.wavoice.WhatsAppVoiceNoteStore(appContext).loadConfig()
+        com.venomai.free.wavoice.WhatsAppGeminiVoicePlayer.playPreparedOrSynthesize(
+            script = script,
+            maxDurationSeconds = cfg.maxDurationSeconds,
+            settings = st.settings,
+            userProfile = st.userProfile,
+            customInstructions = st.customInstructions,
+            girlfriendMode = st.girlfriendMode,
+            licenseState = st.licenseState,
+            freePlanPolicy = st.rtdbState.snapshot.freePlanPolicy,
+            featureFlags = st.rtdbState.snapshot.featureFlags,
+            isCancelled = { ctrl.isCancelRequested() }
+        )
+    }
+    ctrl.activeClearPreparedSpeechHook = {
+        com.venomai.free.wavoice.WhatsAppGeminiVoicePlayer.clearPrepared()
+    }
 }
 
 

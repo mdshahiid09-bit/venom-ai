@@ -33,7 +33,7 @@ enum class TaskAiProvider(
         defaultBaseUrl = "https://api.deepseek.com/v1"
     ),
     ANTIGRAVITY_CLI(
-        displayName = "Antigravity CLI (agy)",
+        displayName = "Venom Code",
         defaultBaseUrl = "http://127.0.0.1:8787"
     ),
     CUSTOM(
@@ -107,6 +107,7 @@ data class TaskAgentConfig(
     val preferNativeTermuxBridge: Boolean = false,
     val agyVoiceMilestonesEnabled: Boolean = true,
     val autoOpenLocalhostPreview: Boolean = false,
+    val webSearchMode: AgyWebSearchMode = AgyWebSearchMode.AUTO,
     val codingWorkspaceMode: String = "SANDBOX", // "SANDBOX" or "CUSTOM"
     val customCodingWorkspacePath: String = "/storage/emulated/0/Venom Ai",
     val fallbackEnabled: Boolean = false,
@@ -245,6 +246,28 @@ enum class TaskMediaType {
 }
 
 @Serializable
+enum class AgyWebSearchMode(val label: String) {
+    AUTO("Auto"),
+    ON("Web On"),
+    OFF("Web Off");
+
+    fun next(): AgyWebSearchMode = when (this) {
+        AUTO -> ON
+        ON -> OFF
+        OFF -> AUTO
+    }
+}
+
+@Serializable
+data class AgySourceCitation(
+    val index: Int,
+    val title: String,
+    val url: String,
+    val siteName: String = "",
+    val faviconUrl: String = ""
+)
+
+@Serializable
 data class TaskMediaArtifact(
     val id: String,
     val displayName: String,
@@ -253,7 +276,8 @@ data class TaskMediaArtifact(
     val mediaType: TaskMediaType,
     val sizeBytes: Long = 0L,
     val promptUsed: String? = null,
-    val createdAtMs: Long = System.currentTimeMillis()
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val isUserUploaded: Boolean = false
 )
 
 @Serializable
@@ -276,7 +300,11 @@ data class TaskChatMessage(
     val rawErrorDetails: String? = null,
     val isSafetyBlocked: Boolean = false,
     val artifacts: List<TaskMediaArtifact> = emptyList(),
-    val previewUrl: String = ""
+    val previewUrl: String = "",
+    val workedDurationSec: Int = 0,
+    val isQueued: Boolean = false,
+    val isCancelled: Boolean = false,
+    val citations: List<AgySourceCitation> = emptyList()
 )
 
 @Serializable
@@ -328,7 +356,13 @@ data class TaskAgentUiState(
     val activeSessionId: String = "default",
     val runningSessionIds: Set<String> = emptySet(),
     val runningSessionStartMs: Map<String, Long> = emptyMap(),
-    val runningSessionStepLabels: Map<String, String> = emptyMap()
+    val runningSessionStepLabels: Map<String, String> = emptyMap(),
+    val isSilentReconnecting: Boolean = false,
+    val sessionAuthState: AgySessionAuthState = AgySessionAuthState.BOOTING_WITH_SAVED_SESSION,
+    val reconnectFailed: Boolean = false,
+    val reconnectFailureReason: String = "",
+    val quotaResetAtMs: Long = 0L,
+    val lastErrorLog: String = ""
 )
 
 data class AgyModelInfo(

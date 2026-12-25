@@ -273,6 +273,7 @@ class GeminiChatClient {
             val (role, msg) = when {
                 trimmed.startsWith("User:", ignoreCase = true) -> "user" to trimmed.substringAfter(":").trim()
                 trimmed.startsWith("Assistant:", ignoreCase = true) -> "model" to trimmed.substringAfter(":").trim()
+                trimmed.startsWith("System:", ignoreCase = true) -> "user" to "[Context Note] " + trimmed.substringAfter(":").trim()
                 else -> return@forEach
             }
             if (msg.isEmpty()) return@forEach

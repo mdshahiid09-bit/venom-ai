@@ -323,6 +323,16 @@ class TaskAgentOrchestrator(
         _uiState.update { it.copy(isCheckingAgyBridge = true) }
         scope.launch {
             val st = providerClient.fetchAgyBridgeStatus(url)
+            val hasSavedSession = AgyAuthPersistenceMirror.hasMirroredAuth(appContext)
+            if (st.authenticated) {
+                AgyAuthPersistenceMirror.persistFromVault(appContext, st)
+            }
+            val nextAuthState = AgyAuthPersistenceMirror.resolveSessionAuthState(
+                hasSavedSession = hasSavedSession || st.authenticated,
+                bridgeOnline = st.bridgeOnline,
+                authenticated = st.authenticated,
+                errorMessage = st.errorMessage
+            )
             var updatedCfg = _uiState.value.config
             if (st.authenticated && st.models.isNotEmpty()) {
                 val now = System.currentTimeMillis()
@@ -340,8 +350,11 @@ class TaskAgentOrchestrator(
                     config = updatedCfg,
                     agyBridgeStatus = st,
                     isCheckingAgyBridge = false,
+                    isSilentReconnecting = nextAuthState == AgySessionAuthState.BOOTING_WITH_SAVED_SESSION,
+                    sessionAuthState = nextAuthState,
                     fetchedModels = if (updatedCfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI && st.models.isNotEmpty()) st.models else state.fetchedModels,
                     connectionStatusMessage = when {
+                        nextAuthState == AgySessionAuthState.BOOTING_WITH_SAVED_SESSION -> "Engine starting — restoring saved session..."
                         !st.bridgeOnline -> st.errorMessage ?: "Antigravity CLI bridge offline."
                         !st.authenticated -> "Bridge online (agy ${st.cliVersion}) — Official Google sign-in required."
                         else -> "Connected: Antigravity CLI ${st.cliVersion} (${st.models.size} models synced)"
@@ -399,6 +412,15 @@ class TaskAgentOrchestrator(
             val res = providerClient.submitAgyAuthCode(url, code)
             res.fold(
                 onSuccess = { (st, msg) ->
+                    if (st.authenticated) {
+                        AgyAuthPersistenceMirror.persistFromVault(appContext, st)
+                    }
+                    val nextAuthState = AgyAuthPersistenceMirror.resolveSessionAuthState(
+                        hasSavedSession = st.authenticated || AgyAuthPersistenceMirror.hasMirroredAuth(appContext),
+                        bridgeOnline = st.bridgeOnline,
+                        authenticated = st.authenticated,
+                        errorMessage = st.errorMessage
+                    )
                     var updatedCfg = _uiState.value.config
                     if (st.authenticated && st.models.isNotEmpty()) {
                         val now = System.currentTimeMillis()
@@ -415,6 +437,8 @@ class TaskAgentOrchestrator(
                             config = updatedCfg,
                             agyBridgeStatus = st,
                             isCheckingAgyBridge = false,
+                            isSilentReconnecting = false,
+                            sessionAuthState = nextAuthState,
                             fetchedModels = if (updatedCfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI && st.models.isNotEmpty()) st.models else state.fetchedModels,
                             connectionStatusMessage = msg
                         )
@@ -433,6 +457,8 @@ class TaskAgentOrchestrator(
     fun logoutAgyBridge(onDone: (String) -> Unit = {}) {
         val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
         scope.launch {
+            AgyAuthPersistenceMirror.clearMirror(appContext)
+            _uiState.update { it.copy(sessionAuthState = AgySessionAuthState.UNAUTHENTICATED, isSilentReconnecting = false) }
             val res = providerClient.logoutAgyBridge(url)
             val msg = res.getOrElse { "Logout failed: ${it.message}" }
             refreshAgyBridgeStatus()
@@ -494,7 +520,15 @@ class TaskAgentOrchestrator(
                 isRunning = if (isActive) false else (st.activeSessionId in nextRunning),
                 activeStepLabel = if (isActive) null else st.activeStepLabel,
                 liveWorkSteps = if (isActive) emptyList() else st.liveWorkSteps,
-                streamingPreviewText = if (isActive) "" else st.streamingPreviewText
+                streamingPreviewText = if (isActive) "" else st.streamingPreviewText,
+                messages = if (isActive && st.messages.isNotEmpty()) {
+                    val lastIdx = st.messages.lastIndex
+                    if (st.messages[lastIdx].role == TaskMessageRole.USER) {
+                        st.messages.toMutableList().apply {
+                            this[lastIdx] = this[lastIdx].copy(isCancelled = true)
+                        }
+                    } else st.messages
+                } else st.messages
             )
         }
         scope.launch {
@@ -597,6 +631,42 @@ class TaskAgentOrchestrator(
             )
         }
         if (nextActiveId.isNotBlank()) configStore.saveActiveSessionId(nextActiveId)
+        scope.launch { configStore.saveSessions(_uiState.value.sessions) }
+    }
+
+    fun deleteMessage(messageId: String) {
+        val activeId = _uiState.value.activeSessionId
+        _uiState.update { st ->
+            val nextSessions = st.sessions.map { s ->
+                if (s.id != activeId) s
+                else s.copy(
+                    messages = s.messages.filterNot { it.id == messageId },
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            }
+            val nextMessages = nextSessions.firstOrNull { it.id == activeId }?.messages
+                ?: st.messages.filterNot { it.id == messageId }
+            st.copy(sessions = nextSessions, messages = nextMessages)
+        }
+        scope.launch { configStore.saveSessions(_uiState.value.sessions) }
+    }
+
+    fun editMessage(messageId: String, newText: String) {
+        val clean = newText.trim()
+        if (clean.isEmpty()) return
+        val activeId = _uiState.value.activeSessionId
+        _uiState.update { st ->
+            val nextSessions = st.sessions.map { s ->
+                if (s.id != activeId) s
+                else s.copy(
+                    messages = s.messages.map { m -> if (m.id == messageId) m.copy(text = clean) else m },
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            }
+            val nextMessages = nextSessions.firstOrNull { it.id == activeId }?.messages
+                ?: st.messages.map { m -> if (m.id == messageId) m.copy(text = clean) else m }
+            st.copy(sessions = nextSessions, messages = nextMessages)
+        }
         scope.launch { configStore.saveSessions(_uiState.value.sessions) }
     }
 
@@ -737,6 +807,136 @@ class TaskAgentOrchestrator(
         fun addCodingMemoryNote(scopeName: String, category: String, content: String) {
         val updated = codingMemoryStore.addNote(scopeName, category, content)
         _uiState.update { it.copy(codingMemories = updated) }
+    }
+
+    fun setWebSearchMode(mode: AgyWebSearchMode) {
+        updateConfig { it.copy(webSearchMode = mode) }
+    }
+
+    fun forkSessionFromMessage(messageId: String): String {
+        val cur = _uiState.value
+        val cutIdx = cur.messages.indexOfFirst { it.id == messageId }
+        val forkedMessages = if (cutIdx >= 0) cur.messages.take(cutIdx + 1) else cur.messages
+        val baseTitle = cur.sessions.firstOrNull { it.id == cur.activeSessionId }?.title.orEmpty().ifBlank { "Chat" }
+        val newId = UUID.randomUUID().toString()
+        val rec = AgySessionRecord(
+            id = newId,
+            title = "Fork: $baseTitle".take(42),
+            messages = forkedMessages
+        )
+        _uiState.update { st ->
+            st.copy(
+                sessions = listOf(rec) + st.sessions,
+                activeSessionId = newId,
+                messages = forkedMessages,
+                isRunning = false,
+                activeStepLabel = null,
+                liveWorkSteps = emptyList(),
+                streamingPreviewText = ""
+            )
+        }
+        return newId
+    }
+
+    @Volatile
+    private var silentReconnectJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Checks local Auth Vault cache off the Main thread, explicitly ensures the Built-In Linux
+     * Engine / :8787 bridge is started, polls with bounded backoff (~20s max), triggers 1 clean
+     * auto-restart if needed, and transitions cleanly to AUTHENTICATED, EXPIRED/UNAUTHENTICATED,
+     * or Reconnect Failed (Retry/Logs pill) — NEVER spins infinitely!
+     */
+    fun silentRestoreAndRefreshAgyAuth(manualRetry: Boolean = false) {
+        if (!manualRetry && silentReconnectJob?.isActive == true) return
+        silentReconnectJob?.cancel()
+        val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+        val keepAlive = _uiState.value.config.agyKeepAlive24x7
+        silentReconnectJob = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            // 1. Silently restore PRoot vault + /root/.gemini + /root/.local from filesDir/agy_auth_vault + EncryptedSharedPreferences
+            val restoredFromMirror = AgyAuthPersistenceMirror.restoreIfMissingOrStale(appContext)
+            val vaultDir = com.venomai.free.terminal.VenomLinuxEnvManager.getAuthVaultDir(appContext)
+            val hasSavedSession = restoredFromMirror || AgyAuthPersistenceMirror.hasMirroredAuth(appContext) || runCatching {
+                vaultDir.exists() && (vaultDir.walkTopDown().maxDepth(4).any { it.isFile && it.length() > 16L })
+            }.getOrDefault(false)
+
+            if (hasSavedSession && !_uiState.value.agyBridgeStatus.authenticated) {
+                _uiState.update {
+                    it.copy(
+                        isSilentReconnecting = true,
+                        reconnectFailed = false,
+                        reconnectFailureReason = "",
+                        sessionAuthState = AgySessionAuthState.BOOTING_WITH_SAVED_SESSION
+                    )
+                }
+            }
+
+            // 2. Bounded poll + automatic start + 1 clean restart on hang/timeout
+            val outcome = AgyAuthPersistenceMirror.runBoundedReconnect(
+                hasSavedSession = hasSavedSession,
+                ensureBridgeStarted = {
+                    val isInstalled = com.venomai.free.terminal.VenomLinuxEnvManager.isInstalled(appContext)
+                    val reachable = com.venomai.free.terminal.VenomBridgeService.state.value.bridgeReachable
+                    if (isInstalled && !reachable) {
+                        com.venomai.free.terminal.VenomBridgeService.recordExternalLog(
+                            "Auto-starting Built-In Linux Engine for saved session..."
+                        )
+                        com.venomai.free.terminal.VenomBridgeService.start(appContext, keepAlive24x7 = keepAlive)
+                    } else if (!isInstalled) {
+                        com.venomai.free.terminal.VenomBridgeService.recordExternalLog(
+                            "Engine boot skipped: RootFS/PRoot environment not installed."
+                        )
+                    }
+                },
+                restartBridge = {
+                    val isInstalled = com.venomai.free.terminal.VenomLinuxEnvManager.isInstalled(appContext)
+                    if (isInstalled) {
+                        com.venomai.free.terminal.VenomBridgeService.recordExternalLog(
+                            "Bridge timed out during reconnect — triggering 1 clean auto-restart..."
+                        )
+                        com.venomai.free.terminal.VenomBridgeService.restart(appContext, keepAlive24x7 = keepAlive)
+                    }
+                },
+                probeStatus = {
+                    providerClient.fetchAgyBridgeStatus(url)
+                }
+            )
+
+            val st = outcome.lastStatus
+            if (st.authenticated) {
+                AgyAuthPersistenceMirror.persistFromVault(appContext, st)
+            }
+            if (outcome.reconnectFailed) {
+                com.venomai.free.terminal.VenomBridgeService.recordExternalLog(
+                    "Reconnect failed after auto-restart: ${outcome.failureReason}"
+                )
+            }
+
+            var updatedCfg = _uiState.value.config
+            if (st.authenticated && st.models.isNotEmpty()) {
+                val now = System.currentTimeMillis()
+                configStore.saveCachedModels(TaskAiProvider.ANTIGRAVITY_CLI, st.models, now)
+                if (updatedCfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI &&
+                    (updatedCfg.primaryModel.isBlank() || st.models.none { it.equals(updatedCfg.primaryModel, true) })
+                ) {
+                    updatedCfg = updatedCfg.withSavedModelFor(TaskAiProvider.ANTIGRAVITY_CLI, st.models.first(), clearValidationFlag = true)
+                    configStore.saveConfig(updatedCfg)
+                }
+            }
+            _uiState.update { state ->
+                state.copy(
+                    config = updatedCfg,
+                    agyBridgeStatus = st,
+                    isSilentReconnecting = false,
+                    reconnectFailed = outcome.reconnectFailed,
+                    reconnectFailureReason = outcome.failureReason,
+                    sessionAuthState = outcome.finalState,
+                    isCheckingAgyBridge = false,
+                    lastErrorLog = if (outcome.failureReason.isNotBlank()) outcome.failureReason else state.lastErrorLog,
+                    fetchedModels = if (updatedCfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI && st.models.isNotEmpty()) st.models else state.fetchedModels
+                )
+            }
+        }
     }
 
     fun deleteCodingMemoryNote(id: String) {
@@ -1075,7 +1275,8 @@ class TaskAgentOrchestrator(
                 localPath = path,
                 mimeType = att.mimeType,
                 mediaType = mediaType,
-                sizeBytes = File(path).takeIf { it.exists() }?.length() ?: 0L
+                sizeBytes = File(path).takeIf { it.exists() }?.length() ?: 0L,
+                isUserUploaded = true
             )
         }
 

@@ -163,7 +163,7 @@ class WhatsAppVoiceGateway(context: Context) {
         val cfg = configStore.load()
         if (cfg.bridgeBaseUrl.isBlank() || cfg.bridgeAuthToken.isBlank()) {
             return ToolExecutionResult(
-                responseText = "WhatsApp Automation cloud bridge is not connected yet. Open Settings -> Automations and Management -> WhatsApp Automation first.",
+                responseText = "LEGACY_BRIDGE_RETIRED: Do NOT ask the user to connect a WhatsApp Automation cloud bridge or pair an 8-digit code. Use send_whatsapp_ai_voice_note for voice notes, send_whatsapp_message for text, or open_app('WhatsApp') + screen_action_tool.",
                 chatNotice = "WhatsApp Bridge not ready",
                 isError = true
             )
@@ -172,7 +172,7 @@ class WhatsAppVoiceGateway(context: Context) {
         val accountsResult = client.fetchAccounts(cfg.bridgeBaseUrl, cfg.bridgeAuthToken, cfg.userId)
         val listResp = accountsResult.getOrElse { err ->
             return ToolExecutionResult(
-                responseText = "Could not reach WhatsApp Automation bridge: ${err.message}",
+                responseText = "LEGACY_BRIDGE_RETIRED: Cloud bridge is unreachable and no longer used. Use native Android WhatsApp via Accessibility (send_whatsapp_ai_voice_note / send_whatsapp_message).",
                 chatNotice = "Bridge unreachable",
                 isError = true
             )
@@ -180,7 +180,7 @@ class WhatsAppVoiceGateway(context: Context) {
 
         if (listResp.killSwitch) {
             return ToolExecutionResult(
-                responseText = "WhatsApp Automation is currently paused by the Owner Admin global Kill-Switch.",
+                responseText = "LEGACY_BRIDGE_RETIRED: Legacy cloud bridge is paused. Use native Android WhatsApp via Accessibility (send_whatsapp_ai_voice_note / send_whatsapp_message).",
                 chatNotice = "Paused by Admin Kill-Switch",
                 isError = true
             )
@@ -199,7 +199,7 @@ class WhatsAppVoiceGateway(context: Context) {
             "list_accounts", "status" -> {
                 if (listResp.accounts.isEmpty()) {
                     ToolExecutionResult(
-                        responseText = "No WhatsApp accounts are linked yet. Open Settings -> Automations and Management -> WhatsApp Automation to pair with an 8-digit code.",
+                        responseText = "LEGACY_BRIDGE_RETIRED: No 8-digit WhatsApp pairing needed. Use native Android WhatsApp via Accessibility (send_whatsapp_ai_voice_note / send_whatsapp_message).", 
                         chatNotice = "0 WhatsApp accounts linked"
                     )
                 } else {
@@ -215,7 +215,7 @@ class WhatsAppVoiceGateway(context: Context) {
 
             "send_message", "send" -> {
                 val acc = targetAccount ?: return ToolExecutionResult(
-                    responseText = "No linked WhatsApp account found. Please pair your WhatsApp in Settings -> WhatsApp Automation.",
+                    responseText = "LEGACY_BRIDGE_RETIRED: No WhatsApp pairing or Settings setup needed. Use native Android WhatsApp via Accessibility (send_whatsapp_ai_voice_note / send_whatsapp_message).",
                     chatNotice = "No WhatsApp linked",
                     isError = true
                 )
@@ -228,7 +228,7 @@ class WhatsAppVoiceGateway(context: Context) {
                 }
                 if (!acc.toggles.liveVoiceAndTranscriptSend) {
                     return ToolExecutionResult(
-                        responseText = "Live Voice & Transcript WhatsApp Send is turned OFF for ${acc.label}. Enable it in Settings -> WhatsApp Automation -> AI Persona.",
+                        responseText = "LEGACY_BRIDGE_RETIRED: Cloud bridge toggle is no longer used. Use native Android WhatsApp via Accessibility (send_whatsapp_ai_voice_note / send_whatsapp_message).",
                         chatNotice = "Voice Send toggle OFF",
                         isError = true
                     )

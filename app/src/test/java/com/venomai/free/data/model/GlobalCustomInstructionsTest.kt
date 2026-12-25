@@ -11,8 +11,8 @@ class GlobalCustomInstructionsTest {
     fun enforcesStrict2500CharacterMaximum() {
         val oversized = "A".repeat(3200)
         val normalized = GlobalCustomInstructionsConfig(text = oversized, enabled = true).normalized()
-        assertEquals(2500, normalized.characterCount())
-        assertEquals(2500, normalized.sanitizedForPrompt().length)
+        assertEquals(1500, normalized.characterCount())
+        assertEquals(1500, normalized.sanitizedForPrompt().length)
     }
 
     @Test

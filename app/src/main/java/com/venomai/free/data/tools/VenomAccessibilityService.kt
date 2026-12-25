@@ -21,8 +21,12 @@ import android.graphics.Bitmap
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.venomai.free.wavoice.WhatsAppVoiceNoteEngine
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicLong
 
@@ -41,6 +45,16 @@ class VenomAccessibilityService : AccessibilityService() {
         DELETE_FOR_EVERYONE_UNAVAILABLE,
         MESSAGE_NOT_FOUND_TIMEOUT,
         SERVICE_NOT_RUNNING
+    }
+
+    enum class WhatsAppMicLockResult {
+        LOCKED,
+        SERVICE_NOT_RUNNING,
+        NOT_IN_WHATSAPP,
+        CALL_ERROR_POPUP,
+        MIC_NOT_FOUND,
+        GESTURE_CANCELLED,
+        NOT_LOCKED
     }
 
     enum class PlayStoreInstallResult {
@@ -1102,7 +1116,570 @@ class VenomAccessibilityService : AccessibilityService() {
             ytSubDeferred = null
         }
 
-        fun isRunning(): Boolean = instance != null
+        private fun nodeTreeContainsText(
+            node: android.view.accessibility.AccessibilityNodeInfo?,
+            predicate: (String) -> Boolean
+        ): Boolean {
+            if (node == null) return false
+            val combined = "${node.text ?: ""} ${node.contentDescription ?: ""}".trim()
+            if (combined.isNotEmpty() && predicate(combined)) return true
+            for (i in 0 until node.childCount) {
+                if (nodeTreeContainsText(node.getChild(i), predicate)) return true
+            }
+            return false
+        }
+
+        private fun findCallErrorDialogOkButton(
+            root: android.view.accessibility.AccessibilityNodeInfo?
+        ): android.view.accessibility.AccessibilityNodeInfo? {
+            if (root == null) return null
+            val byId = root.findAccessibilityNodeInfosByViewId("android:id/button1")
+            if (!byId.isNullOrEmpty()) {
+                val btn = byId.firstOrNull { it.isEnabled && it.isClickable }
+                if (btn != null) return btn
+            }
+            val svc = instance ?: return null
+            val okLabels = listOf("OK", "Ok", "ठीक है", "Got it", "Dismiss")
+            for (lbl in okLabels) {
+                val found = svc.findClickableByTextOrDesc(root, lbl)
+                if (found != null && found.isEnabled) return found
+            }
+            return null
+        }
+
+        private fun findEditTextNode(
+            node: android.view.accessibility.AccessibilityNodeInfo?
+        ): android.view.accessibility.AccessibilityNodeInfo? {
+            if (node == null) return null
+            if (node.className?.toString()?.contains("EditText", ignoreCase = true) == true && node.isEnabled) {
+                return node
+            }
+            for (i in 0 until node.childCount) {
+                findEditTextNode(node.getChild(i))?.let { return it }
+            }
+            return null
+        }
+
+        private fun findChatRowMatching(
+            node: android.view.accessibility.AccessibilityNodeInfo?,
+            recipientLower: String,
+            svc: VenomAccessibilityService
+        ): android.view.accessibility.AccessibilityNodeInfo? {
+            if (node == null) return null
+            val cls = node.className?.toString().orEmpty()
+            if (!cls.contains("EditText", ignoreCase = true)) {
+                val txt = node.text?.toString()?.trim().orEmpty()
+                val desc = node.contentDescription?.toString()?.trim().orEmpty()
+                if ((txt.isNotEmpty() && txt.lowercase().contains(recipientLower)) ||
+                    (desc.isNotEmpty() && desc.lowercase().contains(recipientLower))
+                ) {
+                    val clickable = svc.findClickableSelfOrAncestor(node)
+                    if (clickable != null && clickable.isEnabled) {
+                        val rect = android.graphics.Rect()
+                        clickable.getBoundsInScreen(rect)
+                        // Skip top search bar area rows if possible
+                        if (rect.top > 120 && !rect.isEmpty) return clickable
+                    }
+                }
+            }
+            for (i in 0 until node.childCount) {
+                findChatRowMatching(node.getChild(i), recipientLower, svc)?.let { return it }
+            }
+            return null
+        }
+
+        /**
+         * Detects and clicks OK on WhatsApp's "Can't record voice messages during a phone call."
+         * dialog, waits ~450ms, and re-fetches rootInActiveWindow (retries up to maxAttempts).
+         * Returns true if no call-error dialog remains visible.
+         */
+        suspend fun dismissWhatsAppCallErrorDialog(maxAttempts: Int = 2): Boolean {
+            val svc = instance ?: return false
+            val attempts = maxAttempts.coerceAtLeast(1)
+            repeat(attempts) {
+                val root = svc.rootInActiveWindow ?: return false
+                val hasPopup = nodeTreeContainsText(root) { text ->
+                    WhatsAppVoiceNoteEngine.isCallErrorDialogText(text)
+                }
+                if (!hasPopup) return true
+                val okBtn = findCallErrorDialogOkButton(root)
+                if (okBtn != null) {
+                    runCatching {
+                        okBtn.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+                    }
+                }
+                delay(450L)
+            }
+            val finalRoot = svc.rootInActiveWindow ?: return false
+            return !nodeTreeContainsText(finalRoot) { text ->
+                WhatsAppVoiceNoteEngine.isCallErrorDialogText(text)
+            }
+        }
+
+        /**
+         * Returns true if WhatsApp/W4B is currently open inside a chat screen (matching recipient
+         * when non-blank, checking conversation header title or last-10 phone digits).
+         */
+        fun isWhatsAppChatOpenFor(recipient: String): Boolean {
+            val svc = instance ?: return false
+            val root = svc.rootInActiveWindow ?: return false
+            val pkg = root.packageName?.toString().orEmpty()
+            if (pkg != "com.whatsapp" && pkg != "com.whatsapp.w4b") return false
+            val inChatComposer = findWhatsAppVoiceMicNode(root) != null || svc.findWhatsAppEntryBox(root, pkg) != null
+            if (!inChatComposer) return false
+            val needle = recipient.trim()
+            if (needle.isEmpty()) return true
+            val needleLower = needle.lowercase()
+            val needleDigits = needle.filter { it.isDigit() }
+            val last10 = if (needleDigits.length >= 7) needleDigits.takeLast(10) else ""
+            val headerNodes = root.findAccessibilityNodeInfosByViewId("$pkg:id/conversation_contact_name")
+            if (!headerNodes.isNullOrEmpty()) {
+                return headerNodes.any { node ->
+                    val title = node.text?.toString()?.trim().orEmpty()
+                    val titleDigits = title.filter { it.isDigit() }
+                    title.lowercase().contains(needleLower) ||
+                        (last10.isNotEmpty() && titleDigits.endsWith(last10))
+                }
+            }
+            val screenHeight = svc.resources.displayMetrics.heightPixels
+            return nodeTreeContainsInTopBar(root, (screenHeight * 0.22f).toInt()) { text ->
+                val lower = text.lowercase()
+                val digits = text.filter { it.isDigit() }
+                lower.contains(needleLower) || (last10.isNotEmpty() && digits.endsWith(last10))
+            }
+        }
+
+        private fun nodeTreeContainsInTopBar(
+            node: android.view.accessibility.AccessibilityNodeInfo?,
+            maxBottomPx: Int,
+            predicate: (String) -> Boolean
+        ): Boolean {
+            if (node == null) return false
+            val rect = android.graphics.Rect()
+            node.getBoundsInScreen(rect)
+            if (rect.top <= maxBottomPx) {
+                val combined = "${node.text ?: ""} ${node.contentDescription ?: ""}".trim()
+                if (combined.isNotEmpty() && predicate(combined)) return true
+            }
+            for (i in 0 until node.childCount) {
+                if (nodeTreeContainsInTopBar(node.getChild(i), maxBottomPx, predicate)) return true
+            }
+            return false
+        }
+
+        /**
+         * Fallback when direct wa.me deep-link could not open the contact chat: uses WhatsApp's
+         * in-app search bar via Accessibility to open the recipient chat and waits for composer/mic.
+         */
+        suspend fun searchAndOpenWhatsAppChat(recipient: String, timeoutMs: Long = 6_000L): Boolean {
+            val svc = instance ?: return false
+            val needle = recipient.trim()
+            if (needle.isEmpty()) return false
+            val deadline = System.currentTimeMillis() + timeoutMs
+            var searchTapped = false
+            var textEntered = false
+            var rowClicked = false
+            while (System.currentTimeMillis() < deadline) {
+                val root = svc.rootInActiveWindow
+                val pkg = root?.packageName?.toString().orEmpty()
+                if (root == null || (pkg != "com.whatsapp" && pkg != "com.whatsapp.w4b")) {
+                    delay(300L)
+                    continue
+                }
+                dismissWhatsAppCallErrorDialog(maxAttempts = 1)
+                if (isWhatsAppChatOpenFor(needle)) return true
+                if (rowClicked) {
+                    val fresh = svc.rootInActiveWindow
+                    if (fresh != null && findWhatsAppVoiceMicNode(fresh) != null) return true
+                    delay(300L)
+                    continue
+                }
+                if (!searchTapped) {
+                    val searchById = root.findAccessibilityNodeInfosByViewId("$pkg:id/menuitem_search")
+                        ?.firstOrNull { it.isEnabled }
+                        ?.let { svc.findClickableSelfOrAncestor(it) }
+                    val searchBtn = searchById
+                        ?: svc.findClickableByContentDescription(root, "Search")
+                        ?: svc.findClickableByTextOrDesc(root, "Search")
+                        ?: svc.findClickableByTextOrDesc(root, "खोजें")
+                    if (searchBtn != null) {
+                        searchTapped = runCatching {
+                            searchBtn.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+                        }.getOrDefault(false)
+                        delay(400L)
+                        continue
+                    }
+                }
+                if (!textEntered) {
+                    val editNode = root.findAccessibilityNodeInfosByViewId("$pkg:id/search_src_text")
+                        ?.firstOrNull { it.isEnabled }
+                        ?: findEditTextNode(root)
+                    if (editNode != null) {
+                        val bundle = Bundle().apply {
+                            putCharSequence(
+                                android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                                needle
+                            )
+                        }
+                        textEntered = runCatching {
+                            editNode.performAction(
+                                android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT,
+                                bundle
+                            )
+                        }.getOrDefault(false)
+                        delay(700L)
+                        continue
+                    }
+                }
+                if (textEntered) {
+                    val row = findChatRowMatching(root, needle.lowercase(), svc)
+                    if (row != null) {
+                        rowClicked = runCatching {
+                            row.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+                        }.getOrDefault(false)
+                        delay(500L)
+                        continue
+                    }
+                }
+                delay(300L)
+            }
+            return isWhatsAppChatOpenFor(needle)
+        }
+
+        fun findWhatsAppVoiceMicNode(root: android.view.accessibility.AccessibilityNodeInfo?): android.view.accessibility.AccessibilityNodeInfo? {
+            if (root == null) return null
+            val svc = instance ?: return null
+            val pkg = root.packageName?.toString().orEmpty()
+            if (pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b") {
+                val idNodes = root.findAccessibilityNodeInfosByViewId("$pkg:id/voice_note_btn")
+                if (!idNodes.isNullOrEmpty()) {
+                    val candidate = idNodes.firstOrNull { n ->
+                        val r = android.graphics.Rect()
+                        n.getBoundsInScreen(r)
+                        n.isEnabled && !r.isEmpty
+                    }
+                    if (candidate != null) return candidate
+                }
+            }
+            val minBottomY = (svc.resources.displayMetrics.heightPixels * 0.60f).toInt()
+            return findBottomVoiceMicNode(root, minBottomY, svc) ?: findAnyVoiceMicNode(root, svc)
+        }
+
+        private fun findBottomVoiceMicNode(
+            node: android.view.accessibility.AccessibilityNodeInfo?,
+            minBottomY: Int,
+            svc: VenomAccessibilityService
+        ): android.view.accessibility.AccessibilityNodeInfo? {
+            if (node == null) return null
+            if (svc.isVoiceMicNode(node)) {
+                val rect = android.graphics.Rect()
+                node.getBoundsInScreen(rect)
+                if (!rect.isEmpty && rect.bottom >= minBottomY) return node
+            }
+            for (i in 0 until node.childCount) {
+                findBottomVoiceMicNode(node.getChild(i), minBottomY, svc)?.let { return it }
+            }
+            return null
+        }
+
+        private fun findAnyVoiceMicNode(
+            node: android.view.accessibility.AccessibilityNodeInfo?,
+            svc: VenomAccessibilityService
+        ): android.view.accessibility.AccessibilityNodeInfo? {
+            if (node == null) return null
+            if (svc.isVoiceMicNode(node)) return node
+            for (i in 0 until node.childCount) {
+                findAnyVoiceMicNode(node.getChild(i), svc)?.let { return it }
+            }
+            return null
+        }
+
+        /**
+         * Checks whether WhatsApp has genuinely entered locked voice-recording mode
+         * (Send / Trash / Cancel / Pause / recording timer node visible).
+         */
+        fun isWhatsAppRecordingLocked(
+            root: android.view.accessibility.AccessibilityNodeInfo?,
+            pkg: String
+        ): Boolean {
+            if (root == null) return false
+            val svc = instance ?: return false
+            val lockIds = listOf(
+                "$pkg:id/voice_note_btn_send",
+                "$pkg:id/voice_note_cancel",
+                "$pkg:id/voice_note_btn_trash",
+                "$pkg:id/recording_timer",
+                "$pkg:id/delete_btn",
+                "$pkg:id/pause_btn",
+                "$pkg:id/send_voice_note"
+            )
+            for (id in lockIds) {
+                val nodes = root.findAccessibilityNodeInfosByViewId(id)
+                if (!nodes.isNullOrEmpty() && nodes.any { it.isVisibleToUser }) return true
+            }
+            val entry = svc.findWhatsAppEntryBox(root, pkg)
+            val hasTextDraft = entry != null && !svc.isEntryEmptyOrHint(entry)
+            if (!hasTextDraft && findWhatsAppVoiceMicNode(root) == null && svc.findWhatsAppSendButton(root, pkg) != null) {
+                return true
+            }
+            val lockKeywords = listOf(
+                "send voice message", "pause recording", "delete recording",
+                "discard", "cancel recording", "हटाएं"
+            )
+            if (nodeTreeContainsText(root) { text ->
+                    val lower = text.lowercase()
+                    lockKeywords.any { lower.contains(it) }
+                }
+            ) {
+                return true
+            }
+            val timerRegex = Regex("^0:\\d{2}$")
+            return nodeTreeContainsText(root) { text -> timerRegex.matches(text.trim()) }
+        }
+
+        private suspend fun dispatchGestureAndAwait(
+            svc: VenomAccessibilityService,
+            gesture: android.accessibilityservice.GestureDescription
+        ): Boolean = suspendCancellableCoroutine { cont ->
+            val dispatched = runCatching {
+                svc.dispatchGesture(
+                    gesture,
+                    object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
+                        override fun onCompleted(gestureDescription: android.accessibilityservice.GestureDescription?) {
+                            if (cont.isActive) cont.resume(true)
+                        }
+
+                        override fun onCancelled(gestureDescription: android.accessibilityservice.GestureDescription?) {
+                            if (cont.isActive) cont.resume(false)
+                        }
+                    },
+                    svc.mainHandler
+                )
+            }.getOrDefault(false)
+            if (!dispatched && cont.isActive) {
+                cont.resume(false)
+            }
+        }
+
+        /**
+         * Hardened hold-and-lock flow:
+         * 1) Dismisses any "Can't record voice messages during a phone call." dialog (retry 2x, 450ms wait).
+         * 2) Computes density-aware swipe distance: (heightPixels * 0.14f).coerceIn(180f, 380f).
+         * 3) Awaits dispatchGesture callback via suspendCancellableCoroutine.
+         * 4) Verifies WhatsApp actually entered recording/locked state before returning LOCKED.
+         */
+        suspend fun performHoldAndLockWhatsAppMicVerified(): WhatsAppMicLockResult {
+            val svc = instance ?: return WhatsAppMicLockResult.SERVICE_NOT_RUNNING
+            val popupCleared = dismissWhatsAppCallErrorDialog(maxAttempts = 2)
+            if (!popupCleared) return WhatsAppMicLockResult.CALL_ERROR_POPUP
+
+            var retriedAfterPopup = false
+            while (true) {
+                val root = svc.rootInActiveWindow ?: return WhatsAppMicLockResult.NOT_IN_WHATSAPP
+                val pkg = root.packageName?.toString().orEmpty()
+                if (pkg != "com.whatsapp" && pkg != "com.whatsapp.w4b") {
+                    return WhatsAppMicLockResult.NOT_IN_WHATSAPP
+                }
+                if (isWhatsAppRecordingLocked(root, pkg)) {
+                    return WhatsAppMicLockResult.LOCKED
+                }
+                val mic = findWhatsAppVoiceMicNode(root) ?: return WhatsAppMicLockResult.MIC_NOT_FOUND
+                val rect = android.graphics.Rect()
+                mic.getBoundsInScreen(rect)
+                if (rect.isEmpty) return WhatsAppMicLockResult.MIC_NOT_FOUND
+
+                val metrics = svc.resources.displayMetrics
+                val swipeDist = WhatsAppVoiceNoteEngine.computeMicLockSwipeDistancePx(metrics.heightPixels)
+                val startX = rect.exactCenterX()
+                val startY = rect.exactCenterY()
+                val lockY = (startY - swipeDist).coerceAtLeast(80f)
+
+                val gesture = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val holdPath = android.graphics.Path().apply {
+                        moveTo(startX, startY)
+                        lineTo(startX, startY - 2f)
+                    }
+                    val holdStroke = android.accessibilityservice.GestureDescription.StrokeDescription(
+                        holdPath,
+                        0L,
+                        280L,
+                        true
+                    )
+                    val swipePath = android.graphics.Path().apply {
+                        moveTo(startX, startY - 2f)
+                        lineTo(startX, lockY)
+                    }
+                    val swipeStroke = holdStroke.continueStroke(swipePath, 0L, 420L, false)
+                    android.accessibilityservice.GestureDescription.Builder()
+                        .addStroke(swipeStroke)
+                        .build()
+                } else {
+                    val path = android.graphics.Path().apply {
+                        moveTo(startX, startY)
+                        lineTo(startX, lockY)
+                    }
+                    android.accessibilityservice.GestureDescription.Builder()
+                        .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, 700L))
+                        .build()
+                }
+
+                val gestureOk = dispatchGestureAndAwait(svc, gesture)
+                if (!gestureOk) {
+                    return WhatsAppMicLockResult.GESTURE_CANCELLED
+                }
+
+                var sawPopup = false
+                val verifyDeadline = System.currentTimeMillis() + 1_600L
+                while (System.currentTimeMillis() < verifyDeadline) {
+                    delay(200L)
+                    val fresh = svc.rootInActiveWindow ?: continue
+                    val freshPkg = fresh.packageName?.toString().orEmpty()
+                    if (nodeTreeContainsText(fresh) { WhatsAppVoiceNoteEngine.isCallErrorDialogText(it) }) {
+                        sawPopup = true
+                        break
+                    }
+                    if ((freshPkg == "com.whatsapp" || freshPkg == "com.whatsapp.w4b") &&
+                        isWhatsAppRecordingLocked(fresh, freshPkg)
+                    ) {
+                        return WhatsAppMicLockResult.LOCKED
+                    }
+                }
+
+                if (sawPopup) {
+                    val cleared = dismissWhatsAppCallErrorDialog(maxAttempts = 2)
+                    if (!cleared || retriedAfterPopup) {
+                        return WhatsAppMicLockResult.CALL_ERROR_POPUP
+                    }
+                    retriedAfterPopup = true
+                    continue
+                }
+
+                // Clean up any partial recording state before reporting failure
+                tapWhatsAppVoiceTrash()
+                return WhatsAppMicLockResult.NOT_LOCKED
+            }
+        }
+
+        fun performHoldAndLockWhatsAppMic(): Boolean {
+            val svc = instance ?: return false
+            val root = svc.rootInActiveWindow ?: return false
+            val pkg = root.packageName?.toString().orEmpty()
+            if (pkg != "com.whatsapp" && pkg != "com.whatsapp.w4b") return false
+            val mic = findWhatsAppVoiceMicNode(root) ?: return false
+            val rect = android.graphics.Rect()
+            mic.getBoundsInScreen(rect)
+            if (rect.isEmpty) return false
+            val swipeDist = WhatsAppVoiceNoteEngine.computeMicLockSwipeDistancePx(
+                svc.resources.displayMetrics.heightPixels
+            )
+            val startX = rect.exactCenterX()
+            val startY = rect.exactCenterY()
+            val lockY = (startY - swipeDist).coerceAtLeast(80f)
+            val path = android.graphics.Path().apply {
+                moveTo(startX, startY)
+                lineTo(startX, lockY)
+            }
+            val gesture = android.accessibilityservice.GestureDescription.Builder()
+                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, 650L))
+                .build()
+            return runCatching { svc.dispatchGesture(gesture, null, null) }.getOrDefault(false)
+        }
+
+        suspend fun tapWhatsAppVoiceSendVerified(maxAttempts: Int = 4): Boolean {
+            repeat(maxAttempts.coerceAtLeast(1)) {
+                val svc = instance ?: return false
+                val root = svc.rootInActiveWindow
+                val pkg = root?.packageName?.toString().orEmpty()
+                if (root != null && (pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b")) {
+                    val voiceSendIds = listOf(
+                        "$pkg:id/voice_note_btn_send",
+                        "$pkg:id/send_voice_note",
+                        "$pkg:id/send",
+                        "$pkg:id/send_container"
+                    )
+                    for (id in voiceSendIds) {
+                        val nodes = root.findAccessibilityNodeInfosByViewId(id)
+                        if (!nodes.isNullOrEmpty()) {
+                            for (n in nodes) {
+                                if (svc.isVoiceMicNode(n)) continue
+                                val clickable = svc.findClickableSelfOrAncestor(n)
+                                if (clickable != null && !svc.isVoiceMicNode(clickable)) {
+                                    if (runCatching {
+                                            clickable.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+                                        }.getOrDefault(false)
+                                    ) {
+                                        return true
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    val sendLabels = listOf("Send voice message", "Send", "भेजें", "Send message", "Send button")
+                    for (lbl in sendLabels) {
+                        val found = svc.findClickableByContentDescription(root, lbl)
+                            ?: svc.findClickableByTextOrDesc(root, lbl)
+                        if (found != null && found.isEnabled && !svc.isVoiceMicNode(found)) {
+                            if (runCatching {
+                                    found.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+                                }.getOrDefault(false)
+                            ) {
+                                return true
+                            }
+                        }
+                    }
+                }
+                delay(250L)
+            }
+            return false
+        }
+
+        fun tapWhatsAppVoiceSend(): Boolean {
+            val svc = instance ?: return false
+            val root = svc.rootInActiveWindow ?: return false
+            val pkg = root.packageName?.toString().orEmpty()
+            if (pkg != "com.whatsapp" && pkg != "com.whatsapp.w4b") return false
+            val sendBtn = svc.findWhatsAppSendButton(root, pkg) ?: return false
+            return runCatching { sendBtn.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)
+        }
+
+        fun tapWhatsAppVoiceTrash(): Boolean {
+            val svc = instance ?: return false
+            val root = svc.rootInActiveWindow ?: return false
+            val pkg = root.packageName?.toString().orEmpty()
+            if (pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b") {
+                val trashIds = listOf(
+                    "$pkg:id/voice_note_cancel",
+                    "$pkg:id/voice_note_btn_trash",
+                    "$pkg:id/delete_btn",
+                    "$pkg:id/delete"
+                )
+                for (id in trashIds) {
+                    val nodes = root.findAccessibilityNodeInfosByViewId(id)
+                    if (!nodes.isNullOrEmpty()) {
+                        for (n in nodes) {
+                            val clickable = svc.findClickableSelfOrAncestor(n) ?: n
+                            if (runCatching {
+                                    clickable.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+                                }.getOrDefault(false)
+                            ) {
+                                return true
+                            }
+                        }
+                    }
+                }
+            }
+            val labels = listOf("Delete", "Cancel", "Trash", "Discard", "हटाएं", "रद्द")
+            for (label in labels) {
+                val found = svc.findClickableByContentDescription(root, label)
+                    ?: svc.findClickableByTextOrDesc(root, label)
+                if (found != null) {
+                    return runCatching { found.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)
+                }
+            }
+            return false
+        }
+
+                fun isRunning(): Boolean = instance != null
 
         fun getCurrentForegroundPackage(): String =
             runCatching { instance?.rootInActiveWindow?.packageName?.toString().orEmpty() }.getOrDefault("")

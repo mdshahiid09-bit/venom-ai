@@ -295,7 +295,10 @@ function parseQuotaMetrics(raw) {
     const t = line.trim();
     if (!t || /^[-=_]{3,}$/.test(t)) continue;
     const pctMatch = t.match(/(\d{1,3})\s*%/);
-    const percent = pctMatch ? Math.max(0, Math.min(100, parseInt(pctMatch[1], 10))) : null;
+    const rawPct = pctMatch ? Math.max(0, Math.min(100, parseInt(pctMatch[1], 10))) : null;
+    // Detect "remaining / left / available" so 100% remaining is NEVER inverted into 100% used!
+    const isRemainingPct = rawPct !== null && /remaining|left|available|free/i.test(t) && !/\bused\b/i.test(t);
+    const percent = rawPct !== null ? (isRemainingPct ? (100 - rawPct) : rawPct) : null;
     if (t.includes(":")) {
       const idx = t.indexOf(":");
       const label = t.slice(0, idx).replace(/^[\*\-•>]\s*/, "").trim();
@@ -802,11 +805,17 @@ function buildAgyArgs(body, prompt, outputFormat) {
   const sandboxMode = body.sandbox_mode !== false;
   const continueSession = body.continue_session === true;
 
-  const validMode = ["accept-edits", "auto", "plan"].includes(mode) ? mode : "accept-edits";
+  const isFullAccess = mode === "full-access";
+  const validMode = isFullAccess ? "auto" : (["accept-edits", "auto", "plan"].includes(mode) ? mode : "accept-edits");
   const validEffort = ["none", "low", "medium", "high", "xhigh", "max"].includes(effort) ? effort : "";
+  const rawTimeoutSec = Number(body.print_timeout_sec);
+  const printTimeoutSec = Number.isFinite(rawTimeoutSec) && rawTimeoutSec > 0
+    ? Math.min(Math.max(Math.floor(rawTimeoutSec), 300), 3600)
+    : 1800;
 
-  const args = ["-p", prompt, "--output-format", outputFormat, "--mode", validMode];
-  if (validMode === "auto" || validMode === "accept-edits") {
+  const args = ["-p", prompt, "--output-format", outputFormat, "--mode", validMode, "--print-timeout", `${printTimeoutSec}s`];
+  // NEVER default to --dangerously-skip-permissions — only when user explicitly selects Full Access.
+  if (isFullAccess) {
     args.push("--dangerously-skip-permissions");
   }
   const modelHasEmbeddedEffort = /(?:^|[-_])(none|low|medium|high|xhigh|max)$/i.test(model);
@@ -1188,11 +1197,57 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  if (req.method === "GET" && url === "/v1/cli/check-update") {
+    const verRes = await runCmd(["--version"], { timeoutMs: 8000 });
+    const currentVersion = stripAnsi(verRes.stdout || verRes.stderr).trim().match(/\d+\.\d+\.\d+/)?.[0] || "";
+    const chk = await runCmd(["changelog"], { timeoutMs: 12000 });
+    const latestMatch = stripAnsi(chk.stdout || chk.stderr).match(/\d+\.\d+\.\d+/);
+    const latestVersion = latestMatch ? latestMatch[0] : currentVersion;
+    const updateAvailable = Boolean(currentVersion && latestVersion && latestVersion !== currentVersion);
+    return sendJson(res, 200, { ok: true, currentVersion, latestVersion, updateAvailable });
+  }
+
   if (req.method === "POST" && url === "/v1/cli/update") {
-    const out = await runCmd(["update"], { timeoutMs: 60000 });
+    // 1. Resolve & backup working agy binary before updating
+    let binPath = "";
+    let backupPath = "";
+    try {
+      const whichOut = await new Promise((resolve) => {
+        execFile("/bin/sh", ["-c", "command -v agy"], { env: AGY_ENV, timeout: 5000 }, (err, stdout) => {
+          resolve(err ? "" : String(stdout || "").trim().split("\n")[0]);
+        });
+      });
+      if (whichOut && fs.existsSync(whichOut)) {
+        binPath = whichOut;
+        backupPath = `${whichOut}.venom_backup`;
+        fs.copyFileSync(binPath, backupPath);
+      }
+    } catch (_) {}
+
+    // 2. Run update
+    const out = await runCmd(["update"], { timeoutMs: 120000 });
+
+    // 3. Automatic bridge smoke test (agy --version && agy models)
+    const smokeVer = await runCmd(["--version"], { timeoutMs: 10000 });
+    const smokeModels = await runCmd(["models"], { timeoutMs: 18000 });
+    const smokeOk = smokeVer.ok && smokeModels.ok;
+
+    // 4. Auto-rollback if smoke test fails!
+    if (!smokeOk && binPath && backupPath && fs.existsSync(backupPath)) {
+      try {
+        fs.copyFileSync(backupPath, binPath);
+        fs.chmodSync(binPath, 0o755);
+      } catch (_) {}
+      return sendJson(res, 200, {
+        ok: false,
+        rolledBack: true,
+        message: "Update failed smoke test — auto-rolled back to previous working agy binary.",
+      });
+    }
     return sendJson(res, 200, {
-      ok: out.ok,
-      message: stripAnsi(out.stdout || out.stderr).slice(0, 400) || "Antigravity CLI update check complete.",
+      ok: out.ok && smokeOk,
+      rolledBack: false,
+      message: stripAnsi(out.stdout || out.stderr).slice(0, 400) || "Antigravity CLI updated and passed smoke test.",
     });
   }
 

@@ -62,6 +62,8 @@ import com.venomai.free.taskagent.TaskMacro
 import com.venomai.free.taskagent.TaskOutputStyle
 import com.venomai.free.taskagent.VideoGenProvider
 import com.venomai.free.terminal.TerminalFormatters
+import com.venomai.free.ui.components.ClayColors
+import com.venomai.free.ui.theme.VenomColors
 import java.util.UUID
 
 private enum class TaskSettingsPage(val title: String, val subtitle: String, val badge: String) {
@@ -72,6 +74,7 @@ private enum class TaskSettingsPage(val title: String, val subtitle: String, val
     AGY_EXTENSIONS("Agents, MCP & Plugins", "Manage agents, MCP servers, plugins and CLI console", "CLI"),
     LINUX_ENGINE("Built-In Linux Engine", "ARM64 RootFS, PRoot runtime and zero-redownload repair", "Linux"),
     CODING_MEMORY("Workspace & Memory", "Sandbox or custom project folder and coding memory", "Memory"),
+    RULES_MANAGER("Rules Manager", "Global ~/.gemini & workspace .agents/rules/*.md", "Rules"),
     MEDIA_GEN("Image & Video Studio", "Google Flow, Veo, Imagen, Flux and custom media APIs", "Studio"),
     WORKSPACE("Storage Paths", "Default storage root and protected directory rules", "Storage"),
     SAFETY("Safety & Guards", "Delete or overwrite confirmation and blocked commands", "Guard"),
@@ -117,7 +120,7 @@ fun TaskAgentSettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF090D16))
+            .background(VenomColors.DeepSpace)
             .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
@@ -131,8 +134,8 @@ fun TaskAgentSettingsScreen(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF141B2D))
-                    .border(1.dp, Color(0xFF23304A), CircleShape)
+                    .background(ClayColors.SurfaceSoft)
+                    .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
                     .clickable {
                         if (activePage == TaskSettingsPage.HUB) onBack() else activePage = TaskSettingsPage.HUB
                     },
@@ -141,7 +144,7 @@ fun TaskAgentSettingsScreen(
                 Icon(
                     painter = painterResource(id = R.drawable.ic_arrow_back),
                     contentDescription = "Back",
-                    tint = Color(0xFFF1F5F9),
+                    tint = VenomColors.TextPrimary,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -149,13 +152,13 @@ fun TaskAgentSettingsScreen(
                 Text(
                     text = activePage.title,
                     style = MaterialTheme.typography.titleLarge,
-                    color = Color(0xFFF8FAFC),
+                    color = VenomColors.TextPrimary,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = activePage.subtitle,
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF94A3B8)
+                    color = VenomColors.TextSecondary
                 )
             }
             Box(
@@ -183,9 +186,9 @@ fun TaskAgentSettingsScreen(
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = when {
-                        agy.bridgeOnline && agy.authenticated -> Color(0xFF059669)
-                        agy.bridgeOnline -> Color(0xFFD97706)
-                        else -> Color(0xFFDC2626)
+                        agy.bridgeOnline && agy.authenticated -> VenomColors.EmeraldAccent
+                        agy.bridgeOnline -> VenomColors.AmberAccent
+                        else -> VenomColors.CrimsonAccent
                     },
                     fontWeight = FontWeight.Bold
                 )
@@ -207,11 +210,15 @@ fun TaskAgentSettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(24.dp))
-                            .background(Color(0xFF0F172A))
-                            .border(1.dp, Color(0xFF334155), RoundedCornerShape(24.dp))
+                            .background(ClayColors.SurfaceWhite)
+                            .border(1.dp, VenomColors.GlassBorder, RoundedCornerShape(24.dp))
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        val permMode = com.venomai.free.taskagent.AgyPermissionMode.fromWire(cfg.agyMode)
+                        val quotaInfo = remember(agy.quotaMetrics, agy.quotaText, agy.authenticated) {
+                            resolveStudioQuotaDisplay(agy)
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -227,37 +234,75 @@ fun TaskAgentSettingsScreen(
                                         .clip(CircleShape)
                                         .background(
                                             when {
-                                                agy.bridgeOnline && agy.authenticated -> Color(0xFF10B981)
-                                                agy.bridgeOnline -> Color(0xFFF59E0B)
-                                                else -> Color(0xFFEF4444)
+                                                agy.bridgeOnline && agy.authenticated -> VenomColors.EmeraldAccent
+                                                agy.bridgeOnline -> VenomColors.AmberAccent
+                                                else -> VenomColors.CrimsonAccent
                                             }
                                         )
                                 )
                                 Text(
-                                    text = "Antigravity CLI ${agy.cliVersion.ifBlank { "(agy)" }}",
+                                    text = "Venom Code ${agy.cliVersion}".trim(),
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = Color.White,
+                                    color = VenomColors.TextPrimary,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                             Text(
-                                text = cfg.agyMode.uppercase(),
+                                text = permMode.badge,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF38BDF8),
+                                color = when (permMode) {
+                                    com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS -> VenomColors.AmberAccent
+                                    com.venomai.free.taskagent.AgyPermissionMode.ASK -> VenomColors.EmeraldAccent
+                                    else -> VenomColors.CyanAccent
+                                },
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF1E293B))
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    .background(VenomColors.GlassFillStrong)
+                                    .clickable {
+                                        val next = when (permMode) {
+                                            com.venomai.free.taskagent.AgyPermissionMode.ASK -> com.venomai.free.taskagent.AgyPermissionMode.AUTO
+                                            com.venomai.free.taskagent.AgyPermissionMode.AUTO -> com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS
+                                            com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS -> com.venomai.free.taskagent.AgyPermissionMode.ASK
+                                        }
+                                        onUpdateConfig { it.copy(agyMode = next.wireMode) }
+                                        onFeedback("Permission mode: ${next.label}")
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
                             )
                         }
 
                         Text(
-                            text = "Model: ${cfg.primaryModel.ifBlank { "Auto / Syncing..." }}  •  Effort: ${cfg.agyEffort.uppercase()}",
+                            text = "Model: ${cfg.primaryModel.ifBlank { "Auto / Syncing..." }}  •  ${permMode.label}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFCBD5E1),
+                            color = VenomColors.TextSecondary,
                             fontWeight = FontWeight.Medium
                         )
+
+                        // Honest live Quota bar (never misreports "100% remaining" as "100% used"!)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    text = "Quota",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VenomColors.TextMuted
+                                )
+                                Text(
+                                    text = quotaInfo.labelText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = quotaInfo.accentColor,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { quotaInfo.barFraction.coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+                                color = quotaInfo.accentColor,
+                                trackColor = ClayColors.SurfaceSoft
+                            )
+                        }
 
                         // 3 Quick-Jump Production Studio Tiles
                         Row(
@@ -267,21 +312,21 @@ fun TaskAgentSettingsScreen(
                             HubQuickTile(
                                 title = "${agy.models.size.takeIf { it > 0 } ?: taskState.fetchedModels.size}",
                                 label = "Models",
-                                accent = Color(0xFF38BDF8),
+                                accent = VenomColors.CyanAccent,
                                 modifier = Modifier.weight(1f)
                             ) { activePage = TaskSettingsPage.AGY_MODELS }
 
                             HubQuickTile(
                                 title = if (agy.authenticated) "LIVE" else "AUTH",
                                 label = "Quota",
-                                accent = Color(0xFF34D399),
+                                accent = VenomColors.EmeraldAccent,
                                 modifier = Modifier.weight(1f)
                             ) { activePage = TaskSettingsPage.AGY_QUOTA }
 
                             HubQuickTile(
                                 title = if (cfg.codingWorkspaceMode == "CUSTOM") "CUSTOM" else "SANDBOX",
                                 label = "Linux",
-                                accent = Color(0xFFA78BFA),
+                                accent = VenomColors.VioletAccent,
                                 modifier = Modifier.weight(1f)
                             ) { activePage = TaskSettingsPage.LINUX_ENGINE }
                         }
@@ -295,6 +340,7 @@ fun TaskAgentSettingsScreen(
                             TaskSettingsPage.LINUX_ENGINE
                         ),
                         "DEVELOPER & CLI" to listOf(
+                            TaskSettingsPage.RULES_MANAGER,
                             TaskSettingsPage.AGY_EXTENSIONS,
                             TaskSettingsPage.CODING_MEMORY,
                             TaskSettingsPage.TERMINAL,
@@ -317,7 +363,7 @@ fun TaskAgentSettingsScreen(
                         Text(
                             text = groupTitle,
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF64748B),
+                            color = VenomColors.TextMuted,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(start = 6.dp, top = 6.dp, bottom = 2.dp)
                         )
@@ -325,8 +371,8 @@ fun TaskAgentSettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(20.dp))
-                                .background(Color(0xFF0F172A))
-                                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(20.dp))
+                                .background(ClayColors.SurfaceWhite)
+                                .border(1.dp, VenomColors.GlassFillStrong, RoundedCornerShape(20.dp))
                         ) {
                             pages.forEachIndexed { idx, page ->
                                 Row(
@@ -339,10 +385,26 @@ fun TaskAgentSettingsScreen(
                                             }
                                             activePage = page
                                         }
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
+                                    val (iconRes, iconAccent, tintIcon) = studioPageVisual(page)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(iconAccent.copy(alpha = 0.14f))
+                                            .border(1.dp, iconAccent.copy(alpha = 0.34f), RoundedCornerShape(12.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(id = iconRes),
+                                            contentDescription = null,
+                                            tint = if (tintIcon) iconAccent else Color.Unspecified,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                     Column(
                                         modifier = Modifier.weight(1f),
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -350,31 +412,34 @@ fun TaskAgentSettingsScreen(
                                         Text(
                                             text = page.title,
                                             style = MaterialTheme.typography.titleSmall,
-                                            color = Color(0xFFF8FAFC),
+                                            color = VenomColors.TextPrimary,
                                             fontWeight = FontWeight.SemiBold
                                         )
                                         Text(
                                             text = page.subtitle,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = Color(0xFF94A3B8)
+                                            color = VenomColors.TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     if (page.badge.isNotBlank()) {
                                         Text(
                                             text = page.badge,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFF38BDF8),
-                                            fontWeight = FontWeight.Medium,
+                                            color = iconAccent,
+                                            fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(10.dp))
-                                                .background(Color(0xFF1E293B))
+                                                .background(iconAccent.copy(alpha = 0.12f))
+                                                .border(1.dp, iconAccent.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
                                                 .padding(horizontal = 9.dp, vertical = 4.dp)
                                         )
                                     }
                                     Icon(
-                                        painter = painterResource(id = R.drawable.ic_chevron_right),
+                                        painter = painterResource(id = R.drawable.ic_arc_chevron_right),
                                         contentDescription = null,
-                                        tint = Color(0xFF64748B),
+                                        tint = VenomColors.TextMuted,
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -384,7 +449,7 @@ fun TaskAgentSettingsScreen(
                                             .fillMaxWidth()
                                             .padding(horizontal = 16.dp)
                                             .height(1.dp)
-                                            .background(Color(0xFF1E293B))
+                                            .background(VenomColors.GlassFillStrong)
                                     )
                                 }
                             }
@@ -418,6 +483,11 @@ fun TaskAgentSettingsScreen(
                 TaskSettingsPage.LINUX_ENGINE -> BuiltInLinuxEnginePage(
                     taskState = taskState,
                     onUpdateConfig = onUpdateConfig,
+                    onFeedback = onFeedback
+                )
+
+                TaskSettingsPage.RULES_MANAGER -> AgyRulesManagerScreen(
+                    customWorkspacePath = cfg.customCodingWorkspacePath,
                     onFeedback = onFeedback
                 )
 
@@ -502,7 +572,7 @@ private fun HubQuickTile(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF1E293B))
+            .background(VenomColors.GlassFillStrong)
             .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 8.dp),
@@ -519,7 +589,7 @@ private fun HubQuickTile(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFF94A3B8)
+            color = VenomColors.TextSecondary
         )
     }
 }
@@ -541,8 +611,8 @@ private fun AntigravityEngineAuthPage(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(Color(0xFF0F172A))
-            .border(1.dp, Color(0xFF334155), RoundedCornerShape(22.dp))
+            .background(ClayColors.SurfaceWhite)
+            .border(1.dp, VenomColors.GlassBorder, RoundedCornerShape(22.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -561,9 +631,9 @@ private fun AntigravityEngineAuthPage(
                     },
                     style = MaterialTheme.typography.titleMedium,
                     color = when {
-                        !agy.bridgeOnline || !agy.agyInstalled -> Color(0xFFF87171)
-                        !agy.authenticated -> Color(0xFFFBBF24)
-                        else -> Color(0xFF34D399)
+                        !agy.bridgeOnline || !agy.agyInstalled -> VenomColors.CrimsonAccent
+                        !agy.authenticated -> VenomColors.AmberAccent
+                        else -> VenomColors.EmeraldAccent
                     },
                     fontWeight = FontWeight.Bold
                 )
@@ -572,13 +642,13 @@ private fun AntigravityEngineAuthPage(
                     else if (agy.authenticated) "Official Google Antigravity Session Active"
                     else "Not signed in • Official Google OAuth (zero API keys)",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF94A3B8)
+                    color = VenomColors.TextSecondary
                 )
             }
             Text(
                 text = "agy ${agy.cliVersion.ifBlank { "--" }}",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFF38BDF8),
+                color = VenomColors.CyanAccent,
                 fontFamily = FontFamily.Monospace
             )
         }
@@ -607,7 +677,8 @@ private fun AntigravityEngineAuthPage(
             }
         }
 
-        // Primary Account Actions (2x2 balanced grid — zero chopped buttons)
+        // 1. SINGLE UNIFIED Auth + Engine Card (zero duplicate sections, zero solid white buttons)
+        var showInlineAuthCodeField by remember { mutableStateOf(false) }
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -617,7 +688,7 @@ private fun AntigravityEngineAuthPage(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(modifier = Modifier.weight(1f)) {
-                    ActionPill("Official Sign-In", Color(0xFF2563EB), modifier = Modifier.fillMaxWidth()) {
+                    ActionPill("Official Sign-In", VenomColors.CyanAccent, modifier = Modifier.fillMaxWidth()) {
                         val engineReady = agy.bridgeOnline || bridgeSvc.bridgeReachable || (bridgeSvc.hasRootfs && bridgeSvc.hasNode)
                         if (!engineReady) {
                             onFeedback("Install the Built-In Linux Engine first (400 MB RootFS) to generate the Sign-In URL.")
@@ -625,21 +696,18 @@ private fun AntigravityEngineAuthPage(
                             if (!agy.bridgeOnline && !bridgeSvc.bridgeReachable) {
                                 onFeedback("Starting Linux Engine and generating Sign-In URL...")
                             }
+                            showInlineAuthCodeField = true
                             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.triggerAgyLogin { authUrl, msg ->
                                 onFeedback(msg)
                                 if (authUrl.isNotBlank()) {
-                                    runCatching {
-                                        val i = Intent(Intent.ACTION_VIEW, Uri.parse(authUrl))
-                                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        context.startActivity(i)
-                                    }
+                                    openInCustomTabOrBrowser(context, authUrl, android.graphics.Color.TRANSPARENT)
                                 }
                             }
                         }
                     }
                 }
                 Box(modifier = Modifier.weight(1f)) {
-                    ActionPill(if (taskState.isCheckingAgyBridge) "Syncing" else "Sync Status", Color(0xFF0284C7), modifier = Modifier.fillMaxWidth()) {
+                    ActionPill(if (taskState.isCheckingAgyBridge) "Syncing" else "Sync Status", VenomColors.EmeraldAccent, modifier = Modifier.fillMaxWidth()) {
                         com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
                     }
                 }
@@ -649,7 +717,7 @@ private fun AntigravityEngineAuthPage(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(modifier = Modifier.weight(1f)) {
-                    ActionPill("Update CLI", Color(0xFF7C3AED), modifier = Modifier.fillMaxWidth()) {
+                    ActionPill("Update CLI", VenomColors.VioletAccent, modifier = Modifier.fillMaxWidth()) {
                         if (!agy.bridgeOnline) {
                             onFeedback("Engine is offline.")
                         } else {
@@ -660,7 +728,7 @@ private fun AntigravityEngineAuthPage(
                     }
                 }
                 Box(modifier = Modifier.weight(1f)) {
-                    ActionPill("Sign Out", Color(0xFFDC2626), modifier = Modifier.fillMaxWidth()) {
+                    ActionPill("Sign Out", VenomColors.CrimsonAccent, modifier = Modifier.fillMaxWidth()) {
                         if (!agy.bridgeOnline) {
                             onFeedback("Engine is offline — start the engine before signing out.")
                         } else {
@@ -671,35 +739,42 @@ private fun AntigravityEngineAuthPage(
                     }
                 }
             }
-        }
-    }
-
-    // 2. ALWAYS-VISIBLE OAuth Auth Code / Token Paste & Submit Card
-    SettingsCard(
-        title = "Account Sign-In • Paste Auth Code / Token",
-        subtitle = "After completing Official Sign-In, paste the Auth Code / Token from your browser here and tap Submit"
-    ) {
-        ClayTextField(
-            value = authCodeInput,
-            onValueChange = { authCodeInput = it },
-            label = "Antigravity OAuth Auth Code / Token",
-            placeholder = "Paste copied auth code here..."
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        ActionPill("Submit Auth Code", Color(0xFF059669)) {
-            if (authCodeInput.isNotBlank()) {
-                val code = authCodeInput.trim()
-                authCodeInput = ""
-                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.submitAgyAuthCode(code) { _, msg ->
-                    onFeedback(msg)
+            AnimatedVisibility(visible = showInlineAuthCodeField || authCodeInput.isNotBlank()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ClayTextField(
+                        value = authCodeInput,
+                        onValueChange = { authCodeInput = it },
+                        label = "Authorize Code / Token",
+                        placeholder = "Paste copied auth code from browser..."
+                    )
+                    ActionPill("Verify Auth Code", VenomColors.EmeraldAccent, modifier = Modifier.fillMaxWidth()) {
+                        if (authCodeInput.isNotBlank()) {
+                            val code = authCodeInput.trim()
+                            authCodeInput = ""
+                            showInlineAuthCodeField = false
+                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.submitAgyAuthCode(code) { _, msg ->
+                                onFeedback(msg)
+                            }
+                        } else {
+                            onFeedback("Paste the copied Authorize code first.")
+                        }
+                    }
                 }
-            } else {
-                onFeedback("Pehle copied Auth Code / Token paste karein.")
+            }
+            if (!agy.authenticated && !showInlineAuthCodeField && authCodeInput.isBlank()) {
+                Text(
+                    text = "Already have an authorize code? Tap to paste",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VenomColors.CyanAccent,
+                    modifier = Modifier
+                        .clickable { showInlineAuthCodeField = true }
+                        .padding(vertical = 2.dp)
+                )
             }
         }
     }
 
-    // 3. 24/7 Built-In Linux Engine Service & Live Diagnostics
+    // 2. 24/7 Built-In Linux Engine Service & Live Diagnostics
     SettingsCard(
         title = when (bridgeSvc.mode) { "BUILTIN_LINUX" -> "Built-In Linux Engine • Active"; "STARTING" -> "Built-In Linux Engine • Starting"; "NOT_INSTALLED" -> "Built-In Linux Engine • Not Installed"; "NEEDS_REINSTALL" -> "Built-In Linux Engine • Needs Repair"; else -> "Built-In Linux Engine • Idle" },
         subtitle = bridgeSvc.lastStatusText
@@ -727,7 +802,7 @@ private fun AntigravityEngineAuthPage(
         )
         if (cfg.preferNativeTermuxBridge) {
             val clipMgr = androidx.compose.ui.platform.LocalClipboardManager.current
-            ActionPill("Copy Termux Bridge Command", tint = Color(0xFF0F766E), modifier = Modifier.fillMaxWidth()) {
+            ActionPill("Copy Termux Bridge Command", tint = VenomColors.EmeraldAccent, modifier = Modifier.fillMaxWidth()) {
                 clipMgr.setText(androidx.compose.ui.text.AnnotatedString("node \"/storage/emulated/0/Venom Ai/venom-ai/scripts/venom_agy_bridge.mjs\" --port 8799"))
                 onFeedback("Termux command copied! Paste in Termux to run at native 0ms speed.")
             }
@@ -761,7 +836,7 @@ private fun AntigravityEngineAuthPage(
                 }
             }
             Box(modifier = Modifier.weight(1f)) {
-                ActionPill("Soft-Repair (0 MB)", Color(0xFF059669), modifier = Modifier.fillMaxWidth()) {
+                ActionPill("Soft-Repair (0 MB)", VenomColors.EmeraldAccent, modifier = Modifier.fillMaxWidth()) {
                     val repaired = com.venomai.free.terminal.VenomLinuxEnvManager.softRepairIfPresent(context)
                     if (repaired) {
                         com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startOrRestartBridgeService()
@@ -778,7 +853,7 @@ private fun AntigravityEngineAuthPage(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF0F172A))
+                    .background(ClayColors.SurfaceWhite)
                     .padding(10.dp)
             ) {
                 Text(
@@ -787,7 +862,7 @@ private fun AntigravityEngineAuthPage(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp
                     ),
-                    color = Color(0xFF93C5FD)
+                    color = VenomColors.CyanAccent
                 )
             }
         }
@@ -806,7 +881,7 @@ private fun StatusChip(label: String, ok: Boolean, modifier: Modifier = Modifier
         Text(
             text = "${if (ok) "✓" else "✕"} $label",
             style = MaterialTheme.typography.labelSmall,
-            color = if (ok) Color(0xFF34D399) else Color(0xFFF87171),
+            color = if (ok) VenomColors.EmeraldAccent else VenomColors.CrimsonAccent,
             fontWeight = FontWeight.SemiBold
         )
     }
@@ -831,7 +906,7 @@ private fun AntigravityExtensionsPage(
                 onFeedback("Syncing agents, MCP, plugins & sessions...")
             }
             if (cfg.agyAgent.isNotBlank()) {
-                ActionPill("Reset Default", Color(0xFF64748B)) {
+                ActionPill("Reset Default", VenomColors.TextMuted) {
                     onUpdateConfig { it.copy(agyAgent = "") }
                     onFeedback("Agent reset to Default.")
                 }
@@ -839,7 +914,7 @@ private fun AntigravityExtensionsPage(
         }
         Spacer(modifier = Modifier.height(8.dp))
         if (agy.agents.isEmpty()) {
-            Text("No custom agents listed yet (or engine offline).", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
+            Text("No custom agents listed yet (or engine offline).", style = MaterialTheme.typography.bodySmall, color = VenomColors.TextSecondary)
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 agy.agents.forEach { agentLine ->
@@ -849,7 +924,7 @@ private fun AntigravityExtensionsPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) Color(0xFF0F172A) else Color(0xFF172033))
+                            .background(if (selected) ClayColors.SurfaceWhite else ClayColors.SurfaceSoft)
                             .clickable {
                                 onUpdateConfig { it.copy(agyAgent = agentId) }
                                 onFeedback("Selected agent: $agentId")
@@ -858,8 +933,8 @@ private fun AntigravityExtensionsPage(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(agentLine, style = MaterialTheme.typography.bodySmall, color = if (selected) Color.White else Color(0xFFF1F5F9))
-                        if (selected) Text("✓", color = Color(0xFF34D399), fontWeight = FontWeight.Bold)
+                        Text(agentLine, style = MaterialTheme.typography.bodySmall, color = if (selected) Color.White else VenomColors.TextPrimary)
+                        if (selected) Text("✓", color = VenomColors.EmeraldAccent, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -894,7 +969,7 @@ private fun AntigravityExtensionsPage(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionPill("Add MCP", Color(0xFF059669)) {
+            ActionPill("Add MCP", VenomColors.EmeraldAccent) {
                 if (mcpName.isBlank() || mcpTarget.isBlank()) {
                     onFeedback("Enter both MCP server name and command/URL.")
                 } else {
@@ -905,7 +980,7 @@ private fun AntigravityExtensionsPage(
                     }
                 }
             }
-            ActionPill("Remove MCP", Color(0xFFDC2626)) {
+            ActionPill("Remove MCP", VenomColors.CrimsonAccent) {
                 if (mcpName.isBlank()) {
                     onFeedback("Enter MCP server name to remove.")
                 } else {
@@ -918,10 +993,10 @@ private fun AntigravityExtensionsPage(
         }
         Spacer(modifier = Modifier.height(8.dp))
         if (agy.mcpServers.isEmpty()) {
-            Text("No MCP servers configured yet.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
+            Text("No MCP servers configured yet.", style = MaterialTheme.typography.bodySmall, color = VenomColors.TextSecondary)
         } else {
             agy.mcpServers.forEach { line ->
-                Text("• $line", style = MaterialTheme.typography.bodySmall, color = Color(0xFFF1F5F9), fontFamily = FontFamily.Monospace)
+                Text("• $line", style = MaterialTheme.typography.bodySmall, color = VenomColors.TextPrimary, fontFamily = FontFamily.Monospace)
             }
         }
     }
@@ -939,7 +1014,7 @@ private fun AntigravityExtensionsPage(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionPill("Install Plugin", Color(0xFF2563EB)) {
+            ActionPill("Install Plugin", VenomColors.VioletAccent) {
                 if (pluginName.isBlank()) {
                     onFeedback("Enter plugin name to install.")
                 } else {
@@ -949,7 +1024,7 @@ private fun AntigravityExtensionsPage(
                     }
                 }
             }
-            ActionPill("Remove Plugin", Color(0xFFDC2626)) {
+            ActionPill("Remove Plugin", VenomColors.CrimsonAccent) {
                 if (pluginName.isBlank()) {
                     onFeedback("Enter plugin name to remove.")
                 } else {
@@ -962,10 +1037,10 @@ private fun AntigravityExtensionsPage(
         }
         Spacer(modifier = Modifier.height(8.dp))
         if (agy.plugins.isEmpty()) {
-            Text("No plugins installed yet.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
+            Text("No plugins installed yet.", style = MaterialTheme.typography.bodySmall, color = VenomColors.TextSecondary)
         } else {
             agy.plugins.forEach { line ->
-                Text("• $line", style = MaterialTheme.typography.bodySmall, color = Color(0xFFF1F5F9), fontFamily = FontFamily.Monospace)
+                Text("• $line", style = MaterialTheme.typography.bodySmall, color = VenomColors.TextPrimary, fontFamily = FontFamily.Monospace)
             }
         }
     }
@@ -988,11 +1063,11 @@ private fun AntigravityExtensionsPage(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF1E293B))
+                        .background(VenomColors.GlassFillStrong)
                         .clickable { cliCommand = preset }
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
-                    Text(preset, style = MaterialTheme.typography.labelSmall, color = Color(0xFF38BDF8), fontFamily = FontFamily.Monospace)
+                    Text(preset, style = MaterialTheme.typography.labelSmall, color = VenomColors.CyanAccent, fontFamily = FontFamily.Monospace)
                 }
             }
         }
@@ -1020,13 +1095,13 @@ private fun AntigravityExtensionsPage(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF090D16))
+                    .background(VenomColors.DeepSpace)
                     .padding(10.dp)
             ) {
                 Text(
                     text = cliOutput,
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF93C5FD),
+                    color = VenomColors.CyanAccent,
                     fontFamily = FontFamily.Monospace
                 )
             }
@@ -1037,17 +1112,17 @@ private fun AntigravityExtensionsPage(
         title = "Saved CLI Conversations (${agy.conversations.size})",
         subtitle = "Live output of `agy conversations list`"
     ) {
-        ActionPill("Clean Old Conversations", Color(0xFFDC2626)) {
+        ActionPill("Clean Old Conversations", VenomColors.CrimsonAccent) {
             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.cleanAgyConversations { msg ->
                 onFeedback(msg)
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
         if (agy.conversations.isEmpty()) {
-            Text("No saved CLI conversations yet.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
+            Text("No saved CLI conversations yet.", style = MaterialTheme.typography.bodySmall, color = VenomColors.TextSecondary)
         } else {
             agy.conversations.take(12).forEach { line ->
-                Text("• $line", style = MaterialTheme.typography.bodySmall, color = Color(0xFFF1F5F9), fontFamily = FontFamily.Monospace)
+                Text("• $line", style = MaterialTheme.typography.bodySmall, color = VenomColors.TextPrimary, fontFamily = FontFamily.Monospace)
             }
         }
     }
@@ -1085,7 +1160,7 @@ private fun AntigravityModelsStudioPage(
         title = "Reasoning Effort & Execution Mode",
         subtitle = "Direct Antigravity CLI flags (--effort, --mode, --sandbox, --continue)"
     ) {
-        Text("Reasoning Effort", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF1F5F9), fontWeight = FontWeight.Bold)
+        Text("Reasoning Effort", style = MaterialTheme.typography.labelMedium, color = VenomColors.TextPrimary, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(6.dp))
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -1100,7 +1175,7 @@ private fun AntigravityModelsStudioPage(
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
-        Text("Agent Execution Mode", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF1F5F9), fontWeight = FontWeight.Bold)
+        Text("Agent Execution Mode", style = MaterialTheme.typography.labelMedium, color = VenomColors.TextPrimary, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("accept-edits" to "Accept Edits", "auto" to "Full Auto", "plan" to "Plan Only").forEach { (id, label) ->
@@ -1141,7 +1216,7 @@ private fun AntigravityModelsStudioPage(
                 onFeedback("Refreshing live Antigravity models...")
             }
             if (taskState.isCheckingAgyBridge) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF38BDF8))
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = VenomColors.CyanAccent)
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
@@ -1163,7 +1238,7 @@ private fun AntigravityModelsStudioPage(
                     "Koi matching model nahi mila."
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF94A3B8)
+                color = VenomColors.TextSecondary
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1173,10 +1248,10 @@ private fun AntigravityModelsStudioPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(if (selected) Color(0xFF0F172A) else Color(0xFF172033))
+                            .background(if (selected) ClayColors.SurfaceWhite else ClayColors.SurfaceSoft)
                             .border(
                                 width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) Color(0xFF38BDF8) else Color(0xFF23304A),
+                                color = if (selected) VenomColors.CyanAccent else VenomColors.GlassBorderSubtle,
                                 shape = RoundedCornerShape(16.dp)
                             )
                             .clickable {
@@ -1191,31 +1266,31 @@ private fun AntigravityModelsStudioPage(
                             Text(
                                 text = m.displayName,
                                 style = MaterialTheme.typography.titleSmall,
-                                color = if (selected) Color.White else Color(0xFFF1F5F9),
+                                color = if (selected) Color.White else VenomColors.TextPrimary,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = m.id,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) Color(0xFF94A3B8) else Color(0xFF94A3B8),
+                                color = if (selected) VenomColors.TextSecondary else VenomColors.TextSecondary,
                                 fontFamily = FontFamily.Monospace
                             )
                         }
                         Text(
                             text = m.tier.uppercase(),
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) Color(0xFF38BDF8) else Color(0xFF38BDF8),
+                            color = if (selected) VenomColors.CyanAccent else VenomColors.CyanAccent,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (selected) Color(0xFF1E293B) else Color(0x2238BDF8))
+                                .background(if (selected) VenomColors.GlassFillStrong else Color(0x2238BDF8))
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                         if (selected) {
                             Text(
                                 text = "✓",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = Color(0xFF34D399),
+                                color = VenomColors.EmeraldAccent,
                                 fontWeight = FontWeight.ExtraBold
                             )
                         }
@@ -1239,8 +1314,8 @@ private fun AntigravityQuotaUsagePage(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(Color(0xFF0F172A))
-            .border(1.dp, Color(0xFF334155), RoundedCornerShape(22.dp))
+            .background(ClayColors.SurfaceWhite)
+            .border(1.dp, VenomColors.GlassBorder, RoundedCornerShape(22.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -1259,7 +1334,7 @@ private fun AntigravityQuotaUsagePage(
                 Text(
                     text = if (agy.authenticated) "Live data from `agy usage`" else "Sign in to load account quota",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF94A3B8)
+                    color = VenomColors.TextSecondary
                 )
             }
             ActionPill(if (taskState.isCheckingAgyBridge) "Syncing..." else "Refresh") {
@@ -1275,19 +1350,19 @@ private fun AntigravityQuotaUsagePage(
             HubQuickTile(
                 title = agy.cliVersion.ifBlank { "--" },
                 label = "CLI Version",
-                accent = Color(0xFF38BDF8),
+                accent = VenomColors.CyanAccent,
                 modifier = Modifier.weight(1f)
             ) {}
             HubQuickTile(
                 title = "${agy.models.size}",
                 label = "Plan Models",
-                accent = Color(0xFF34D399),
+                accent = VenomColors.EmeraldAccent,
                 modifier = Modifier.weight(1f)
             ) {}
             HubQuickTile(
                 title = "${agy.uptimeSec}s",
                 label = "Bridge Up",
-                accent = Color(0xFFA78BFA),
+                accent = VenomColors.VioletAccent,
                 modifier = Modifier.weight(1f)
             ) {}
         }
@@ -1305,7 +1380,7 @@ private fun AntigravityQuotaUsagePage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF172033))
+                            .background(ClayColors.SurfaceSoft)
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -1317,23 +1392,23 @@ private fun AntigravityQuotaUsagePage(
                             Text(
                                 text = metric.label,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xFFF1F5F9),
+                                color = VenomColors.TextPrimary,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
                                 text = metric.valueText,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF38BDF8),
+                                color = VenomColors.CyanAccent,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
                         val pct = metric.percent
                         if (pct != null) {
                             val barColor = when {
-                                pct >= 85 -> Color(0xFFEF4444)
-                                pct >= 60 -> Color(0xFFF59E0B)
-                                else -> Color(0xFF10B981)
+                                pct >= 85 -> VenomColors.CrimsonAccent
+                                pct >= 60 -> VenomColors.AmberAccent
+                                else -> VenomColors.EmeraldAccent
                             }
                             LinearProgressIndicator(
                                 progress = { (pct / 100f).coerceIn(0f, 1f) },
@@ -1357,7 +1432,7 @@ private fun AntigravityQuotaUsagePage(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF0F172A))
+                .background(ClayColors.SurfaceWhite)
                 .padding(12.dp)
         ) {
             Text(
@@ -1369,7 +1444,7 @@ private fun AntigravityQuotaUsagePage(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp
                 ),
-                color = Color(0xFFE2E8F0)
+                color = VenomColors.TextPrimary
             )
         }
     }
@@ -1403,7 +1478,7 @@ private fun BuiltInLinuxEnginePage(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(Color(0xFF0A0F1D))
-                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(14.dp))
+                .border(1.dp, VenomColors.GlassFillStrong, RoundedCornerShape(14.dp))
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -1422,11 +1497,11 @@ private fun BuiltInLinuxEnginePage(
                     },
                     style = MaterialTheme.typography.labelLarge,
                     color = when (linuxState.status) {
-                        com.venomai.free.terminal.LinuxEnvStatus.INSTALLED -> Color(0xFF34D399)
-                        com.venomai.free.terminal.LinuxEnvStatus.ERROR -> Color(0xFFF87171)
+                        com.venomai.free.terminal.LinuxEnvStatus.INSTALLED -> VenomColors.EmeraldAccent
+                        com.venomai.free.terminal.LinuxEnvStatus.ERROR -> VenomColors.CrimsonAccent
                         com.venomai.free.terminal.LinuxEnvStatus.DOWNLOADING,
-                        com.venomai.free.terminal.LinuxEnvStatus.EXTRACTING -> Color(0xFF38BDF8)
-                        else -> Color(0xFFF1F5F9)
+                        com.venomai.free.terminal.LinuxEnvStatus.EXTRACTING -> VenomColors.CyanAccent
+                        else -> VenomColors.TextPrimary
                     },
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
@@ -1440,7 +1515,7 @@ private fun BuiltInLinuxEnginePage(
                     Text(
                         text = if (linuxState.prootAvailable) "PRoot Ready" else "PRoot Check",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (linuxState.prootAvailable) Color(0xFF34D399) else Color(0xFF94A3B8),
+                        color = if (linuxState.prootAvailable) VenomColors.EmeraldAccent else VenomColors.TextSecondary,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -1453,21 +1528,21 @@ private fun BuiltInLinuxEnginePage(
                     text = "Package: ${linuxState.currentFileName}" +
                         if (linuxState.sourceLabel.isNotBlank()) " • Source: ${linuxState.sourceLabel}" else "",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF94A3B8),
+                    color = VenomColors.TextSecondary,
                     fontFamily = FontFamily.Monospace
                 )
                 LinearProgressIndicator(
                     progress = { (linuxState.progressPercent / 100f).coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(6.dp)),
-                    color = Color(0xFF38BDF8),
-                    trackColor = Color(0xFF1E293B)
+                    color = VenomColors.CyanAccent,
+                    trackColor = VenomColors.GlassFillStrong
                 )
             }
 
             Text(
                 text = linuxState.statusMessage,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFFCBD5E1)
+                color = VenomColors.TextSecondary
             )
         }
 
@@ -1476,7 +1551,7 @@ private fun BuiltInLinuxEnginePage(
             when (linuxState.status) {
                 com.venomai.free.terminal.LinuxEnvStatus.DOWNLOADING,
                 com.venomai.free.terminal.LinuxEnvStatus.EXTRACTING -> {
-                    ActionPill("Cancel Download", tint = Color(0xFFDC2626), modifier = Modifier.weight(1f)) {
+                    ActionPill("Cancel Download", tint = VenomColors.CrimsonAccent, modifier = Modifier.weight(1f)) {
                         com.venomai.free.terminal.VenomLinuxEnvManager.cancelInstall(context)
                         onFeedback("Linux Engine install cancelled.")
                     }
@@ -1487,13 +1562,13 @@ private fun BuiltInLinuxEnginePage(
                         if (ok) com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startOrRestartBridgeService()
                         onFeedback(if (ok) "Linux Engine soft-repaired cleanly." else "RootFS missing — tap Reinstall.")
                     }
-                    ActionPill("Uninstall", tint = Color(0xFF334155), modifier = Modifier.weight(1f)) {
+                    ActionPill("Uninstall", tint = VenomColors.GlassBorder, modifier = Modifier.weight(1f)) {
                         com.venomai.free.terminal.VenomLinuxEnvManager.uninstall(context)
                         onFeedback("Built-In Linux Engine uninstalled.")
                     }
                 }
                 else -> {
-                    ActionPill("Download & Install (~400 MB)", tint = Color(0xFF2563EB), modifier = Modifier.weight(1f)) {
+                    ActionPill("Download & Install (~400 MB)", tint = VenomColors.VioletAccent, modifier = Modifier.weight(1f)) {
                         com.venomai.free.terminal.VenomLinuxEnvManager.startInstall(context, rootfsUrl, expectedSha256)
                         onFeedback("Downloading venom-linux-arm64.tar.gz...")
                     }
@@ -1514,13 +1589,13 @@ private fun BuiltInLinuxEnginePage(
             Text(
                 text = "Advanced Mirror URL & SHA-256",
                 style = MaterialTheme.typography.labelMedium,
-                color = Color(0xFF94A3B8),
+                color = VenomColors.TextSecondary,
                 fontWeight = FontWeight.Medium
             )
             Text(
                 text = if (showAdvancedMirror) "Hide" else "Show",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFF38BDF8),
+                color = VenomColors.CyanAccent,
                 fontWeight = FontWeight.Bold
             )
         }
@@ -1556,7 +1631,7 @@ private fun BuiltInLinuxEnginePage(
         Text(
             text = bridgeSvc.lastStatusText,
             style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFFCBD5E1)
+            color = VenomColors.TextSecondary
         )
         Spacer(modifier = Modifier.height(8.dp))
         ToggleRow(
@@ -1578,7 +1653,7 @@ private fun BuiltInLinuxEnginePage(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF0F172A))
+                    .background(ClayColors.SurfaceWhite)
                     .padding(10.dp)
             ) {
                 Text(
@@ -1587,7 +1662,7 @@ private fun BuiltInLinuxEnginePage(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp
                     ),
-                    color = Color(0xFF93C5FD)
+                    color = VenomColors.CyanAccent
                 )
             }
         }
@@ -1673,7 +1748,7 @@ private fun CodingWorkspaceMemoryPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF172033))
+                            .background(ClayColors.SurfaceSoft)
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1682,19 +1757,19 @@ private fun CodingWorkspaceMemoryPage(
                             Text(
                                 text = "[${entry.scope}] ${entry.category}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF38BDF8),
+                                color = VenomColors.CyanAccent,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = entry.content,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFF1F5F9)
+                                color = VenomColors.TextPrimary
                             )
                         }
                         Text(
                             text = "✕",
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFFBE123C),
+                            color = VenomColors.CrimsonAccent,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
                                 .clickable {
@@ -1724,12 +1799,12 @@ private fun MediaGenerationSection(
 
     SettingsCard(
         title = "Image Generation (Agy-Only)",
-        subtitle = "Powered directly by Antigravity CLI (Agy) — no separate image API keys needed"
+        subtitle = "Powered directly by Venom Code — no separate image API keys needed"
     ) {
         Text(
             text = "All image requests from Tasks chat (auto-detected or via + menu) are routed straight to Agy. Generated images render inline with 1-tap Save to Gallery (Pictures/VenomAI), Preview, Share, and Regenerate.",
             style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFF94A3B8)
+            color = VenomColors.TextSecondary
         )
     }
 
@@ -1778,7 +1853,7 @@ private fun MediaGenerationSection(
                 onFetchVideoModels()
             }
             if (taskState.isFetchingVideoModels) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF38BDF8))
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = VenomColors.CyanAccent)
             }
         }
         if (!taskState.mediaStatusMessage.isNullOrBlank()) {
@@ -1786,7 +1861,7 @@ private fun MediaGenerationSection(
             Text(
                 text = taskState.mediaStatusMessage,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (taskState.mediaStatusMessage.startsWith("Fetched")) Color(0xFF10B981) else Color(0xFFF59E0B),
+                color = if (taskState.mediaStatusMessage.startsWith("Fetched")) VenomColors.EmeraldAccent else VenomColors.AmberAccent,
                 fontWeight = FontWeight.SemiBold
             )
         }
@@ -1847,7 +1922,7 @@ private fun WorkspacePathsSection(
             Text(
                 text = if (hasAllFiles) "Granted (Full Internal Storage)" else "Not Granted",
                 style = MaterialTheme.typography.labelLarge,
-                color = if (hasAllFiles) Color(0xFF10B981) else Color(0xFFEF4444),
+                color = if (hasAllFiles) VenomColors.EmeraldAccent else VenomColors.CrimsonAccent,
                 fontWeight = FontWeight.Bold
             )
             if (!hasAllFiles && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -1952,7 +2027,7 @@ private fun HiddenTerminalControlsSection(
             onCheckedChange = { v -> onUpdateConfig { it.copy(enableApkZipPdfOcr = v) } }
         )
         Spacer(modifier = Modifier.height(8.dp))
-        Text("Command Timeout (seconds)", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF1F5F9), fontWeight = FontWeight.Bold)
+        Text("Command Timeout (seconds)", style = MaterialTheme.typography.labelMedium, color = VenomColors.TextPrimary, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(10, 15, 30, 45).forEach { sec ->
@@ -2000,7 +2075,7 @@ private fun ExecutionLimitsSection(
     onFeedback: (String) -> Unit
 ) {
     SettingsCard(title = "Execution Limits & History", subtitle = "Control agent loop depth and saved Task chat logs") {
-        Text("Max Steps Per Task", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF1F5F9), fontWeight = FontWeight.Bold)
+        Text("Max Steps Per Task", style = MaterialTheme.typography.labelMedium, color = VenomColors.TextPrimary, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(4, 8, 12, 15).forEach { steps ->
@@ -2028,8 +2103,8 @@ private fun ExecutionLimitsSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Saved Messages: $messageCount", style = MaterialTheme.typography.labelMedium, color = Color(0xFF94A3B8))
-            ActionPill("Clear Task History", tint = Color(0xFFBE123C)) {
+            Text("Saved Messages: $messageCount", style = MaterialTheme.typography.labelMedium, color = VenomColors.TextSecondary)
+            ActionPill("Clear Task History", tint = VenomColors.CrimsonAccent) {
                 onClearHistory()
                 onFeedback("Task chat history cleared.")
             }
@@ -2055,7 +2130,7 @@ private fun SafeTrashSection(
         Text(
             text = "Files: ${sandboxStats.fileCount} • Used: $usedStr / 200 MB",
             style = MaterialTheme.typography.labelLarge,
-            color = Color(0xFFF1F5F9),
+            color = VenomColors.TextPrimary,
             fontWeight = FontWeight.Bold
         )
         Spacer(modifier = Modifier.height(6.dp))
@@ -2063,11 +2138,11 @@ private fun SafeTrashSection(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ActionPill("Refresh Stats", tint = Color(0xFF38BDF8)) {
+            ActionPill("Refresh Stats", tint = VenomColors.CyanAccent) {
                 sandboxStats = com.venomai.free.terminal.VenomLinuxSandbox.getStats(sandboxContext)
             }
             if (sandboxStats.fileCount > 0) {
-                ActionPill("Clear Sandbox Workspace", tint = Color(0xFFBE123C)) {
+                ActionPill("Clear Sandbox Workspace", tint = VenomColors.CrimsonAccent) {
                     com.venomai.free.terminal.VenomLinuxSandbox.clearWorkspace(sandboxContext)
                     sandboxStats = com.venomai.free.terminal.VenomLinuxSandbox.getStats(sandboxContext)
                 }
@@ -2086,13 +2161,13 @@ private fun SafeTrashSection(
             val isSandbox = cfg.codingWorkspaceMode != "CUSTOM"
             ActionPill(
                 label = if (isSandbox) "✓ Venom Sandbox" else "Venom Sandbox",
-                tint = if (isSandbox) Color(0xFF38BDF8) else Color(0xFF64748B)
+                tint = if (isSandbox) VenomColors.CyanAccent else VenomColors.TextMuted
             ) {
                 onUpdateConfig { it.copy(codingWorkspaceMode = "SANDBOX") }
             }
             ActionPill(
                 label = if (!isSandbox) "✓ Custom Project" else "Custom Project",
-                tint = if (!isSandbox) Color(0xFF7C3AED) else Color(0xFF64748B)
+                tint = if (!isSandbox) VenomColors.VioletAccent else VenomColors.TextMuted
             ) {
                 onUpdateConfig { it.copy(codingWorkspaceMode = "CUSTOM") }
             }
@@ -2117,11 +2192,11 @@ private fun SafeTrashSection(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionPill(
                 label = if (newMemScope == "GLOBAL") "✓ Global" else "Global",
-                tint = if (newMemScope == "GLOBAL") Color(0xFF38BDF8) else Color(0xFF64748B)
+                tint = if (newMemScope == "GLOBAL") VenomColors.CyanAccent else VenomColors.TextMuted
             ) { newMemScope = "GLOBAL" }
             ActionPill(
                 label = if (newMemScope != "GLOBAL") "✓ Active Project" else "Active Project",
-                tint = if (newMemScope != "GLOBAL") Color(0xFF059669) else Color(0xFF64748B)
+                tint = if (newMemScope != "GLOBAL") VenomColors.EmeraldAccent else VenomColors.TextMuted
             ) {
                 newMemScope = if (cfg.codingWorkspaceMode == "CUSTOM") {
                     java.io.File(cfg.customCodingWorkspacePath.trim()).name.ifBlank { "custom_project" }
@@ -2137,7 +2212,7 @@ private fun SafeTrashSection(
         )
         Spacer(modifier = Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionPill("Save Memory", tint = Color(0xFF059669)) {
+            ActionPill("Save Memory", tint = VenomColors.EmeraldAccent) {
                 if (newMemText.isNotBlank()) {
                     com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.addCodingMemoryNote(
                         scopeName = newMemScope,
@@ -2148,7 +2223,7 @@ private fun SafeTrashSection(
                 }
             }
             if (taskState.codingMemories.isNotEmpty()) {
-                ActionPill("Clear All", tint = Color(0xFFBE123C)) {
+                ActionPill("Clear All", tint = VenomColors.CrimsonAccent) {
                     com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.clearCodingMemory()
                 }
             }
@@ -2170,19 +2245,19 @@ private fun SafeTrashSection(
                         Text(
                             text = "[${mem.scope} • ${mem.category}]",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF38BDF8),
+                            color = VenomColors.CyanAccent,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = mem.content,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFF1F5F9),
+                            color = VenomColors.TextPrimary,
                             maxLines = 2
                         )
                     }
                     Text(
                         text = "✕",
-                        color = Color(0xFFEF4444),
+                        color = VenomColors.CrimsonAccent,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
                             .clickable {
@@ -2207,7 +2282,7 @@ private fun SafeTrashSection(
         Text(
             text = linuxEnvState.statusMessage,
             style = MaterialTheme.typography.bodySmall,
-            color = if (linuxEnvState.status == com.venomai.free.terminal.LinuxEnvStatus.ERROR) Color(0xFFEF4444) else Color(0xFFF1F5F9),
+            color = if (linuxEnvState.status == com.venomai.free.terminal.LinuxEnvStatus.ERROR) VenomColors.CrimsonAccent else VenomColors.TextPrimary,
             fontWeight = FontWeight.SemiBold
         )
         if (linuxEnvState.status == com.venomai.free.terminal.LinuxEnvStatus.DOWNLOADING ||
@@ -2217,7 +2292,7 @@ private fun SafeTrashSection(
             LinearProgressIndicator(
                 progress = { (linuxEnvState.progressPercent / 100f).coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
-                color = Color(0xFF38BDF8)
+                color = VenomColors.CyanAccent
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -2232,17 +2307,17 @@ private fun SafeTrashSection(
             when (linuxEnvState.status) {
                 com.venomai.free.terminal.LinuxEnvStatus.DOWNLOADING,
                 com.venomai.free.terminal.LinuxEnvStatus.EXTRACTING -> {
-                    ActionPill("Cancel", tint = Color(0xFFBE123C)) {
+                    ActionPill("Cancel", tint = VenomColors.CrimsonAccent) {
                         com.venomai.free.terminal.VenomLinuxEnvManager.cancelInstall(sandboxContext)
                     }
                 }
                 com.venomai.free.terminal.LinuxEnvStatus.INSTALLED -> {
-                    ActionPill("Uninstall (Free Space)", tint = Color(0xFFBE123C)) {
+                    ActionPill("Uninstall (Free Space)", tint = VenomColors.CrimsonAccent) {
                         com.venomai.free.terminal.VenomLinuxEnvManager.uninstall(sandboxContext)
                     }
                 }
                 else -> {
-                    ActionPill("Download & Install", tint = Color(0xFF059669)) {
+                    ActionPill("Download & Install", tint = VenomColors.EmeraldAccent) {
                         com.venomai.free.terminal.VenomLinuxEnvManager.startInstall(sandboxContext, rootfsUrlInput)
                     }
                 }
@@ -2263,14 +2338,14 @@ private fun SafeTrashSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Deleted Items (${taskState.trashEntries.size})", style = MaterialTheme.typography.labelLarge, color = Color(0xFFF1F5F9), fontWeight = FontWeight.Bold)
+            Text("Deleted Items (${taskState.trashEntries.size})", style = MaterialTheme.typography.labelLarge, color = VenomColors.TextPrimary, fontWeight = FontWeight.Bold)
             if (taskState.trashEntries.isNotEmpty()) {
-                ActionPill("Empty Trash", tint = Color(0xFFBE123C)) { onEmptyTrash() }
+                ActionPill("Empty Trash", tint = VenomColors.CrimsonAccent) { onEmptyTrash() }
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
         if (taskState.trashEntries.isEmpty()) {
-            Text("Safe Trash is empty.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
+            Text("Safe Trash is empty.", style = MaterialTheme.typography.bodySmall, color = VenomColors.TextSecondary)
         } else {
             taskState.trashEntries.forEach { entry ->
                 Row(
@@ -2278,14 +2353,14 @@ private fun SafeTrashSection(
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF172033))
+                        .background(ClayColors.SurfaceSoft)
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(entry.fileName, style = MaterialTheme.typography.labelLarge, color = Color(0xFFF1F5F9), fontWeight = FontWeight.Bold)
-                        Text(TerminalFormatters.formatBytes(entry.sizeBytes), style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8))
+                        Text(entry.fileName, style = MaterialTheme.typography.labelLarge, color = VenomColors.TextPrimary, fontWeight = FontWeight.Bold)
+                        Text(TerminalFormatters.formatBytes(entry.sizeBytes), style = MaterialTheme.typography.labelSmall, color = VenomColors.TextSecondary)
                     }
                     ActionPill("Restore") { onRestoreTrash(entry.id) }
                 }
@@ -2311,7 +2386,7 @@ private fun PromptOutputStyleSection(
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
-        Text("Preferred Language", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF1F5F9), fontWeight = FontWeight.Bold)
+        Text("Preferred Language", style = MaterialTheme.typography.labelMedium, color = VenomColors.TextPrimary, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Hinglish", "English", "Hindi").forEach { lang ->
@@ -2321,7 +2396,7 @@ private fun PromptOutputStyleSection(
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
-        Text("Default File Extension", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF1F5F9), fontWeight = FontWeight.Bold)
+        Text("Default File Extension", style = MaterialTheme.typography.labelMedium, color = VenomColors.TextPrimary, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(".md", ".txt", ".json", ".html").forEach { ext ->
@@ -2356,17 +2431,17 @@ private fun QuickMacrosSection(
                     .fillMaxWidth()
                     .padding(vertical = 4.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF172033))
+                    .background(ClayColors.SurfaceSoft)
                     .padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(macro.title, style = MaterialTheme.typography.labelLarge, color = Color(0xFFF1F5F9), fontWeight = FontWeight.Bold)
-                    Text(macro.prompt, style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
+                    Text(macro.title, style = MaterialTheme.typography.labelLarge, color = VenomColors.TextPrimary, fontWeight = FontWeight.Bold)
+                    Text(macro.prompt, style = MaterialTheme.typography.bodySmall, color = VenomColors.TextSecondary)
                 }
                 ActionPill("Run") { onRunMacro(macro) }
-                ActionPill("Del", tint = Color(0xFFBE123C)) {
+                ActionPill("Del", tint = VenomColors.CrimsonAccent) {
                     onUpdateConfig { it.copy(macros = it.macros.filterNot { m -> m.id == macro.id }) }
                 }
             }
@@ -2411,8 +2486,8 @@ private fun SettingsCard(
                 .then(if (onHeaderClick != null) Modifier.clickable(onClick = onHeaderClick) else Modifier),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = Color(0xFFF8FAFC), fontWeight = FontWeight.SemiBold)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
+            Text(title, style = MaterialTheme.typography.titleMedium, color = VenomColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = VenomColors.TextSecondary)
         }
         Spacer(modifier = Modifier.height(2.dp))
         content()
@@ -2434,18 +2509,18 @@ private fun ToggleRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.labelLarge, color = Color(0xFFF1F5F9), fontWeight = FontWeight.Medium)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
+            Text(title, style = MaterialTheme.typography.labelLarge, color = VenomColors.TextPrimary, fontWeight = FontWeight.Medium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = VenomColors.TextSecondary)
         }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
-                checkedTrackColor = Color(0xFF2563EB),
-                uncheckedThumbColor = Color(0xFFCBD5E1),
-                uncheckedTrackColor = Color(0xFF1E293B),
-                uncheckedBorderColor = Color(0xFF334155)
+                checkedTrackColor = VenomColors.VioletAccent,
+                uncheckedThumbColor = VenomColors.TextSecondary,
+                uncheckedTrackColor = VenomColors.GlassFillStrong,
+                uncheckedBorderColor = VenomColors.GlassBorder
             )
         )
     }
@@ -2456,7 +2531,7 @@ private fun SelectableChip(label: String, selected: Boolean, onClick: () -> Unit
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) Color(0xFF2563EB) else Color(0xFF172033))
+            .background(if (selected) VenomColors.VioletAccent else ClayColors.SurfaceSoft)
             .border(1.dp, if (selected) Color(0xFF3B82F6) else Color(0xFF293548), RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp)
@@ -2464,7 +2539,7 @@ private fun SelectableChip(label: String, selected: Boolean, onClick: () -> Unit
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (selected) Color.White else Color(0xFFCBD5E1),
+            color = if (selected) Color.White else VenomColors.TextSecondary,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
@@ -2474,14 +2549,16 @@ private fun SelectableChip(label: String, selected: Boolean, onClick: () -> Unit
 @Composable
 private fun ActionPill(
     label: String,
-    tint: Color = Color(0xFF2563EB),
+    tint: Color = VenomColors.CyanAccent,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val labelColor = if (VenomColors.isDarkMode) tint else VenomColors.TextPrimary
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(tint)
+            .background(tint.copy(alpha = if (VenomColors.isDarkMode) 0.16f else 0.14f))
+            .border(1.dp, tint.copy(alpha = 0.48f), RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center
@@ -2489,8 +2566,10 @@ private fun ActionPill(
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = Color.White,
-            fontWeight = FontWeight.SemiBold
+            color = labelColor,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -2505,8 +2584,8 @@ private fun ClayTextField(
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label, color = Color(0xFF94A3B8)) },
-        placeholder = { Text(placeholder, color = Color(0xFF64748B)) },
+        label = { Text(label, color = VenomColors.TextSecondary) },
+        placeholder = { Text(placeholder, color = VenomColors.TextMuted) },
         singleLine = true,
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth(),
@@ -2516,11 +2595,76 @@ private fun ClayTextField(
 
 @Composable
 private fun clayTextFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = Color(0xFFF8FAFC),
-    unfocusedTextColor = Color(0xFFE2E8F0),
-    cursorColor = Color(0xFF38BDF8),
+    focusedTextColor = VenomColors.TextPrimary,
+    unfocusedTextColor = VenomColors.TextPrimary,
+    cursorColor = VenomColors.CyanAccent,
     focusedContainerColor = Color(0xFF0A0F1D),
     unfocusedContainerColor = Color(0xFF0A0F1D),
-    focusedBorderColor = Color(0xFF38BDF8),
+    focusedBorderColor = VenomColors.CyanAccent,
     unfocusedBorderColor = Color(0xFF243044)
 )
+
+private data class StudioQuotaDisplay(
+    val labelText: String,
+    val barFraction: Float,
+    val accentColor: Color
+)
+
+/**
+ * Honest quota display resolver: prevents "100% remaining" from being shown as "100% used" (red bar).
+ * Shows real live status without fake 100% red bars when exact usage percentage is unavailable.
+ */
+private fun resolveStudioQuotaDisplay(agy: com.venomai.free.taskagent.AgyBridgeStatus): StudioQuotaDisplay {
+    val metric = agy.quotaMetrics.firstOrNull { it.percent != null }
+    if (metric != null) {
+        val rawText = "${metric.label} ${metric.valueText}".lowercase()
+        val isRemaining = (rawText.contains("remaining") || rawText.contains("left") || rawText.contains("available") || rawText.contains("free")) &&
+            !rawText.contains("used")
+        val pct = metric.percent!!.coerceIn(0, 100)
+        // Extract explicit printed number in valueText when available so remaining displays faithfully
+        val printedNum = Regex("(\\d{1,3})\\s*%").find(metric.valueText)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(0, 100)
+        return if (isRemaining) {
+            val rem = printedNum ?: (100 - pct)
+            val color = when {
+                rem <= 15 -> VenomColors.CrimsonAccent
+                rem <= 35 -> VenomColors.AmberAccent
+                else -> VenomColors.EmeraldAccent
+            }
+            StudioQuotaDisplay(labelText = "$rem% remaining", barFraction = rem / 100f, accentColor = color)
+        } else {
+            val used = printedNum ?: pct
+            val color = when {
+                used >= 85 -> VenomColors.CrimsonAccent
+                used >= 65 -> VenomColors.AmberAccent
+                else -> VenomColors.EmeraldAccent
+            }
+            StudioQuotaDisplay(labelText = "$used% used", barFraction = used / 100f, accentColor = color)
+        }
+    }
+    val fallbackText = agy.quotaText.trim().take(32)
+    return when {
+        !agy.authenticated -> StudioQuotaDisplay("Sign in required", 0f, VenomColors.AmberAccent)
+        fallbackText.isNotBlank() -> StudioQuotaDisplay(fallbackText, 0.25f, VenomColors.EmeraldAccent)
+        else -> StudioQuotaDisplay("Active • Live", 0.25f, VenomColors.EmeraldAccent)
+    }
+}
+
+private fun studioPageVisual(page: TaskSettingsPage): Triple<Int, Color, Boolean> = when (page) {
+    TaskSettingsPage.HUB -> Triple(R.drawable.ic_spark, VenomColors.CyanAccent, true)
+    TaskSettingsPage.AGY_ENGINE -> Triple(R.drawable.ic_google_logo, VenomColors.CyanAccent, false)
+    TaskSettingsPage.AGY_MODELS -> Triple(R.drawable.ic_spark_dot, VenomColors.VioletAccent, true)
+    TaskSettingsPage.AGY_QUOTA -> Triple(R.drawable.ic_bolt, VenomColors.EmeraldAccent, true)
+    TaskSettingsPage.LINUX_ENGINE -> Triple(R.drawable.ic_layers, VenomColors.CyanAccent, true)
+    TaskSettingsPage.RULES_MANAGER -> Triple(R.drawable.ic_shield, VenomColors.VioletAccent, true)
+    TaskSettingsPage.AGY_EXTENSIONS -> Triple(R.drawable.ic_shortcuts_grid, VenomColors.CyanAccent, true)
+    TaskSettingsPage.CODING_MEMORY -> Triple(R.drawable.ic_history, VenomColors.EmeraldAccent, true)
+    TaskSettingsPage.TERMINAL -> Triple(R.drawable.ic_bolt, VenomColors.AmberAccent, true)
+    TaskSettingsPage.WORKSPACE -> Triple(R.drawable.ic_document, VenomColors.CyanAccent, true)
+    TaskSettingsPage.MEDIA_GEN -> Triple(R.drawable.ic_image, VenomColors.VioletAccent, true)
+    TaskSettingsPage.INSPECTOR -> Triple(R.drawable.ic_mic, VenomColors.EmeraldAccent, true)
+    TaskSettingsPage.MACROS -> Triple(R.drawable.ic_spark, VenomColors.AmberAccent, true)
+    TaskSettingsPage.PROMPT_STYLE -> Triple(R.drawable.ic_chat, VenomColors.CyanAccent, true)
+    TaskSettingsPage.SAFETY -> Triple(R.drawable.ic_shield, VenomColors.EmeraldAccent, true)
+    TaskSettingsPage.LIMITS -> Triple(R.drawable.ic_alarm_clock, VenomColors.AmberAccent, true)
+    TaskSettingsPage.SAFE_TRASH -> Triple(R.drawable.ic_trash, VenomColors.CrimsonAccent, true)
+}

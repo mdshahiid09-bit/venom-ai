@@ -182,6 +182,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        if (isFinishing) {
+            runCatching {
+                com.venomai.free.data.tools.ScreenVisionSessionBridge.autoPauseForPrivacyOrLock(null)
+            }
+            runCatching {
+                com.venomai.free.overlay.edge.EdgeVisionOverlayController.hide()
+            }
+        }
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         com.venomai.free.security.VenomCrashGuard.install(applicationContext)
@@ -1346,6 +1358,14 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onFeedback = { viewModel.showSnackbar(it) }
                 )
 
+                AppScreen.WhatsAppVoiceNoteSection -> com.venomai.free.wavoice.WhatsAppVoiceNoteScreen(
+                    isPaidOrAdmin = uiState.licenseState.isAdminLicense() ||
+                        uiState.currentEntitlements().isAdminUnlimited ||
+                        uiState.licenseState.planTier.name != "FREE",
+                    onBack = { viewModel.navigateBack() },
+                    onFeedback = { viewModel.showSnackbar(it) }
+                )
+
                 AppScreen.FavoriteContactsSection -> FavoriteContactsScreen(
                     contacts = uiState.favoriteContacts,
                     settings = uiState.favoriteContactsSettings,
@@ -1685,4 +1705,5 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                 .background(androidx.compose.ui.graphics.Color(0x2EFF8F00))
         )
     }
+
 }
