@@ -134,7 +134,7 @@ object AgySecretMasker {
 
     fun mask(raw: String?): String {
         if (raw.isNullOrEmpty()) return ""
-        var out = raw
+        var out: String = raw
         for ((re, rep) in patterns) {
             out = re.replace(out, rep)
         }
