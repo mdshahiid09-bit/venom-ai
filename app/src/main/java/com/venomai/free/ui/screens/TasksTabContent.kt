@@ -259,6 +259,11 @@ private class TasksTabUiHolder(
     var cliUpdateRolledBack by mutableStateOf(false)
     var showProjectPickerSheet by mutableStateOf(false)
     var showShieldPermissionPopup by mutableStateOf(false)
+    var showTurnActivitySheet by mutableStateOf(false)
+    var showReviewChangesDialog by mutableStateOf(false)
+    var activeHtmlArtifact by mutableStateOf<TaskMediaArtifact?>(null)
+    var changedFilesDiffs by mutableStateOf<List<com.venomai.free.taskagent.AgyChangedFileDiff>>(emptyList())
+    var messageVotes by mutableStateOf<Map<String, Int>>(emptyMap())
     var hasMirroredAuthHint by mutableStateOf(false)
     var authCheckBootDone by mutableStateOf(false)
     var editTargetMessage by mutableStateOf<TaskChatMessage?>(null)
@@ -486,6 +491,19 @@ private fun TasksTabEffectsHost(
     LaunchedEffect(ui.workspaceRefreshTick, taskState.isRunning) {
         ui.workspaceSummary = withContext(Dispatchers.IO) {
             VenomLinuxSandbox.inspectBigWorkspace(context)
+        }
+        if (!taskState.isRunning && taskState.messages.isNotEmpty() && taskState.agyBridgeStatus.bridgeOnline) {
+            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.runAgyCliCommand(
+                "git diff --numstat && echo '__VENOM_DIFF__' && git diff && echo '__VENOM_UNTRACKED__' && git ls-files --others --exclude-standard"
+            ) { rawOut ->
+                val sec1 = rawOut.substringBefore("__VENOM_DIFF__", "")
+                val afterDiff = rawOut.substringAfter("__VENOM_DIFF__", "")
+                val diffPart = afterDiff.substringBefore("__VENOM_UNTRACKED__", "")
+                val untrackedPart = afterDiff.substringAfter("__VENOM_UNTRACKED__", "")
+                val untracked = untrackedPart.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("Command error") }.toList()
+                val parsed = com.venomai.free.taskagent.parseGitNumstatAndDiff(sec1, diffPart, untracked)
+                ui.changedFilesDiffs = parsed
+            }
         }
     }
     val isNearBottom by remember {
@@ -853,6 +871,32 @@ private fun TasksTabDialogsHost(
             },
             onOpenAllPermissions = { onOpenTaskSettings() },
             onDismiss = { ui.showShieldPermissionPopup = false }
+        )
+    }
+    if (ui.showTurnActivitySheet) {
+        AgyTurnActivitySheet(
+            steps = taskState.liveWorkSteps,
+            isRunning = taskState.isRunning,
+            onDismiss = { ui.showTurnActivitySheet = false },
+            onFeedback = onFeedback
+        )
+    }
+    ui.activeHtmlArtifact?.let { htmlArt ->
+        AgyHtmlArtifactViewerDialog(
+            artifact = htmlArt,
+            onDismiss = { ui.activeHtmlArtifact = null },
+            onFeedback = onFeedback
+        )
+    }
+    if (ui.showReviewChangesDialog) {
+        AgyReviewChangesDialog(
+            diffs = ui.changedFilesDiffs,
+            onViewFile = { relPath ->
+                val baseRoot = ui.workspaceSummary.rootPath.ifBlank { "/storage/emulated/0" }
+                ui.showReviewChangesDialog = false
+                ui.codePreviewPath = File(baseRoot, relPath).absolutePath
+            },
+            onDismiss = { ui.showReviewChangesDialog = false }
         )
     }
     ui.editTargetMessage?.let { target ->
@@ -1594,7 +1638,7 @@ private fun TasksTabWorkspaceContent(
         }
         // Silent persistent auto-auth shimmer pill (NEVER flash the full auth card on reopen!)
         if (taskState.isSilentReconnecting) {
-            AgySilentReconnectPill("Connecting silently...")
+            AgySilentReconnectPill()
         } else if (taskState.reconnectFailed) {
             AgyReconnectFailedPill(
                 reason = taskState.reconnectFailureReason,
@@ -1772,8 +1816,13 @@ private fun TasksTabMessagesSection(
                                 onApplyDiff = { diff ->
                                     onSubmitTask("Apply this exact diff safely to the workspace:\n```diff\n$diff\n```", emptyList())
                                 },
+                                onOpenTurnActivity = { ui.showTurnActivitySheet = true },
+                                voteState = ui.messageVotes[msg.id] ?: 0,
+                                onVote = { v -> ui.messageVotes = ui.messageVotes + (msg.id to v) },
                                 onPreviewArtifact = { art ->
-                                    if (art.mediaType == TaskMediaType.FILE && art.localPath.isNotBlank() && !art.localPath.endsWith(".pdf", ignoreCase = true) && !art.localPath.endsWith(".zip", ignoreCase = true)) {
+                                    if (com.venomai.free.taskagent.isHtmlArtifact(art)) {
+                                        ui.activeHtmlArtifact = art
+                                    } else if (art.mediaType == TaskMediaType.FILE && art.localPath.isNotBlank() && !art.localPath.endsWith(".pdf", ignoreCase = true) && !art.localPath.endsWith(".zip", ignoreCase = true)) {
                                         ui.codePreviewPath = art.localPath
                                     } else {
                                         ui.previewArtifact = art
@@ -1818,7 +1867,7 @@ private fun TasksTabMessagesSection(
                                 val firstTs = entry.steps.firstOrNull()?.timestampMs ?: 0L
                                 val lastTs = entry.steps.lastOrNull()?.timestampMs ?: firstTs
                                 val sec = ((lastTs - firstTs) / 1000L).toInt().coerceAtLeast(1)
-                                AgyWorkedDurationLabel(durationSec = sec, onTap = { ui.showTerminalDrawer = true })
+                                AgyWorkedDurationLabel(durationSec = sec, onTap = { ui.showTurnActivitySheet = true })
                             }
                         }
                     }
@@ -1853,6 +1902,15 @@ private fun TasksTabMessagesSection(
                     }
                 }
 
+                if (ui.changedFilesDiffs.isNotEmpty() && !taskState.isRunning) {
+                    item(key = "diff_summary_card") {
+                        AgyDiffSummaryCard(
+                            diffs = ui.changedFilesDiffs,
+                            onReviewClick = { ui.showReviewChangesDialog = true }
+                        )
+                    }
+                }
+
                 if (taskState.isRunning && !lastIsTimeline) {
                     item(key = "task_running_step") {
                         val isImageRun = taskState.inputMode == TaskInputMode.GENERATE_IMAGE ||
@@ -1864,11 +1922,9 @@ private fun TasksTabMessagesSection(
                                 aspectRatio = 1f
                             )
                         } else {
-                            val sessionStartMs = taskState.runningSessionStartMs[taskState.activeSessionId] ?: 0L
-                            val elapsedSec = if (sessionStartMs > 0L) ((System.currentTimeMillis() - sessionStartMs) / 1000L).toInt().coerceAtLeast(0) else 0
-                            AgyDynamicThreeDotProgress(
-                                activeLabel = taskState.activeStepLabel ?: taskState.liveWorkSteps.lastOrNull()?.title,
-                                elapsedSec = elapsedSec
+                            AgySparkleThinkingRow(
+                                label = taskState.activeStepLabel?.takeIf { it.isNotBlank() } ?: "Thinking...",
+                                onTap = { ui.showTurnActivitySheet = true }
                             )
                         }
                     }
@@ -2231,7 +2287,16 @@ private fun TasksTabComposerSection(
             }
         }
 
-        // Ref 1000009361: Floating "+ No project ▾" pill + Web toggle cleanly above composer box
+        // Collapsible live 0/N -> N/N steps checklist card floating above composer
+        if (taskState.liveWorkSteps.isNotEmpty() && taskState.isRunning) {
+            AgyLiveStepsChecklistCard(
+                steps = taskState.liveWorkSteps,
+                isRunning = taskState.isRunning,
+                onOpenTurnActivity = { ui.showTurnActivitySheet = true }
+            )
+        }
+
+        // Ref 1000009361: Floating "+ No project ⌄" pill + Web toggle cleanly above composer box
         val activeProjectDir = taskState.sessions.firstOrNull { it.id == taskState.activeSessionId }?.workspaceDir.orEmpty()
         val projectLabel = com.venomai.free.taskagent.AgyReferencePreferences.extractProjectName(activeProjectDir)
         Row(
@@ -2293,7 +2358,11 @@ private fun TasksTabComposerSection(
                 onValueChange = { ui.inputText = it },
                 placeholder = {
                     Text(
-                        text = if (taskState.inputMode == TaskInputMode.ASK_OR_TASK) "Describe a task or ask a question" else taskState.inputMode.placeholder,
+                        text = when {
+                            taskState.isRunning -> "Steer or ask"
+                            taskState.inputMode == TaskInputMode.ASK_OR_TASK -> "Describe a task or ask a question"
+                            else -> taskState.inputMode.placeholder
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = VenomColors.TextMuted,
                         maxLines = 1,
@@ -2393,8 +2462,30 @@ private fun TasksTabComposerSection(
                     )
                 }
 
-                // [↑ Send / Stop square]
+                // Separate Stop square button when busy + typing live steer
                 val canSendNow = ui.inputText.isNotBlank() || ui.pendingAttachments.isNotEmpty()
+                if (taskState.isRunning && canSendNow) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(VenomColors.CrimsonAccent.copy(alpha = 0.18f))
+                            .border(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.55f), CircleShape)
+                            .clickable {
+                                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopActiveTask()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_stop_squircle),
+                            contentDescription = "Stop active run",
+                            tint = VenomColors.CrimsonAccent,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+
+                // [↑ Send / Stop square]
                 AgySmartSendOrStopButton(
                     hasTextOrAttachments = canSendNow,
                     isRunning = taskState.isRunning,
@@ -2689,7 +2780,10 @@ private fun TaskMessageItem(
     onFork: () -> Unit = {},
     onSaveToMemory: () -> Unit = {},
     onRunCode: ((String) -> Unit)? = null,
-    onApplyDiff: ((String) -> Unit)? = null
+    onApplyDiff: ((String) -> Unit)? = null,
+    onOpenTurnActivity: (() -> Unit)? = null,
+    voteState: Int = 0,
+    onVote: (Int) -> Unit = {}
 ) {
     val timeStr = remember(msg.timestampMs) {
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(msg.timestampMs))
@@ -2754,7 +2848,7 @@ private fun TaskMessageItem(
                     color = TasksUiTokens.TextMuted
                 )
                 if (msg.workedDurationSec > 0) {
-                    AgyWorkedDurationLabel(durationSec = msg.workedDurationSec)
+                    AgyWorkedDurationLabel(durationSec = msg.workedDurationSec, onTap = onOpenTurnActivity)
                 }
                 com.venomai.free.ui.components.VenomCodeMiniCopyButton(
                     onCopy = onCopy,
@@ -2943,6 +3037,13 @@ private fun TaskMessageItem(
                     iconSize = 13.dp
                 )
             }
+        } else {
+            AgyResponseActionRow(
+                timestampMs = msg.timestampMs,
+                voteState = voteState,
+                onVote = onVote,
+                onCopy = onCopy
+            )
         }
     }
 }

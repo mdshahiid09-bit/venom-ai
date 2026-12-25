@@ -262,54 +262,12 @@ fun AgyTopLiveLogsPill(
 
 @Composable
 fun AgySilentReconnectPill(
-    text: String = "Connecting silently...",
+    text: String = "",
     modifier: Modifier = Modifier
 ) {
-    val inf = rememberInfiniteTransition(label = "silentAuthShimmer")
-    val alpha by inf.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "shimmerAlpha"
-    )
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            VenomColors.VioletAccent.copy(alpha = 0.16f * alpha),
-                            VenomColors.CyanAccent.copy(alpha = 0.18f * alpha)
-                        )
-                    )
-                )
-                .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.45f * alpha), CircleShape)
-                .padding(horizontal = 14.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            CircularProgressIndicator(
-                color = VenomColors.CyanAccent,
-                strokeWidth = 1.8.dp,
-                modifier = Modifier.size(13.dp)
-            )
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelSmall,
-                color = VenomColors.TextPrimary,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-    }
+    // Add-on Requirement: ZERO visible "Connecting..." / "Connecting silently..." text!
+    // Renders a smooth pulsing circular dot-wave matching VenomColors (light/dark adaptive).
+    AgyConnectingDotWave(modifier = modifier)
 }
 
 /**
