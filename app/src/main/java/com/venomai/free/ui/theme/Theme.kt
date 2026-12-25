@@ -21,8 +21,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.venomai.free.data.model.UiDesignTheme
 import com.venomai.free.data.model.VenomUiThemeSpec
-import com.venomai.free.ui.designsystem.LocalVenomDesignSystem
-import com.venomai.free.ui.designsystem.VenomDesignSystems
 
 val LocalVenomDarkMode = staticCompositionLocalOf { false }
 val LocalVenomUiThemeSpec = staticCompositionLocalOf<VenomUiThemeSpec> { UiDesignTheme.DEFAULT.spec }
@@ -205,75 +203,55 @@ fun VenomAiTheme(
     content: @Composable () -> Unit
 ) {
     val effectiveDark = if (designTheme != UiDesignTheme.DEFAULT) designTheme.spec.isDark else darkMode
-    val designSystem = VenomDesignSystems.forTheme(designTheme)
     VenomColors.activeDesignTheme = designTheme
     VenomColors.isDarkMode = effectiveDark
 
-    val dsColors = designSystem.colors
     val colorScheme = when {
-        designTheme != UiDesignTheme.DEFAULT && designSystem.isDark -> darkColorScheme(
-            primary = dsColors.primary,
-            onPrimary = dsColors.onPrimary,
-            secondary = dsColors.secondary,
-            onSecondary = dsColors.onSecondary,
-            tertiary = dsColors.success,
-            background = dsColors.background,
-            onBackground = dsColors.onBackground,
-            surface = dsColors.surface,
-            onSurface = dsColors.onSurface,
-            surfaceVariant = dsColors.surfaceVariant,
-            onSurfaceVariant = dsColors.onSurfaceMuted,
-            outline = dsColors.outline,
-            outlineVariant = dsColors.outlineStrong,
-            error = dsColors.danger,
-            onError = ThemeContrastAudit.bestOnColor(dsColors.danger)
+        designTheme != UiDesignTheme.DEFAULT && designTheme.spec.isDark -> darkColorScheme(
+            primary = designTheme.spec.accentPrimary,
+            onPrimary = ThemeContrastAudit.bestOnColor(designTheme.spec.accentPrimary),
+            secondary = designTheme.spec.accentSecondary,
+            onSecondary = ThemeContrastAudit.bestOnColor(designTheme.spec.accentSecondary),
+            tertiary = Color(0xFF34D399),
+            background = designTheme.spec.bgTop,
+            onBackground = ThemeContrastAudit.ensureReadableForeground(designTheme.spec.textPrimary, designTheme.spec.bgTop),
+            surface = designTheme.spec.surface,
+            onSurface = ThemeContrastAudit.ensureReadableForeground(designTheme.spec.textPrimary, designTheme.spec.surface),
+            surfaceVariant = designTheme.spec.surfaceSoft,
+            onSurfaceVariant = ThemeContrastAudit.ensureReadableForeground(designTheme.spec.textSecondary, designTheme.spec.surfaceSoft, minRatio = 3.0),
+            outline = designTheme.spec.borderColor,
+            outlineVariant = designTheme.spec.outlineVariant,
+            error = Color(0xFFFB7185),
+            onError = Color(0xFF0A0F1E)
         )
         designTheme != UiDesignTheme.DEFAULT -> lightColorScheme(
-            primary = dsColors.primary,
-            onPrimary = dsColors.onPrimary,
-            secondary = dsColors.secondary,
-            onSecondary = dsColors.onSecondary,
-            tertiary = dsColors.success,
-            background = dsColors.background,
-            onBackground = dsColors.onBackground,
-            surface = dsColors.surface,
-            onSurface = dsColors.onSurface,
-            surfaceVariant = dsColors.surfaceVariant,
-            onSurfaceVariant = dsColors.onSurfaceMuted,
-            outline = dsColors.outline,
-            outlineVariant = dsColors.outlineStrong,
-            error = dsColors.danger,
-            onError = ThemeContrastAudit.bestOnColor(dsColors.danger)
+            primary = designTheme.spec.accentPrimary,
+            onPrimary = ThemeContrastAudit.bestOnColor(designTheme.spec.accentPrimary),
+            secondary = designTheme.spec.accentSecondary,
+            onSecondary = ThemeContrastAudit.bestOnColor(designTheme.spec.accentSecondary),
+            tertiary = Color(0xFF10B981),
+            background = designTheme.spec.bgTop,
+            onBackground = ThemeContrastAudit.ensureReadableForeground(designTheme.spec.textPrimary, designTheme.spec.bgTop),
+            surface = designTheme.spec.surface,
+            onSurface = ThemeContrastAudit.ensureReadableForeground(designTheme.spec.textPrimary, designTheme.spec.surface),
+            surfaceVariant = designTheme.spec.surfaceSoft,
+            onSurfaceVariant = ThemeContrastAudit.ensureReadableForeground(designTheme.spec.textSecondary, designTheme.spec.surfaceSoft, minRatio = 3.0),
+            outline = designTheme.spec.borderColor,
+            outlineVariant = designTheme.spec.outlineVariant,
+            error = Color(0xFFE11D48),
+            onError = Color.White
         )
         effectiveDark -> VenomDarkColorScheme
         else -> VenomClayColorScheme
     }
 
-    val activeFontFamily = if (designTheme != UiDesignTheme.DEFAULT) {
-        designSystem.typography.fontFamily
-    } else VenomTypography.bodyLarge.fontFamily
-    val activeTypography = if (designTheme != UiDesignTheme.DEFAULT) {
-        VenomTypography.copy(
-            displaySmall = VenomTypography.displaySmall.copy(fontFamily = activeFontFamily, fontWeight = designSystem.typography.composeTitleWeight),
-            headlineMedium = VenomTypography.headlineMedium.copy(fontFamily = activeFontFamily, fontWeight = designSystem.typography.composeTitleWeight),
-            headlineSmall = VenomTypography.headlineSmall.copy(fontFamily = activeFontFamily, fontWeight = designSystem.typography.composeTitleWeight),
-            titleLarge = VenomTypography.titleLarge.copy(fontFamily = activeFontFamily, fontWeight = designSystem.typography.composeTitleWeight),
-            titleMedium = VenomTypography.titleMedium.copy(fontFamily = activeFontFamily, fontWeight = designSystem.typography.composeTitleWeight),
-            bodyLarge = VenomTypography.bodyLarge.copy(fontFamily = activeFontFamily),
-            bodyMedium = VenomTypography.bodyMedium.copy(fontFamily = activeFontFamily),
-            labelLarge = VenomTypography.labelLarge.copy(fontFamily = activeFontFamily, fontWeight = designSystem.typography.composeTitleWeight),
-            labelSmall = VenomTypography.labelSmall.copy(fontFamily = activeFontFamily)
-        )
-    } else VenomTypography
-
     CompositionLocalProvider(
         LocalVenomDarkMode provides effectiveDark,
-        LocalVenomUiThemeSpec provides designTheme.spec,
-        LocalVenomDesignSystem provides designSystem
+        LocalVenomUiThemeSpec provides designTheme.spec
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = activeTypography,
+            typography = VenomTypography,
             content = content
         )
     }

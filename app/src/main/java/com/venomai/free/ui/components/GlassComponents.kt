@@ -35,9 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import com.venomai.free.ui.haptics.HapticStyle
 import com.venomai.free.ui.haptics.VenomHaptics
-import com.venomai.free.ui.designsystem.LocalVenomDesignSystem
-import com.venomai.free.ui.designsystem.SurfaceStyle
-import com.venomai.free.ui.designsystem.venomSurface
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -70,8 +67,15 @@ fun GlassCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val activeTheme = VenomColors.activeDesignTheme
+    val spec = activeTheme.spec
     val isCustom = activeTheme != com.venomai.free.data.model.UiDesignTheme.DEFAULT
-    val ds = LocalVenomDesignSystem.current
+    val cardColor = when {
+        isCustom -> (if (fillColor.alpha < 0.85f) spec.surface else fillColor).copy(alpha = spec.cardSurfaceAlpha)
+        fillColor.alpha < 0.85f -> ClayColors.SurfaceWhite
+        else -> fillColor
+    }
+    val cornerDp = if (isCustom) spec.cornerRadiusDp.dp else 28.dp
+    val depthDp = if (isCustom) spec.elevationDp.dp else 8.dp
     val view = LocalView.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -79,24 +83,23 @@ fun GlassCard(
     Column(
         modifier = modifier
             .then(
-                if (isCustom) {
-                    val customFill = if (fillColor.alpha < 0.85f) ds.colors.surface else fillColor
-                    val customBorder = if (ds.cardStyle.surfaceStyle == SurfaceStyle.BRUTALIST_FLAT) {
-                        ds.colors.outlineStrong
-                    } else borderAccent
-                    Modifier.venomSurface(
-                        ds = ds,
-                        surfaceColor = customFill,
-                        borderColor = customBorder
-                    )
+                if (isCustom && spec.elevationDp <= 2.5f) {
+                    Modifier
+                        .clip(RoundedCornerShape(cornerDp))
+                        .background(cardColor)
+                        .border(spec.borderWidthDp.dp, borderAccent, RoundedCornerShape(cornerDp))
                 } else {
-                    val cardColor = if (fillColor.alpha < 0.85f) ClayColors.SurfaceWhite else fillColor
-                    Modifier.claySurface(
-                        color = cardColor,
-                        cornerRadius = 28.dp,
-                        depth = 8.dp,
-                        isPressed = onClick != null && pressed
-                    )
+                    Modifier
+                        .claySurface(
+                            color = cardColor,
+                            cornerRadius = cornerDp,
+                            depth = depthDp.coerceAtLeast(1.dp),
+                            isPressed = onClick != null && pressed
+                        )
+                        .then(
+                            if (isCustom) Modifier.border(spec.borderWidthDp.dp, borderAccent.copy(alpha = 0.7f), RoundedCornerShape(cornerDp))
+                            else Modifier
+                        )
                 }
             )
             .let {

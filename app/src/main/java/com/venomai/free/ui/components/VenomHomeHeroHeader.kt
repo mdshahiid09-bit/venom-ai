@@ -73,29 +73,15 @@ fun VenomHomeHeroHeader(
 ) {
     val view = LocalView.current
     val isDark = VenomColors.isDarkMode
-    val isCustomTheme = VenomColors.activeDesignTheme != com.venomai.free.data.model.UiDesignTheme.DEFAULT
-    val ds = com.venomai.free.ui.designsystem.LocalVenomDesignSystem.current
 
-    // Semantic frosted neutral glass by default; full VenomDesignSystem tokens for active themes
-    val cardBg = if (isCustomTheme) {
-        ds.colors.surface.copy(alpha = ds.cardStyle.surfaceAlpha)
-    } else if (isDark) {
-        VenomColors.MidnightSurface.copy(alpha = 0.84f)
-    } else {
-        ClayColors.SurfaceWhite.copy(alpha = 0.94f)
-    }
-    val cardBorder = if (isCustomTheme) {
-        ds.colors.outline
-    } else if (isDark) {
-        Color(0x22FFFFFF)
-    } else {
-        Color(0x1C0F172A)
-    }
-    val titleColor = if (isCustomTheme) ds.colors.onSurface else VenomColors.TextPrimary
-    val accentBlue = if (isCustomTheme) ds.colors.onSurfaceMuted else VenomColors.TextSecondary
+    // Neutral frosted-glass surface + subtle thin hairline border matching the Home waveform pill
+    val cardBg = if (isDark) VenomColors.MidnightSurface.copy(alpha = 0.84f) else ClayColors.SurfaceWhite.copy(alpha = 0.94f)
+    val cardBorder = if (isDark) Color(0x22FFFFFF) else Color(0x1C0F172A)
+    val titleColor = VenomColors.TextPrimary
+    val accentBlue = VenomColors.TextSecondary
     val iconBtnBg = cardBg
-    val iconTint = if (isCustomTheme) ds.colors.icon else VenomColors.TextPrimary
-    val trackBg = if (isCustomTheme) ds.colors.surfaceVariant else if (isDark) Color(0x26FFFFFF) else Color(0x1A0F172A)
+    val iconTint = VenomColors.TextPrimary
+    val trackBg = if (isDark) Color(0x26FFFFFF) else Color(0x1A0F172A)
     val amberFg = VenomColors.AmberAccent
     val pinkFg = if (isDark) Color(0xFFF472B6) else Color(0xFFBE185D)
 
