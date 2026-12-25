@@ -231,11 +231,12 @@ fun TaskArtifactPreviewDialog(
             decorFitsSystemWindows = false
         )
     ) {
-        ConfigureEdgeToEdgeDialogWindow(isDarkIcons = false)
+        val isImageArtifact = artifact.mediaType == TaskMediaType.IMAGE
+        var showControls by remember { mutableStateOf(true) }
+        ConfigureEdgeToEdgeDialogWindow(isDarkIcons = isImageArtifact && !isDarkTheme && showControls)
         val (topInsetDp, bottomInsetDp) = rememberRealSystemBarInsets()
 
-        if (artifact.mediaType == TaskMediaType.IMAGE) {
-            var showControls by remember { mutableStateOf(true) }
+        if (isImageArtifact) {
             var scale by remember { mutableFloatStateOf(1f) }
             var offsetX by remember { mutableFloatStateOf(0f) }
             var offsetY by remember { mutableFloatStateOf(0f) }
@@ -1365,10 +1366,17 @@ fun TaskArtifactInfoDialog(
         } else null
     }
 
+    val isDark = LocalVenomDarkMode.current
+    val sheetBg = if (isDark) Color(0xFF0E121A) else ClayColors.SurfaceWhite
+    val sheetBorder = if (isDark) Color(0x1EFFFFFF) else VenomColors.GlassBorderSubtle
+    val titleColor = if (isDark) Color(0xEBFFFFFF) else VenomColors.TextPrimary
+    val closeBg = if (isDark) Color(0x14FFFFFF) else ClayColors.SurfaceSoft
+
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        ConfigureEdgeToEdgeDialogWindow(isDarkIcons = !isDark)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1381,8 +1389,8 @@ fun TaskArtifactInfoDialog(
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                    .background(Color(0xFF0E121A))
-                    .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(sheetBg)
+                    .border(1.dp, sheetBorder, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                     .clickable(enabled = false) {}
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 18.dp),
@@ -1395,7 +1403,7 @@ fun TaskArtifactInfoDialog(
                     Text(
                         text = "Details",
                         style = MaterialTheme.typography.titleMedium,
-                        color = Color(0xEBFFFFFF),
+                        color = titleColor,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f)
                     )
@@ -1403,14 +1411,14 @@ fun TaskArtifactInfoDialog(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(Color(0x14FFFFFF))
+                            .background(closeBg)
                             .clickable(onClick = onDismiss),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_close),
                             contentDescription = "Close Details",
-                            tint = Color(0xEBFFFFFF),
+                            tint = titleColor,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -1460,19 +1468,25 @@ private fun InfoSheetSection(
     value: String,
     mono: Boolean = false
 ) {
+    val isDark = LocalVenomDarkMode.current
+    val sectionBg = if (isDark) Color(0x0DFFFFFF) else ClayColors.SurfaceSoft
+    val sectionBorder = if (isDark) Color(0x14FFFFFF) else VenomColors.GlassBorderSubtle
+    val labelColor = if (isDark) Color(0x88FFFFFF) else VenomColors.TextMuted
+    val valueColor = if (isDark) Color(0xEBFFFFFF) else VenomColors.TextPrimary
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0x0DFFFFFF))
-            .border(1.dp, Color(0x14FFFFFF), RoundedCornerShape(14.dp))
+            .background(sectionBg)
+            .border(1.dp, sectionBorder, RoundedCornerShape(14.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = Color(0x88FFFFFF),
+            color = labelColor,
             fontWeight = FontWeight.Medium
         )
         Text(
@@ -1482,7 +1496,7 @@ private fun InfoSheetSection(
             } else {
                 MaterialTheme.typography.bodySmall
             },
-            color = Color(0xEBFFFFFF)
+            color = valueColor
         )
     }
 }

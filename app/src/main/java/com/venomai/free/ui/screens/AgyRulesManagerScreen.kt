@@ -110,7 +110,7 @@ fun AgyRulesManagerScreen(
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "No rules yet. Tap + New to add instructions for Antigravity.",
+                    text = "Tap + New to add instructions for Antigravity.",
                     style = MaterialTheme.typography.bodySmall,
                     color = VenomColors.TextSecondary,
                     textAlign = TextAlign.Center

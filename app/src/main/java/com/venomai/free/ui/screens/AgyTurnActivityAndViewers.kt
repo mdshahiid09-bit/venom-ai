@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,8 +63,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -77,7 +80,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.venomai.free.R
 import com.venomai.free.taskagent.AgyChangedFileDiff
 import com.venomai.free.taskagent.AgyStepStatus
@@ -887,6 +893,17 @@ fun AgyHtmlArtifactViewerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        val dialogView = LocalView.current
+        val useLightBars = !VenomColors.isDarkMode
+        SideEffect {
+            val window = (dialogView.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            window.statusBarColor = Color.Transparent.toArgb()
+            window.navigationBarColor = Color.Transparent.toArgb()
+            val controller = WindowInsetsControllerCompat(window, dialogView)
+            controller.isAppearanceLightStatusBars = useLightBars
+            controller.isAppearanceLightNavigationBars = useLightBars
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -967,15 +984,20 @@ fun AgyHtmlArtifactViewerDialog(
             }
             HorizontalDivider(color = VenomColors.GlassBorderSubtle)
             if (mode == "PREVIEW") {
+                val webBg = VenomColors.DeepSpace.toArgb()
                 AndroidView(
                     factory = { ctx ->
                         WebView(ctx).apply {
+                            setBackgroundColor(webBg)
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             loadDataWithBaseURL(null, htmlContent, "text/html", "UTF-8", null)
                         }
                     },
-                    update = { it.loadDataWithBaseURL(null, htmlContent, "text/html", "UTF-8", null) },
+                    update = {
+                        it.setBackgroundColor(webBg)
+                        it.loadDataWithBaseURL(null, htmlContent, "text/html", "UTF-8", null)
+                    },
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 )
             } else {
@@ -1050,6 +1072,17 @@ fun AgyReviewChangesDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        val dialogView = LocalView.current
+        val useLightBars = !VenomColors.isDarkMode
+        SideEffect {
+            val window = (dialogView.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            window.statusBarColor = Color.Transparent.toArgb()
+            window.navigationBarColor = Color.Transparent.toArgb()
+            val controller = WindowInsetsControllerCompat(window, dialogView)
+            controller.isAppearanceLightStatusBars = useLightBars
+            controller.isAppearanceLightNavigationBars = useLightBars
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()

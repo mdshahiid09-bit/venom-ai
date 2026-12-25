@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -75,7 +76,7 @@ private enum class TaskSettingsPage(val title: String, val subtitle: String, val
     AGY_EXTENSIONS("Agents, MCP & Plugins", "Manage agents, MCP servers, plugins and CLI console", "CLI"),
     LINUX_ENGINE("Built-In Linux Engine", "ARM64 RootFS, PRoot runtime and zero-redownload repair", "Linux"),
     CODING_MEMORY("Workspace & Memory", "Sandbox or custom project folder and coding memory", "Memory"),
-    RULES_MANAGER("Rules", "Plain AGENTS.md and .agents/rules/*.md editor", ""),
+    RULES_MANAGER("Rules", "Custom instructions for Antigravity", ""),
     MEDIA_GEN("Image & Video Studio", "Google Flow, Veo, Imagen, Flux and custom media APIs", "Studio"),
     WORKSPACE("Storage Paths", "Default storage root and protected directory rules", "Storage"),
     SAFETY("Permissions", "Sandbox vs strict confirmation and safety guards", ""),
@@ -132,6 +133,7 @@ fun TaskAgentSettingsScreen(
             .fillMaxSize()
             .background(VenomColors.DeepSpace)
             .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         // Unified Minimal Reference Top Bar: circular Back + centered title + contextual action
@@ -476,7 +478,7 @@ private fun StatusChip(label: String, ok: Boolean, modifier: Modifier = Modifier
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (ok) Color(0x2210B981) else Color(0x22EF4444))
+            .background(if (ok) VenomColors.EmeraldAccent.copy(alpha = 0.14f) else VenomColors.CrimsonAccent.copy(alpha = 0.14f))
             .padding(horizontal = 8.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -535,7 +537,7 @@ private fun AntigravityExtensionsPage(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(agentLine, style = MaterialTheme.typography.bodySmall, color = if (selected) Color.White else VenomColors.TextPrimary)
+                        Text(agentLine, style = MaterialTheme.typography.bodySmall, color = VenomColors.TextPrimary)
                         if (selected) Text("✓", color = VenomColors.EmeraldAccent, fontWeight = FontWeight.Bold)
                     }
                 }
@@ -868,24 +870,24 @@ private fun AntigravityModelsStudioPage(
                             Text(
                                 text = m.displayName,
                                 style = MaterialTheme.typography.titleSmall,
-                                color = if (selected) Color.White else VenomColors.TextPrimary,
+                                color = VenomColors.TextPrimary,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = m.id,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) VenomColors.TextSecondary else VenomColors.TextSecondary,
+                                color = VenomColors.TextSecondary,
                                 fontFamily = FontFamily.Monospace
                             )
                         }
                         Text(
                             text = m.tier.uppercase(),
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) VenomColors.CyanAccent else VenomColors.CyanAccent,
+                            color = VenomColors.CyanAccent,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (selected) VenomColors.GlassFillStrong else Color(0x2238BDF8))
+                                .background(if (selected) VenomColors.GlassFillStrong else VenomColors.CyanAccent.copy(alpha = 0.14f))
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                         if (selected) {
@@ -930,8 +932,8 @@ private fun BuiltInLinuxEnginePage(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF0A0F1D))
-                .border(1.dp, VenomColors.GlassFillStrong, RoundedCornerShape(14.dp))
+                .background(ClayColors.SurfaceSoft)
+                .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(14.dp))
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -962,7 +964,7 @@ private fun BuiltInLinuxEnginePage(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (linuxState.prootAvailable) Color(0x2210B981) else Color(0x2294A3B8))
+                        .background(if (linuxState.prootAvailable) VenomColors.EmeraldAccent.copy(alpha = 0.14f) else ClayColors.SurfaceWhite)
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
@@ -1247,7 +1249,6 @@ private fun MediaGenerationSection(
     onFeedback: (String) -> Unit
 ) {
     val cfg = taskState.config
-    var imgKeyInput by remember { mutableStateOf("") }
     var vidKeyInput by remember { mutableStateOf("") }
 
     SettingsCard(
@@ -1553,7 +1554,7 @@ private fun SafetyRulesSection(
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "Note: headless --print runs cannot pause mid-stream for per-command stdin Allow/Deny prompts.",
+            text = "Runs in background mode cannot pause mid-task for individual command prompts.",
             style = MaterialTheme.typography.labelSmall,
             color = VenomColors.TextMuted
         )
@@ -1852,7 +1853,7 @@ private fun SafeTrashSection(
                         .fillMaxWidth()
                         .padding(vertical = 3.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0x14000000))
+                        .background(ClayColors.SurfaceSoft)
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -2148,14 +2149,14 @@ private fun SelectableChip(label: String, selected: Boolean, onClick: () -> Unit
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) VenomColors.VioletAccent else ClayColors.SurfaceSoft)
-            .border(1.dp, if (selected) Color(0xFF3B82F6) else Color(0xFF293548), RoundedCornerShape(12.dp))
+            .border(1.dp, if (selected) VenomColors.CyanAccent else VenomColors.GlassBorderSubtle, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (selected) Color.White else VenomColors.TextSecondary,
+            color = if (selected) VenomColors.onAccent(VenomColors.VioletAccent) else VenomColors.TextSecondary,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )

@@ -70,8 +70,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -1320,31 +1322,39 @@ private fun TasksTabModelDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text("Model Override", style = MaterialTheme.typography.labelSmall, color = VenomColors.TextSecondary)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (pickedModel.isBlank()) VenomColors.VioletAccent else ClayColors.SurfaceSoft)
-                            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(10.dp))
-                            .clickable { pickedModel = "" }
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                    ) {
-                        Text("Use Global Default Model", style = MaterialTheme.typography.labelMedium, color = VenomColors.TextPrimary)
-                    }
-                    liveModels.forEach { m ->
-                        val selected = pickedModel.equals(m, ignoreCase = true)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) VenomColors.VioletAccent else ClayColors.SurfaceSoft)
-                                .border(1.dp, if (selected) VenomColors.CyanAccent else VenomColors.GlassBorderSubtle, RoundedCornerShape(10.dp))
-                                .clickable { pickedModel = m }
+                                .background(if (pickedModel.isBlank()) VenomColors.VioletAccent else ClayColors.SurfaceSoft)
+                                .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(10.dp))
+                                .clickable { pickedModel = "" }
                                 .padding(horizontal = 10.dp, vertical = 8.dp)
                         ) {
-                            Text(m, style = MaterialTheme.typography.labelMedium, color = VenomColors.TextPrimary)
+                            Text(
+                                "Use Global Default Model",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (pickedModel.isBlank()) VenomColors.onAccent(VenomColors.VioletAccent) else VenomColors.TextPrimary
+                            )
                         }
-                    }
+                        liveModels.forEach { m ->
+                            val selected = pickedModel.equals(m, ignoreCase = true)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) VenomColors.VioletAccent else ClayColors.SurfaceSoft)
+                                    .border(1.dp, if (selected) VenomColors.CyanAccent else VenomColors.GlassBorderSubtle, RoundedCornerShape(10.dp))
+                                    .clickable { pickedModel = m }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    m,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) VenomColors.onAccent(VenomColors.VioletAccent) else VenomColors.TextPrimary
+                                )
+                            }
+                        }
                     Text("Thinking Level", style = MaterialTheme.typography.labelSmall, color = VenomColors.TextSecondary)
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -1467,7 +1477,7 @@ private fun TasksTabDeleteAndSessionsDialogs(
                                 .padding(vertical = 9.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("Clean All", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF87171), fontWeight = FontWeight.SemiBold)
+                            Text("Clean All", style = MaterialTheme.typography.labelMedium, color = VenomColors.CrimsonAccent, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     val convs = taskState.agyBridgeStatus.conversations
@@ -3342,7 +3352,7 @@ private fun ArtifactInlineCard(
             DropdownMenu(
                 expanded = showCardMoreMenu,
                 onDismissRequest = { showCardMoreMenu = false },
-                modifier = Modifier.background(VenomColors.MidnightSurface)
+                modifier = Modifier.background(ClayColors.SurfaceWhite)
             ) {
                 DropdownMenuItem(
                     text = {
@@ -3771,14 +3781,14 @@ private fun TaskAgentActiveActionsRow(
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF161D29))
-                .border(0.6.dp, Color(0xFF283344), RoundedCornerShape(8.dp))
+                .background(ClayColors.SurfaceSoft)
+                .border(0.6.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(8.dp))
                 .clickable(onClick = onDetails)
                 .padding(horizontal = 10.dp, vertical = 5.dp)
         ) {
             Text(
                 text = "Terminal",
-                color = Color(0xFF9BA6B8),
+                color = VenomColors.TextSecondary,
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Medium,
@@ -3986,7 +3996,7 @@ private fun GeminiThinkingTimelineCard(
                             modifier = Modifier
                                 .size(26.dp)
                                 .clip(CircleShape)
-                                .background(Color(0x14FFFFFF)),
+                                .background(VenomColors.GlassFillStrong),
                             contentAlignment = Alignment.Center
                         ) {
                             // Crisp ">_" terminal vector glyph
@@ -4102,8 +4112,8 @@ private fun GeminiThinkingTimelineCard(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0x0FFFFFFF))
-                                        .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(6.dp))
+                                        .background(VenomColors.GlassFillStrong)
+                                        .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(6.dp))
                                         .padding(horizontal = 6.dp, vertical = 1.dp)
                                 ) {
                                     Text(
@@ -4172,7 +4182,7 @@ private fun GeminiThinkingTimelineCard(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(Color(0x0FFFFFFF))
+                            .background(VenomColors.GlassFillStrong)
                             .border(1.dp, TasksUiTokens.BorderSubtle, CircleShape)
                             .clickable {
                                 if (onDetails != null && !isRunning) onDetails()
@@ -4252,7 +4262,7 @@ private fun GeminiThinkingExpandedBody(
             .padding(start = 12.dp, top = 0.dp, end = 12.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        HorizontalDivider(color = Color(0x12FFFFFF))
+        HorizontalDivider(color = VenomColors.GlassBorderSubtle)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -4384,7 +4394,7 @@ private fun GeminiTimelineRow(
     showConnectorBelow: Boolean
 ) {
     val tint = when {
-        isError -> Color(0xFFFB7185)
+        isError -> VenomColors.CrimsonAccent
         isActive || isHighlight -> ClayColors.TextDark
         else -> ClayColors.TextMuted.copy(alpha = 0.65f)
     }
@@ -4418,7 +4428,7 @@ private fun GeminiTimelineRow(
             text = label,
             style = MaterialTheme.typography.bodySmall,
             color = when {
-                isError -> Color(0xFFFB7185)
+                isError -> VenomColors.CrimsonAccent
                 isActive || isHighlight -> ClayColors.TextDark
                 else -> ClayColors.TextMuted.copy(alpha = 0.78f)
             },
@@ -4465,18 +4475,21 @@ private fun PremiumMarkdownText(
                         copiedRecently = false
                     }
                 }
-                val highlighted = remember(block.content) { highlightCodeSyntax(block.content) }
+                val isDark = VenomColors.isDarkMode
+                val codeBg = if (isDark) Color(0xFF070A10) else ClayColors.SurfaceSoft
+                val codeHeaderBg = if (isDark) Color(0x0DFFFFFF) else Color(0x0A0F172A)
+                val highlighted = remember(block.content, isDark) { highlightCodeSyntax(block.content, isDark) }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF070A10))
+                        .background(codeBg)
                         .border(1.dp, TasksUiTokens.BorderSubtle, RoundedCornerShape(14.dp))
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0x0DFFFFFF))
+                            .background(codeHeaderBg)
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -4579,7 +4592,7 @@ private fun renderInlineMarkdown(text: String, baseColor: Color) = buildAnnotate
                 }
             }
             trimmed.startsWith("- ") || trimmed.startsWith("* ") -> {
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color(0xFF38BDF8))) {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = VenomColors.CyanAccent)) {
                     append("• ")
                 }
                 appendInlineSpans(trimmed.drop(2), baseColor)
@@ -4611,8 +4624,8 @@ private fun AnnotatedString.Builder.appendInlineSpans(line: String, baseColor: C
                     SpanStyle(
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF38BDF8),
-                        background = Color(0x2238BDF8)
+                        color = VenomColors.CyanAccent,
+                        background = VenomColors.CyanAccent.copy(alpha = 0.14f)
                     )
                 ) {
                     append(" " + line.substring(i + 1, end) + " ")
@@ -4634,8 +4647,8 @@ private fun LocalhostPreviewInlineCard(url: String) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF0B1324))
-            .border(1.dp, Color(0xFF10B981).copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+            .background(ClayColors.SurfaceWhite)
+            .border(1.dp, VenomColors.EmeraldAccent.copy(alpha = 0.50f), RoundedCornerShape(16.dp))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -4652,12 +4665,12 @@ private fun LocalhostPreviewInlineCard(url: String) {
                     modifier = Modifier
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF10B981))
+                        .background(VenomColors.EmeraldAccent)
                 )
                 Text(
                     text = "LIVE ON LOCALHOST",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF34D399),
+                    color = VenomColors.EmeraldAccent,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -4672,13 +4685,13 @@ private fun LocalhostPreviewInlineCard(url: String) {
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF111C33))
+                .background(ClayColors.SurfaceSoft)
                 .padding(horizontal = 10.dp, vertical = 7.dp)
         ) {
             Text(
                 text = url,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFF38BDF8),
+                color = VenomColors.CyanAccent,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 maxLines = 2,
                 overflow = TextOverflow.Clip
@@ -4798,6 +4811,8 @@ private fun BigWorkspaceExplorerDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(ClayColors.BgTop)
+                .statusBarsPadding()
+                .navigationBarsPadding()
                 .padding(16.dp)
         ) {
             Row(
@@ -4934,6 +4949,9 @@ private fun BigWorkspaceExplorerDialog(
     if (showNewFolderDialog) {
         AlertDialog(
             onDismissRequest = { showNewFolderDialog = false },
+            containerColor = ClayColors.SurfaceWhite,
+            titleContentColor = VenomColors.TextPrimary,
+            textContentColor = VenomColors.TextSecondary,
             title = { Text("Create Workspace Folder") },
             text = {
                 OutlinedTextField(
@@ -4964,6 +4982,9 @@ private fun BigWorkspaceExplorerDialog(
     deleteTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
+            containerColor = ClayColors.SurfaceWhite,
+            titleContentColor = VenomColors.TextPrimary,
+            textContentColor = VenomColors.TextSecondary,
             title = { Text("Delete ${target.name}?") },
             text = { Text("Ye action undo nahi ho sakta.") },
             confirmButton = {
@@ -5011,7 +5032,7 @@ private fun DrawerSessionRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(if (isActive) Color(0x14FFFFFF) else Color.Transparent)
+                .background(if (isActive) VenomColors.CyanAccent.copy(alpha = 0.12f) else Color.Transparent)
                 .combinedClickable(
                     onClick = onSelect,
                     onLongClick = onOpenMenu
@@ -5067,7 +5088,7 @@ private fun DrawerSessionRow(
         DropdownMenu(
             expanded = menuExpanded,
             onDismissRequest = onDismissMenu,
-            modifier = Modifier.background(Color(0xFF121826))
+            modifier = Modifier.background(ClayColors.SurfaceWhite)
         ) {
             DropdownMenuItem(
                 text = { Text(if (rec.pinned) "Unpin" else "Pin", color = TasksUiTokens.TextPrimary) },
@@ -5143,21 +5164,24 @@ private fun OverflowMenuRow(
     }
 }
 
-private fun highlightCodeSyntax(code: String): AnnotatedString = buildAnnotatedString {
+private fun highlightCodeSyntax(code: String, isDark: Boolean = VenomColors.isDarkMode): AnnotatedString = buildAnnotatedString {
     append(code)
     val kwRegex = Regex("\\b(fun|val|var|class|object|if|else|when|return|for|while|import|package|private|public|const|let|def|async|await|try|catch|true|false|null|None)\\b")
     val strRegex = Regex("\"[^\"\\n]*\"|'[^'\\n]*'")
     val numRegex = Regex("\\b\\d+(?:\\.\\d+)?\\b")
     val cmtRegex = Regex("(//[^\\n]*|#[^\\n]*)")
+    val kwColor = if (isDark) Color(0xFF93C5FD) else Color(0xFF1D4ED8)
+    val numColor = if (isDark) Color(0xFFFCD34D) else Color(0xFFB45309)
+    val strColor = if (isDark) Color(0xFF86EFAC) else Color(0xFF047857)
 
     kwRegex.findAll(code).forEach { m ->
-        addStyle(SpanStyle(color = Color(0xFF93C5FD), fontWeight = FontWeight.Medium), m.range.first, m.range.last + 1)
+        addStyle(SpanStyle(color = kwColor, fontWeight = FontWeight.Medium), m.range.first, m.range.last + 1)
     }
     numRegex.findAll(code).forEach { m ->
-        addStyle(SpanStyle(color = Color(0xFFFCD34D)), m.range.first, m.range.last + 1)
+        addStyle(SpanStyle(color = numColor), m.range.first, m.range.last + 1)
     }
     strRegex.findAll(code).forEach { m ->
-        addStyle(SpanStyle(color = Color(0xFF86EFAC)), m.range.first, m.range.last + 1)
+        addStyle(SpanStyle(color = strColor), m.range.first, m.range.last + 1)
     }
     cmtRegex.findAll(code).forEach { m ->
         addStyle(SpanStyle(color = VenomColors.TextMuted), m.range.first, m.range.last + 1)
