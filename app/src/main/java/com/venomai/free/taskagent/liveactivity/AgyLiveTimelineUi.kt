@@ -298,11 +298,13 @@ fun AgyBottomPlanProgressTray(
                 color = VenomColors.TextMuted,
                 fontWeight = FontWeight.Medium
             )
-            Text(
-                text = "⌄",
-                style = MaterialTheme.typography.labelMedium,
-                color = VenomColors.TextMuted,
-                modifier = Modifier.rotate(chevronRotation)
+            Icon(
+                painter = painterResource(id = R.drawable.ic_arc_chevron_right),
+                contentDescription = null,
+                tint = VenomColors.TextMuted,
+                modifier = Modifier
+                    .size(14.dp)
+                    .rotate(90f + chevronRotation)
             )
         }
     }

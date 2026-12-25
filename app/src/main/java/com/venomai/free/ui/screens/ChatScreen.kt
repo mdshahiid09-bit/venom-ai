@@ -919,15 +919,27 @@ fun ChatScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val vCfg = uiState.chatVisionConfig
-                    Text(
-                        text = "👁️ Vision AI: ${vCfg.provider.displayName} • ${vCfg.effectiveModel()}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ClayColors.TextDark,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_eye),
+                            contentDescription = null,
+                            tint = ClayColors.AccentBlue,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Vision AI: ${vCfg.provider.displayName} • ${vCfg.effectiveModel()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ClayColors.TextDark,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     Text(
                         text = if (vCfg.hasApiKey()) "Change" else "Setup Key",
                         style = MaterialTheme.typography.labelSmall,
@@ -961,14 +973,25 @@ fun ChatScreen(
                         .padding(horizontal = 8.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "📷 Camera",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ClayColors.TextDark,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_camera),
+                            contentDescription = null,
+                            tint = ClayColors.TextDark,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "Camera",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ClayColors.TextDark,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 Box(
                     modifier = Modifier
@@ -980,14 +1003,25 @@ fun ChatScreen(
                         .padding(horizontal = 8.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "🖼️ Photo",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ClayColors.TextDark,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_image),
+                            contentDescription = null,
+                            tint = ClayColors.TextDark,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "Photo",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ClayColors.TextDark,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 Box(
                     modifier = Modifier
@@ -999,14 +1033,25 @@ fun ChatScreen(
                         .padding(horizontal = 8.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "📎 File",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ClayColors.TextDark,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_attach_file),
+                            contentDescription = null,
+                            tint = ClayColors.TextDark,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "File",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ClayColors.TextDark,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
             }
@@ -1079,11 +1124,11 @@ fun ChatScreen(
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = "✕",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_close),
+                                    contentDescription = "Remove attachment",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(12.dp)
                                 )
                             }
                         }
@@ -1097,22 +1142,31 @@ fun ChatScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            Icon(
+                                painter = painterResource(
+                                    id = if (att.isImage) R.drawable.ic_image else R.drawable.ic_attach_file
+                                ),
+                                contentDescription = null,
+                                tint = ClayColors.TextDark,
+                                modifier = Modifier.size(13.dp)
+                            )
                             Text(
-                                text = "${if (att.isImage) "🖼️" else "📎"} ${att.displayName}",
+                                text = att.displayName,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ClayColors.TextDark,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                text = "✕",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFEF4444),
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clickable {
-                                    pendingAttachments = pendingAttachments.filterIndexed { i, _ -> i != idx }
-                                }
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_close),
+                                contentDescription = "Remove attachment",
+                                tint = Color(0xFFEF4444),
+                                modifier = Modifier
+                                    .size(13.dp)
+                                    .clickable {
+                                        pendingAttachments = pendingAttachments.filterIndexed { i, _ -> i != idx }
+                                    }
                             )
                         }
                     }
@@ -1407,13 +1461,24 @@ private fun ClayTranscriptBubble(
                                     .background(ClayColors.AccentBlue.copy(alpha = 0.14f))
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
-                                Text(
-                                    text = "📎 ${att.displayName}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ClayColors.TextDark,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_attach_file),
+                                        contentDescription = null,
+                                        tint = ClayColors.TextDark,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = att.displayName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ClayColors.TextDark,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -1733,10 +1798,11 @@ private fun FullScreenChatImageDialog(
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "✕",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_close),
+                        contentDescription = "Close",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }

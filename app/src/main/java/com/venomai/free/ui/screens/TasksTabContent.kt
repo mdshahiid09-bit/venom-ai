@@ -2403,10 +2403,13 @@ private fun TasksTabComposerSection(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = "⌄",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = VenomColors.TextMuted
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_arc_chevron_right),
+                        contentDescription = null,
+                        tint = VenomColors.TextMuted,
+                        modifier = Modifier
+                            .size(12.dp)
+                            .graphicsLayer { rotationZ = 90f }
                     )
                 }
             }
@@ -5065,20 +5068,34 @@ private fun BigWorkspaceExplorerDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (item.isDirectory) "📁 ${item.name}" else "📄 ${item.name}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = ClayColors.TextDark,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Clip
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (item.isDirectory) R.drawable.ic_layers else R.drawable.ic_document
+                                    ),
+                                    contentDescription = null,
+                                    tint = if (item.isDirectory) VenomColors.CyanAccent else ClayColors.TextMuted,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                                Text(
-                                    text = if (item.isDirectory) "${item.listFiles()?.size ?: 0} items" else "${item.length() / 1024} KB",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ClayColors.TextMuted
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = ClayColors.TextDark,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Clip
+                                    )
+                                    Text(
+                                        text = if (item.isDirectory) "${item.listFiles()?.size ?: 0} items" else "${item.length() / 1024} KB",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ClayColors.TextMuted
+                                    )
+                                }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (item.isDirectory) {

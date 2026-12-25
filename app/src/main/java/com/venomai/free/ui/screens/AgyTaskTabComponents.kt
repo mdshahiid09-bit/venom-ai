@@ -50,9 +50,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -1543,15 +1545,20 @@ private fun ThemeDrawerSessionRow(
             }
         }
         Box {
-            Text(
-                text = "⋮",
-                color = VenomColors.TextMuted,
-                fontWeight = FontWeight.Bold,
+            Box(
                 modifier = Modifier
+                    .size(28.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onOpenMenu)
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            )
+                    .clickable(onClick = onOpenMenu),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Session options",
+                    tint = VenomColors.TextMuted,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
             DropdownMenu(expanded = menuExpanded, onDismissRequest = onDismissMenu) {
                 DropdownMenuItem(
                     text = { Text(if (rec.pinned) "Unpin" else "Pin") },
