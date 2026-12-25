@@ -4,7 +4,11 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.json.JSONObject
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.util.Calendar
@@ -140,15 +144,22 @@ object AgyReferencePreferences {
     }
 
     /**
-     * Pure-Kotlin JSON merge so updating toolPermission never wipes existing CLI settings.
+     * Pure-Kotlin JSON merge (kotlinx.serialization) so updating toolPermission works
+     * identically on Android and JVM unit tests without wiping existing CLI settings.
      */
     fun mergeToolPermissionIntoSettingsJson(existingJson: String, permission: AgyToolPermission): String {
-        val obj = runCatching {
+        val json = Json { prettyPrint = true }
+        val baseObj: JsonObject = runCatching {
             val t = existingJson.trim()
-            if (t.startsWith("{")) JSONObject(t) else JSONObject()
-        }.getOrDefault(JSONObject())
-        obj.put("toolPermission", permission.wireValue)
-        return obj.toString(2)
+            if (t.startsWith("{")) json.parseToJsonElement(t).jsonObject else buildJsonObject {}
+        }.getOrDefault(buildJsonObject {})
+        val merged = buildJsonObject {
+            baseObj.forEach { (k, v) ->
+                if (k != "toolPermission") put(k, v)
+            }
+            put("toolPermission", JsonPrimitive(permission.wireValue))
+        }
+        return json.encodeToString(JsonObject.serializer(), merged)
     }
 
     fun resolveGreetingForHour(hourOfDay: Int, displayName: String): String {
