@@ -2547,8 +2547,16 @@ private fun TasksTabComposerSection(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // Left scrollable controls take remaining width so right-side Mic & Send NEVER squish or clip
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                 // [+] Attach / Mode sheet button
                 Box(
                     modifier = Modifier
@@ -2678,14 +2686,19 @@ private fun TasksTabComposerSection(
                         softWrap = false
                     )
                 }
+                } // end left scrollable controls (Modifier.weight(1f))
 
-                Spacer(modifier = Modifier.weight(1f))
-
+                // Fixed right action group: crisp circular Mic + optional Stop + 44dp circular Send (8dp spacing)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                 // [Mic] Live silent background voice transcribe -> floating pill above composer
                 val micActive = transcribeState.phase != com.venomai.free.taskagent.TranscribePhase.IDLE
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(40.dp)
+                        .aspectRatio(1f)
                         .clip(CircleShape)
                         .background(if (micActive) VenomColors.CyanAccent.copy(alpha = 0.20f) else ClayColors.SurfaceSoft)
                         .border(
@@ -2714,7 +2727,7 @@ private fun TasksTabComposerSection(
                         painter = painterResource(id = R.drawable.ic_mic),
                         contentDescription = if (micActive) "Cancel voice transcribe" else "Dictate prompt",
                         tint = if (micActive) VenomColors.CyanAccent else VenomColors.TextSecondary,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
@@ -2723,7 +2736,8 @@ private fun TasksTabComposerSection(
                 if (taskState.isRunning && canSendNow) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(40.dp)
+                            .aspectRatio(1f)
                             .clip(CircleShape)
                             .background(VenomColors.CrimsonAccent.copy(alpha = 0.18f))
                             .border(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.55f), CircleShape)
@@ -2741,7 +2755,7 @@ private fun TasksTabComposerSection(
                     }
                 }
 
-                // [↑ Send / Stop square]
+                // [↑ Send / Stop square] — 44dp circular icon button, never squished
                 AgySmartSendOrStopButton(
                     hasTextOrAttachments = canSendNow,
                     isRunning = taskState.isRunning,
@@ -2764,6 +2778,7 @@ private fun TasksTabComposerSection(
                         com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopActiveTask()
                     }
                 )
+                } // end fixed right action group
             }
         }
         }

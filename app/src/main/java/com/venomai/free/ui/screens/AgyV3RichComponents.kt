@@ -25,12 +25,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -376,7 +378,8 @@ fun AgySmartSendOrStopButton(
 
     Box(
         modifier = modifier
-            .size(40.dp)
+            .requiredSize(44.dp)
+            .aspectRatio(1f)
             .clip(CircleShape)
             .background(bgBrush)
             .border(1.dp, borderColor, CircleShape)
@@ -395,7 +398,7 @@ fun AgySmartSendOrStopButton(
                 else -> "Send task"
             },
             tint = tint,
-            modifier = Modifier.size(if (showStop) 16.dp else 19.dp)
+            modifier = Modifier.size(if (showStop) 16.dp else 20.dp)
         )
     }
 }

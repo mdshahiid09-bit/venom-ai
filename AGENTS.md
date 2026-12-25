@@ -782,3 +782,8 @@ Modular intelligence layer under `app/src/main/java/com/venomai/free/brain/` pow
   - Upgraded all 12 UI/UX Design Studio themes with real design system tokens (`borderWidthDp`, `elevationDp`, `cardSurfaceAlpha`, `buttonCornerRadiusDp`, `titleFontWeight`), WCAG contrast audit (`ThemeContrastAudit.kt`), and untruncated 2-line titles.
 - **Versioning & Backup:** Bumped to `versionCode = 449` / `versionName = "1.0.448"`; backed up previous APK to `/storage/emulated/0/AAVENOM DEBUG/backup/VenomAi-v1.0.447-b448-backup-debug.apk`.
 - **Tests Added:** `AgyDrawerLayoutHelperTest.kt`, `AgyModelAndImageHelpersTest.kt` (covering responsive width, OEM 0dp inset fallback, IME lifting, model base grouping, real effort mapping without `max`, image card transition, and 13/13 theme WCAG contrast audit).
+
+## Venom Code Composer Send Button Fix (v1.0.449 / Build 450)
+- **Root Cause Fixed (`AgyV3RichComponents.kt`, `TasksTabContent.kt`):** On narrow mobile widths, the left composer pills (`+`, Model, Effort, Shield `"Full Access"`) overflowed the bottom row and squeezed `AgySmartSendOrStopButton` into a narrow vertical pill with minimal spacing beside the Mic button.
+- **Fix:** Made `AgySmartSendOrStopButton` a fixed `44.dp` `CircleShape` (`requiredSize(44.dp).aspectRatio(1f)`) with a centered `20.dp` upward arrow icon, moved left controls into `Row(Modifier.weight(1f).horizontalScroll(...))`, and placed Mic (`40.dp`), optional Stop (`40.dp`), and Send (`44.dp`) inside a fixed right action group with `spacedBy(8.dp)`.
+- **Versioning:** Bumped `versionCode` `449` → `450` and `versionName` `"1.0.448"` → `"1.0.449"`.
