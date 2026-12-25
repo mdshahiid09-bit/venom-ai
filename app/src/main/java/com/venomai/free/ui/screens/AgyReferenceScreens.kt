@@ -1,6 +1,9 @@
 package com.venomai.free.ui.screens
 
+import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -32,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,27 +45,148 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.venomai.free.R
 import com.venomai.free.taskagent.AgyColorScheme
+import com.venomai.free.taskagent.AgyProfileInfo
 import com.venomai.free.taskagent.AgyReferencePreferences
 import com.venomai.free.taskagent.AgyToolPermission
 import com.venomai.free.taskagent.QuotaRingData
 import com.venomai.free.taskagent.TaskAgentUiState
 import com.venomai.free.ui.components.ClayColors
 import com.venomai.free.ui.theme.VenomColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.File
+import java.util.concurrent.TimeUnit
+
+private val agyAvatarHttpClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .build()
+}
+
+private val agyAvatarMemoryCache = LruCache<String, ImageBitmap>(12)
+
+/**
+ * Loads the real Google profile photo URL asynchronously via OkHttp (with memory LRU cache).
+ * Fallback: real first letter of user's display name or email (never hardcoded generic "G").
+ */
+@Composable
+fun AgyProfileAvatar(
+    pictureUrl: String,
+    displayName: String,
+    email: String,
+    authenticated: Boolean,
+    size: Dp = 44.dp,
+    modifier: Modifier = Modifier
+) {
+    val cleanUrl = pictureUrl.trim()
+    val bitmap by produceState<ImageBitmap?>(initialValue = cleanUrl.takeIf { it.isNotBlank() }?.let { agyAvatarMemoryCache.get(it) }, cleanUrl) {
+        if (cleanUrl.isBlank() || (!cleanUrl.startsWith("https://") && !cleanUrl.startsWith("http://"))) {
+            value = null
+            return@produceState
+        }
+        agyAvatarMemoryCache.get(cleanUrl)?.let {
+            value = it
+            return@produceState
+        }
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val req = Request.Builder().url(cleanUrl).build()
+                agyAvatarHttpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching null
+                    val bytes = resp.body?.bytes() ?: return@runCatching null
+                    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    if (decoded != null) agyAvatarMemoryCache.put(cleanUrl, decoded)
+                    decoded
+                }
+            }.getOrNull()
+        }
+    }
+
+    val initial = remember(displayName, email) {
+        val src = displayName.trim().ifBlank { email.trim() }
+        src.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString().orEmpty()
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(
+                if (authenticated) VenomColors.CyanAccent.copy(alpha = 0.16f)
+                else ClayColors.SurfaceSoft
+            )
+            .border(
+                width = 1.dp,
+                color = if (authenticated) VenomColors.CyanAccent.copy(alpha = 0.38f)
+                else VenomColors.GlassBorderSubtle,
+                shape = CircleShape
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        val bmp = bitmap
+        when {
+            bmp != null -> Image(
+                bitmap = bmp,
+                contentDescription = displayName.ifBlank { email.ifBlank { "Profile" } },
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            initial.isNotBlank() -> Text(
+                text = initial,
+                fontSize = (size.value * 0.42f).sp,
+                color = VenomColors.CyanAccent,
+                fontWeight = FontWeight.Bold
+            )
+            else -> Icon(
+                painter = painterResource(id = R.drawable.ic_google_logo),
+                contentDescription = null,
+                tint = Color.Unspecified,
+                modifier = Modifier.size(size * 0.46f)
+            )
+        }
+    }
+}
+
+/**
+ * Helper to merge live AgyBridgeStatus profile fields with persisted AgyReferencePreferences profile.
+ */
+fun resolveEffectiveAgyProfile(
+    liveEmail: String,
+    liveName: String,
+    livePictureUrl: String,
+    livePlan: String,
+    cached: AgyProfileInfo
+): AgyProfileInfo {
+    val email = liveEmail.trim().ifBlank { cached.email.trim() }
+    val sameUser = cached.email.isBlank() || email.isBlank() || cached.email.equals(email, ignoreCase = true)
+    return AgyProfileInfo(
+        email = email,
+        displayName = liveName.trim().ifBlank { if (sameUser) cached.displayName.trim() else "" },
+        pictureUrl = livePictureUrl.trim().ifBlank { if (sameUser) cached.pictureUrl.trim() else "" },
+        plan = livePlan.trim().ifBlank { if (sameUser) cached.plan.trim() else "" }
+    )
+}
 
 /**
  * Unified Minimal Reference Top Bar used across ALL Studio / Menu modules:
@@ -74,6 +200,7 @@ fun AgyMinimalScreenHeader(
     onActionClick: (() -> Unit)? = null,
     actionIconRes: Int = R.drawable.ic_refresh,
     actionContentDescription: String = "Refresh",
+    actionText: String? = null,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -119,7 +246,25 @@ fun AgyMinimalScreenHeader(
                 )
             }
         }
-        if (onActionClick != null) {
+        if (onActionClick != null && !actionText.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(ClayColors.SurfaceWhite)
+                    .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
+                    .clickable(onClick = onActionClick)
+                    .padding(horizontal = 13.dp, vertical = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = actionText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = VenomColors.CyanAccent,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+        } else if (onActionClick != null) {
             Box(
                 modifier = Modifier
                     .size(40.dp)
@@ -143,10 +288,10 @@ fun AgyMinimalScreenHeader(
 }
 
 /**
- * Usage Screen (ref 1000009359):
- * - Account/Plan card + Upgrade / Manage subscription link (opens real Google subscription page)
- * - Gemini Models card with circular progress rings (Weekly Limit Remaining & Five Hour Limit Remaining)
- * - Honest "Unavailable" state when CLI quota data isn't returned (ZERO fake placeholder percentages!)
+ * Usage Screen:
+ * - Real Google profile card (photo, real name, real email, Upgrade / Manage subscription link)
+ * - Gemini Models circular green rings from real `agy 1.6.4` TSV output (Weekly & Five Hour)
+ * - Honest "Quota unavailable" state when CLI did not report numeric limits (ZERO fake 0% or "Live"!)
  */
 @Composable
 fun AgyUsageReferenceScreen(
@@ -155,13 +300,23 @@ fun AgyUsageReferenceScreen(
 ) {
     val context = LocalContext.current
     val agy = taskState.agyBridgeStatus
+    val cachedProfile by AgyReferencePreferences.profileFlow.collectAsState()
+    val profile = remember(agy.accountEmail, agy.accountName, agy.accountPictureUrl, agy.accountPlan, cachedProfile) {
+        resolveEffectiveAgyProfile(
+            liveEmail = agy.accountEmail,
+            liveName = agy.accountName,
+            livePictureUrl = agy.accountPictureUrl,
+            livePlan = agy.accountPlan,
+            cached = cachedProfile
+        )
+    }
     val tabColor = VenomColors.MidnightSurface.toArgb()
-    val (weeklyRing, fiveHourRing) = remember(agy.quotaMetrics) {
-        AgyReferencePreferences.parseQuotaRingMetrics(agy.quotaMetrics)
+    val (weeklyRing, fiveHourRing) = remember(agy.quotaMetrics, agy.quotaText) {
+        AgyReferencePreferences.parseQuotaRingMetrics(agy.quotaMetrics, agy.quotaText)
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // Account / Plan Card
+        // Real Account / Plan Card
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -172,24 +327,18 @@ fun AgyUsageReferenceScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(VenomColors.CyanAccent.copy(alpha = 0.14f))
-                        .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.35f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_google_logo),
-                        contentDescription = null,
-                        tint = Color.Unspecified,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                AgyProfileAvatar(
+                    pictureUrl = profile.pictureUrl,
+                    displayName = profile.bestDisplayName,
+                    email = profile.email,
+                    authenticated = agy.authenticated,
+                    size = 44.dp
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = agy.accountEmail.ifBlank { if (agy.authenticated) "Google Account Active" else "Not signed in" },
+                        text = profile.bestDisplayName.ifBlank {
+                            if (agy.authenticated) "Signed in" else "Not signed in"
+                        },
                         style = MaterialTheme.typography.titleSmall,
                         color = VenomColors.TextPrimary,
                         fontWeight = FontWeight.SemiBold,
@@ -197,9 +346,28 @@ fun AgyUsageReferenceScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (agy.authenticated) "Antigravity CLI ${agy.cliVersion.ifBlank { "live" }}" else "Sign in to sync live usage",
+                        text = when {
+                            profile.email.isNotBlank() -> profile.email
+                            !agy.authenticated -> "Sign in to sync live usage"
+                            agy.cliVersion.isNotBlank() -> "Antigravity CLI ${agy.cliVersion}"
+                            else -> "Account email unavailable"
+                        },
                         style = MaterialTheme.typography.labelSmall,
-                        color = VenomColors.TextSecondary
+                        color = VenomColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (profile.plan.isNotBlank()) {
+                    Text(
+                        text = profile.plan,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = VenomColors.EmeraldAccent,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(VenomColors.EmeraldAccent.copy(alpha = 0.14f))
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
                     )
                 }
             }
@@ -231,7 +399,7 @@ fun AgyUsageReferenceScreen(
             }
         }
 
-        // Gemini Models Circular Quota Rings Card
+        // Gemini Models Circular Quota Rings Card (or honest "Quota unavailable")
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -247,34 +415,50 @@ fun AgyUsageReferenceScreen(
                 color = VenomColors.TextPrimary,
                 fontWeight = FontWeight.SemiBold
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                QuotaCircularRingCard(
-                    title = "Weekly Limit Remaining",
-                    data = weeklyRing,
-                    accent = VenomColors.CyanAccent,
-                    modifier = Modifier.weight(1f)
-                )
-                QuotaCircularRingCard(
-                    title = "Five Hour Limit Remaining",
-                    data = fiveHourRing,
-                    accent = VenomColors.EmeraldAccent,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            if (weeklyRing == null && fiveHourRing == null && agy.quotaText.isNotBlank()) {
-                Text(
-                    text = agy.quotaText.trim().take(280),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
-                    color = VenomColors.TextSecondary,
+            if (weeklyRing == null && fiveHourRing == null) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(ClayColors.SurfaceSoft)
-                        .padding(10.dp)
-                )
+                        .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 16.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Quota unavailable",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = VenomColors.TextPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (!agy.bridgeOnline) "Engine offline. Tap refresh once connected."
+                        else if (!agy.authenticated) "Sign in to view live usage limits."
+                        else "Antigravity CLI did not report numeric limits. Tap refresh to retry.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    QuotaCircularRingCard(
+                        title = "Weekly Limit Remaining",
+                        data = weeklyRing,
+                        accent = VenomColors.EmeraldAccent,
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuotaCircularRingCard(
+                        title = "Five Hour Limit Remaining",
+                        data = fiveHourRing,
+                        accent = VenomColors.EmeraldAccent,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }
@@ -429,37 +613,34 @@ fun AgyAppearanceReferenceScreen(
 }
 
 /**
- * Real Google / Antigravity Account Profile Card (official Antigravity style):
- * Avatar initial (or Google mark), display name, email, active plan badge,
+ * Real Google / Antigravity Account Profile Card:
+ * Real profile photo (OkHttp LRU cached; fallback = real first letter of user's name/email),
+ * real display name, real email, real plan (or honest "Active" if none returned),
  * and working Sign In / Switch Account / Sign Out actions.
  */
 @Composable
 fun AgyAccountProfileCard(
     authenticated: Boolean,
-    accountEmail: String,
+    profile: AgyProfileInfo,
     cliVersion: String,
     bridgeOnline: Boolean,
     onSignInOrSwitch: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val displayName = remember(accountEmail, authenticated) {
-        if (accountEmail.isNotBlank()) {
-            accountEmail.substringBefore("@")
-                .split('.', '_', '-', '+')
-                .filter { it.isNotBlank() }
-                .joinToString(" ") { part ->
-                    part.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-                }
-                .ifBlank { accountEmail.substringBefore("@") }
-        } else if (authenticated) {
-            "Google Account"
-        } else {
-            "Not signed in"
-        }
+    val displayTitle = profile.bestDisplayName.ifBlank {
+        if (authenticated) "Signed in" else "Not signed in"
     }
-    val initial = remember(displayName, authenticated) {
-        if (authenticated && displayName.isNotBlank()) displayName.first().uppercaseChar().toString() else ""
+    val subtitleText = when {
+        profile.email.isNotBlank() -> profile.email
+        authenticated -> "Refresh to sync email"
+        else -> "Sign in with Google to use Antigravity"
+    }
+    val statusBadge = when {
+        profile.plan.isNotBlank() -> profile.plan
+        authenticated -> "ACTIVE"
+        bridgeOnline -> "SIGNED OUT"
+        else -> "OFFLINE"
     }
 
     Column(
@@ -476,41 +657,16 @@ fun AgyAccountProfileCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (authenticated) VenomColors.CyanAccent.copy(alpha = 0.18f)
-                        else ClayColors.SurfaceSoft
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = if (authenticated) VenomColors.CyanAccent.copy(alpha = 0.45f)
-                        else VenomColors.GlassBorderSubtle,
-                        shape = CircleShape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                if (authenticated && initial.isNotBlank()) {
-                    Text(
-                        text = initial,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = VenomColors.CyanAccent,
-                        fontWeight = FontWeight.Bold
-                    )
-                } else {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_google_logo),
-                        contentDescription = null,
-                        tint = Color.Unspecified,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
+            AgyProfileAvatar(
+                pictureUrl = profile.pictureUrl,
+                displayName = profile.bestDisplayName,
+                email = profile.email,
+                authenticated = authenticated,
+                size = 50.dp
+            )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = displayName,
+                    text = displayTitle,
                     style = MaterialTheme.typography.titleMedium,
                     color = VenomColors.TextPrimary,
                     fontWeight = FontWeight.SemiBold,
@@ -518,9 +674,7 @@ fun AgyAccountProfileCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (accountEmail.isNotBlank()) accountEmail
-                    else if (authenticated) "Official Google OAuth session"
-                    else "Sign in with Google to use Antigravity",
+                    text = subtitleText,
                     style = MaterialTheme.typography.bodySmall,
                     color = VenomColors.TextSecondary,
                     maxLines = 1,
@@ -528,11 +682,7 @@ fun AgyAccountProfileCard(
                 )
             }
             Text(
-                text = when {
-                    authenticated -> cliVersion.takeIf { it.isNotBlank() }?.let { "v$it" } ?: "ACTIVE"
-                    bridgeOnline -> "SIGNED OUT"
-                    else -> "OFFLINE"
-                },
+                text = statusBadge,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 color = when {
                     authenticated -> VenomColors.EmeraldAccent

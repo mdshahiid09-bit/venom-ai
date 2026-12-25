@@ -326,6 +326,15 @@ class TaskAgentOrchestrator(
             val hasSavedSession = AgyAuthPersistenceMirror.hasMirroredAuth(appContext)
             if (st.authenticated) {
                 AgyAuthPersistenceMirror.persistFromVault(appContext, st)
+                if (st.accountEmail.isNotBlank() || st.accountName.isNotBlank() || st.accountPictureUrl.isNotBlank()) {
+                    AgyReferencePreferences.saveProfile(
+                        context = appContext,
+                        email = st.accountEmail,
+                        displayName = st.accountName,
+                        pictureUrl = st.accountPictureUrl,
+                        plan = st.accountPlan
+                    )
+                }
             }
             val nextAuthState = AgyAuthPersistenceMirror.resolveSessionAuthState(
                 hasSavedSession = hasSavedSession || st.authenticated,
@@ -458,6 +467,7 @@ class TaskAgentOrchestrator(
         val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
         scope.launch {
             AgyAuthPersistenceMirror.clearMirror(appContext)
+            AgyReferencePreferences.clearProfile(appContext)
             _uiState.update { it.copy(sessionAuthState = AgySessionAuthState.UNAUTHENTICATED, isSilentReconnecting = false) }
             val res = providerClient.logoutAgyBridge(url)
             val msg = res.getOrElse { "Logout failed: ${it.message}" }
@@ -905,6 +915,15 @@ class TaskAgentOrchestrator(
             val st = outcome.lastStatus
             if (st.authenticated) {
                 AgyAuthPersistenceMirror.persistFromVault(appContext, st)
+                if (st.accountEmail.isNotBlank() || st.accountName.isNotBlank() || st.accountPictureUrl.isNotBlank()) {
+                    AgyReferencePreferences.saveProfile(
+                        context = appContext,
+                        email = st.accountEmail,
+                        displayName = st.accountName,
+                        pictureUrl = st.accountPictureUrl,
+                        plan = st.accountPlan
+                    )
+                }
             }
             if (outcome.reconnectFailed) {
                 com.venomai.free.terminal.VenomBridgeService.recordExternalLog(

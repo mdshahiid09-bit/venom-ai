@@ -47,4 +47,38 @@ class AgyReferenceRedesignTest {
         assertTrue(merged.contains("\"toolPermission\": \"strict\""))
         assertEquals(AgyToolPermission.STRICT, AgyReferencePreferences.readToolPermissionFromSettingsJson(merged))
     }
+
+    @Test
+    fun parseQuotaRingMetrics_parsesRealAgy164TsvWithoutInversion() {
+        val rawTsv = """
+            Gemini Models	Weekly Limit Remaining	71%	2026-12-31T10:03:29Z
+            Gemini Models	Five Hour Limit Remaining	50%	2026-12-25T07:32:59Z
+        """.trimIndent()
+        val nowMs = 1798171800000L // 2026-12-25T04:10:00Z
+        val (weekly, fiveHour) = AgyReferencePreferences.parseQuotaRingMetrics(emptyList(), rawTsv, nowMs)
+        assertEquals(71, weekly?.remainingPercent)
+        assertEquals(50, fiveHour?.remainingPercent)
+        assertTrue(weekly?.resetText?.startsWith("Resets in ") == true)
+        assertTrue(fiveHour?.resetText?.startsWith("Resets in ") == true)
+    }
+
+    @Test
+    fun parseQuotaRingMetrics_returnsNullForNonNumericLines() {
+        val nonNumeric = listOf(AgyQuotaMetric("Plan", "Active • no numeric limit", null))
+        val (weekly, fiveHour) = AgyReferencePreferences.parseQuotaRingMetrics(nonNumeric)
+        assertNull(weekly)
+        assertNull(fiveHour)
+    }
+
+    @Test
+    fun profileInfo_usesRealNameAndInitialNotGenericG() {
+        val p = AgyProfileInfo(email = "shahid.khan@example.com", displayName = "Shahid Khan")
+        assertEquals("Shahid", p.firstName)
+        assertEquals("Shahid Khan", p.bestDisplayName)
+        assertEquals("S", p.avatarInitial)
+
+        val emailOnly = AgyProfileInfo(email = "ali@example.com")
+        assertEquals("Ali", emailOnly.firstName)
+        assertEquals("A", emailOnly.avatarInitial)
+    }
 }

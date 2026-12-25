@@ -60,6 +60,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1222,18 +1223,25 @@ fun AgyDrawerOverlay(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val authed = taskState.agyBridgeStatus.authenticated
-                val email = taskState.agyBridgeStatus.accountEmail
-                val profileName = when {
-                    authed && email.isNotBlank() ->
-                        email.substringBefore("@")
-                            .split('.', '_', '-', '+')
-                            .filter { it.isNotBlank() }
-                            .joinToString(" ") { part -> part.replaceFirstChar { it.uppercase() } }
-                            .ifBlank { email.substringBefore("@") }
-                    authed -> "Google Account"
-                    else -> "Sign In"
+                val cachedProfile by com.venomai.free.taskagent.AgyReferencePreferences.profileFlow.collectAsState()
+                val profile = remember(
+                    taskState.agyBridgeStatus.accountEmail,
+                    taskState.agyBridgeStatus.accountName,
+                    taskState.agyBridgeStatus.accountPictureUrl,
+                    taskState.agyBridgeStatus.accountPlan,
+                    cachedProfile
+                ) {
+                    resolveEffectiveAgyProfile(
+                        liveEmail = taskState.agyBridgeStatus.accountEmail,
+                        liveName = taskState.agyBridgeStatus.accountName,
+                        livePictureUrl = taskState.agyBridgeStatus.accountPictureUrl,
+                        livePlan = taskState.agyBridgeStatus.accountPlan,
+                        cached = cachedProfile
+                    )
                 }
-                val initial = if (authed && profileName.isNotBlank()) profileName.first().uppercaseChar().toString() else ""
+                val profileName = profile.bestDisplayName.ifBlank {
+                    if (authed) "Signed in" else "Sign In"
+                }
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -1248,30 +1256,13 @@ fun AgyDrawerOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(VenomColors.CyanAccent.copy(alpha = 0.16f))
-                            .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.32f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (authed && initial.isNotBlank()) {
-                            Text(
-                                text = initial,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = VenomColors.CyanAccent,
-                                fontWeight = FontWeight.Bold
-                            )
-                        } else {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_google_logo),
-                                contentDescription = "Profile",
-                                tint = Color.Unspecified,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    }
+                    AgyProfileAvatar(
+                        pictureUrl = profile.pictureUrl,
+                        displayName = profile.bestDisplayName,
+                        email = profile.email,
+                        authenticated = authed,
+                        size = 30.dp
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = profileName,
@@ -1282,11 +1273,11 @@ fun AgyDrawerOverlay(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (authed && email.isNotBlank()) email
+                            text = if (profile.email.isNotBlank()) profile.email
                             else if (agyOnline) "Online"
                             else "Offline",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                            color = if (authed && email.isNotBlank()) VenomColors.TextMuted
+                            color = if (profile.email.isNotBlank()) VenomColors.TextMuted
                             else if (agyOnline) VenomColors.EmeraldAccent
                             else VenomColors.CrimsonAccent,
                             maxLines = 1,

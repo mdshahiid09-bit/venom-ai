@@ -223,14 +223,21 @@ class MainActivity : ComponentActivity() {
             com.venomai.free.taskagent.AgyReferencePreferences.ensureLoaded(this@MainActivity)
             val colorSchemePref by com.venomai.free.taskagent.AgyReferencePreferences.colorSchemeFlow.collectAsStateWithLifecycle()
             val systemIsDark = androidx.compose.foundation.isSystemInDarkTheme()
-            val resolvedDarkMode = when (colorSchemePref) {
-                com.venomai.free.taskagent.AgyColorScheme.LIGHT -> false
-                com.venomai.free.taskagent.AgyColorScheme.DARK -> true
-                com.venomai.free.taskagent.AgyColorScheme.SYSTEM -> rootState.appDarkMode || systemIsDark
+            val rawDesignTheme = UiDesignTheme.fromId(rootState.settings.uiDesignThemeId)
+            // Real live Light / Dark / System override:
+            // LIGHT always overrides dark UiDesignTheme; DARK always overrides light UiDesignTheme;
+            // SYSTEM follows live system dark mode + saved design theme.
+            val (resolvedDarkMode, resolvedDesignTheme) = when (colorSchemePref) {
+                com.venomai.free.taskagent.AgyColorScheme.LIGHT ->
+                    false to if (rawDesignTheme.spec.isDark) UiDesignTheme.DEFAULT else rawDesignTheme
+                com.venomai.free.taskagent.AgyColorScheme.DARK ->
+                    true to if (!rawDesignTheme.spec.isDark) UiDesignTheme.DEFAULT else rawDesignTheme
+                com.venomai.free.taskagent.AgyColorScheme.SYSTEM ->
+                    (if (rawDesignTheme != UiDesignTheme.DEFAULT) rawDesignTheme.spec.isDark else systemIsDark) to rawDesignTheme
             }
             VenomAiTheme(
                 darkMode = resolvedDarkMode,
-                designTheme = UiDesignTheme.fromId(rootState.settings.uiDesignThemeId)
+                designTheme = resolvedDesignTheme
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     com.venomai.free.ui.onboarding.cinematic.CinematicOnboardingHost(
@@ -399,9 +406,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
         }
     }
 
-    val systemDark = isSystemInDarkTheme()
-    val activeUiDesign = UiDesignTheme.fromId(uiState.settings.uiDesignThemeId)
-    val useDarkStatusBar = uiState.appDarkMode || (activeUiDesign != UiDesignTheme.DEFAULT && activeUiDesign.spec.isDark)
+    val useDarkStatusBar = com.venomai.free.ui.theme.VenomColors.isDarkMode
     LaunchedEffect(useDarkStatusBar) {
         val window = (context as? Activity)?.window ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(window, window.decorView)

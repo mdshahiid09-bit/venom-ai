@@ -374,7 +374,10 @@ data class AgyModelInfo(
 data class AgyQuotaMetric(
     val label: String,
     val valueText: String,
-    val percent: Int? = null
+    val percent: Int? = null,
+    val isRemaining: Boolean? = null,
+    val resetAt: String = "",
+    val group: String = ""
 )
 
 data class LiveWorkStep(
@@ -390,6 +393,9 @@ data class AgyBridgeStatus(
     val agyInstalled: Boolean = false,
     val authenticated: Boolean = false,
     val accountEmail: String = "",
+    val accountName: String = "",
+    val accountPictureUrl: String = "",
+    val accountPlan: String = "",
     val cliVersion: String = "",
     val quotaText: String = "",
     val quotaMetrics: List<AgyQuotaMetric> = emptyList(),

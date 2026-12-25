@@ -1108,8 +1108,18 @@ class TaskProviderClient(context: Context) {
                 val label = obj["label"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
                 val valueText = obj["valueText"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
                 val pct = obj["percent"]?.jsonPrimitive?.intOrNull
+                val isRem = obj["isRemaining"]?.jsonPrimitive?.booleanOrNull
+                val resetAt = obj["resetAt"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                val group = obj["group"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
                 if (label.isBlank() && valueText.isBlank()) null
-                else AgyQuotaMetric(label = label.ifBlank { "Quota" }, valueText = valueText, percent = pct)
+                else AgyQuotaMetric(
+                    label = label.ifBlank { "Quota" },
+                    valueText = valueText,
+                    percent = pct,
+                    isRemaining = isRem,
+                    resetAt = resetAt,
+                    group = group
+                )
             }.getOrNull()
         }.orEmpty()
 
@@ -1121,6 +1131,9 @@ class TaskProviderClient(context: Context) {
             agyInstalled = root["agyInstalled"]?.jsonPrimitive?.booleanOrNull ?: true,
             authenticated = root["authenticated"]?.jsonPrimitive?.booleanOrNull ?: false,
             accountEmail = root["accountEmail"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            accountName = root["accountName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            accountPictureUrl = root["accountPictureUrl"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            accountPlan = root["accountPlan"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             cliVersion = root["cliVersion"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             quotaText = root["quotaText"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             quotaMetrics = quotaMetrics,

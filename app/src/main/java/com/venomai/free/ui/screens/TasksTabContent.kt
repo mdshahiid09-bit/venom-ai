@@ -1877,8 +1877,15 @@ private fun TasksTabEmptyOrbHero(
     modifier: Modifier = Modifier
 ) {
     // Ultra-clean Welcome Screen: single clean Venom logo (no variant clutter, ZERO triangles) + greeting + subtitle.
-    val greeting = remember(accountEmail) {
-        com.venomai.free.taskagent.AgyReferencePreferences.currentGreeting(accountEmail)
+    val cachedProfile by com.venomai.free.taskagent.AgyReferencePreferences.profileFlow.collectAsStateWithLifecycle()
+    val greeting = remember(accountEmail, cachedProfile.displayName, cachedProfile.email) {
+        val realFirstName = cachedProfile.displayName.trim().split(Regex("\\s+")).firstOrNull { it.isNotBlank() }
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        if (!realFirstName.isNullOrBlank()) {
+            com.venomai.free.taskagent.AgyReferencePreferences.resolveGreetingForHour(hour, realFirstName)
+        } else {
+            com.venomai.free.taskagent.AgyReferencePreferences.currentGreeting(accountEmail.ifBlank { cachedProfile.email })
+        }
     }
     Column(
         modifier = modifier.fillMaxWidth().padding(horizontal = 28.dp),

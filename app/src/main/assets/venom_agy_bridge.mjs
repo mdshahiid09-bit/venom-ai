@@ -18,6 +18,8 @@
  */
 
 import http from "node:http";
+import https from "node:https";
+import os from "node:os";
 import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -294,23 +296,68 @@ function parseQuotaMetrics(raw) {
   for (const line of clean.split(/\r?\n/)) {
     const t = line.trim();
     if (!t || /^[-=_]{3,}$/.test(t)) continue;
-    const pctMatch = t.match(/(\d{1,3})\s*%/);
-    const rawPct = pctMatch ? Math.max(0, Math.min(100, parseInt(pctMatch[1], 10))) : null;
-    // Detect "remaining / left / available" so 100% remaining is NEVER inverted into 100% used!
-    const isRemainingPct = rawPct !== null && /remaining|left|available|free/i.test(t) && !/\bused\b/i.test(t);
-    const percent = rawPct !== null ? (isRemainingPct ? (100 - rawPct) : rawPct) : null;
-    if (t.includes(":")) {
-      const idx = t.indexOf(":");
-      const label = t.slice(0, idx).replace(/^[\*\-•>]\s*/, "").trim();
-      const val = t.slice(idx + 1).trim();
-      if (label && val) {
-        metrics.push({ label: label.slice(0, 48), valueText: val.slice(0, 96), percent });
+
+    // 1. Native agy 1.6.4 TSV format:
+    // "Gemini Models\tWeekly Limit Remaining\t71%\t2026-12-31T10:03:29Z"
+    if (t.includes("\t")) {
+      const cols = t.split("\t").map((c) => c.trim()).filter(Boolean);
+      if (cols.length >= 3) {
+        const group = cols[0];
+        const label = cols[1];
+        const pctMatch = cols[2].match(/(\d{1,3})\s*%/);
+        const rawPct = pctMatch ? Math.max(0, Math.min(100, parseInt(pctMatch[1], 10))) : null;
+        const resetAt = cols[3] && /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(cols[3]) ? cols[3] : "";
+        const isRemaining = /remaining|left|available|free/i.test(label) && !/\bused\b/i.test(label);
+        const valueText = [
+          rawPct !== null ? `${rawPct}%` : cols[2],
+          resetAt ? `resets ${resetAt}` : ""
+        ].filter(Boolean).join(" • ");
+        metrics.push({
+          label: label.slice(0, 64),
+          valueText: valueText.slice(0, 120),
+          percent: rawPct,
+          isRemaining,
+          resetAt,
+          group: group.slice(0, 48),
+        });
         continue;
       }
     }
-    if (percent !== null || /quota|limit|remaining|reset|plan|tier|used|token|request/i.test(t)) {
-      const label = t.replace(/\d{1,3}\s*%/g, "").replace(/[|•\[\]]+/g, " ").trim().slice(0, 48) || "Quota";
-      metrics.push({ label, valueText: t.slice(0, 96), percent });
+
+    const pctMatch = t.match(/(\d{1,3})\s*%/);
+    const rawPct = pctMatch ? Math.max(0, Math.min(100, parseInt(pctMatch[1], 10))) : null;
+    const isRemainingPct = rawPct !== null && /remaining|left|available|free/i.test(t) && !/\bused\b/i.test(t);
+    const isoMatch = t.match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/);
+    const resetAt = isoMatch ? isoMatch[0] : "";
+
+    // Split on ":" only when it is a real key:value label (NOT inside an ISO timestamp!)
+    const colonIdx = t.indexOf(":");
+    const isIsoColon = colonIdx > 0 && resetAt && t.slice(0, colonIdx).includes(resetAt.slice(0, 10));
+    if (colonIdx > 0 && !isIsoColon) {
+      const label = t.slice(0, colonIdx).replace(/^[\*\-•>]\s*/, "").trim();
+      const val = t.slice(colonIdx + 1).trim();
+      if (label && val) {
+        metrics.push({
+          label: label.slice(0, 64),
+          valueText: val.slice(0, 120),
+          percent: rawPct,
+          isRemaining: rawPct !== null ? isRemainingPct : null,
+          resetAt,
+          group: "",
+        });
+        continue;
+      }
+    }
+    if (rawPct !== null || /quota|limit|remaining|reset|plan|tier|used|token|request/i.test(t)) {
+      const label = t.replace(/\d{1,3}\s*%/g, "").replace(/[|•\[\]]+/g, " ").trim().slice(0, 64) || "Quota";
+      metrics.push({
+        label,
+        valueText: t.slice(0, 120),
+        percent: rawPct,
+        isRemaining: rawPct !== null ? isRemainingPct : null,
+        resetAt,
+        group: "",
+      });
     }
   }
   return metrics.slice(0, 16);
@@ -393,14 +440,143 @@ function getCachedOrFreshStatus(forceFresh = false) {
 let lastConfirmedAuth = {
   authenticatedAt: 0,
   accountEmail: "",
+  accountName: "",
+  accountPictureUrl: "",
+  accountPlan: "",
   models: [],
   modelEntries: [],
   quotaText: "",
   quotaMetrics: [],
 };
 
+let cachedUserInfo = { email: "", name: "", picture: "", fetchedAt: 0 };
+
+function decodeJwtPayloadSafe(jwt) {
+  try {
+    const parts = String(jwt || "").split(".");
+    if (parts.length < 2) return null;
+    const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    return JSON.parse(Buffer.from(padded, "base64").toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function fetchGoogleUserInfo(accessToken) {
+  return new Promise((resolve) => {
+    if (!accessToken) return resolve(null);
+    const req = https.request(
+      {
+        hostname: "www.googleapis.com",
+        path: "/oauth2/v3/userinfo",
+        method: "GET",
+        headers: { Authorization: `Bearer ${accessToken}` },
+        timeout: 5000,
+      },
+      (resp) => {
+        let body = "";
+        resp.on("data", (chunk) => {
+          body += chunk;
+          if (body.length > 65536) req.destroy();
+        });
+        resp.on("end", () => {
+          if (resp.statusCode !== 200) return resolve(null);
+          try {
+            const j = JSON.parse(body);
+            resolve({
+              email: typeof j.email === "string" ? j.email.trim() : "",
+              name: typeof j.name === "string" ? j.name.trim() : (typeof j.given_name === "string" ? j.given_name.trim() : ""),
+              picture: typeof j.picture === "string" ? j.picture.trim() : "",
+            });
+          } catch {
+            resolve(null);
+          }
+        });
+      }
+    );
+    req.on("timeout", () => { req.destroy(); resolve(null); });
+    req.on("error", () => resolve(null));
+    req.end();
+  });
+}
+
+async function readLocalGoogleProfile() {
+  const homeCandidates = [...new Set([process.env.HOME || "", "/root", os.homedir()].filter(Boolean))];
+  let email = "";
+  let name = "";
+  let picture = "";
+  let accessToken = "";
+
+  for (const h of homeCandidates) {
+    const unifiedPath = path.join(h, ".gemini", "antigravity-cli", "antigravity-oauth-token-unified");
+    try {
+      if (fs.existsSync(unifiedPath)) {
+        const obj = JSON.parse(fs.readFileSync(unifiedPath, "utf8"));
+        if (!email && typeof obj.id_token_email === "string") email = obj.id_token_email.trim();
+        if (!accessToken && obj.token && typeof obj.token.access_token === "string") {
+          accessToken = obj.token.access_token.trim();
+        }
+        if (typeof obj.id_token === "string") {
+          const claims = decodeJwtPayloadSafe(obj.id_token);
+          if (claims) {
+            if (!email && typeof claims.email === "string") email = claims.email.trim();
+            if (!name && typeof claims.name === "string") name = claims.name.trim();
+            if (!picture && typeof claims.picture === "string") picture = claims.picture.trim();
+          }
+        }
+      }
+    } catch {}
+
+    const oauthCredsPath = path.join(h, ".gemini", "oauth_creds.json");
+    try {
+      if (fs.existsSync(oauthCredsPath)) {
+        const obj = JSON.parse(fs.readFileSync(oauthCredsPath, "utf8"));
+        if (!accessToken && typeof obj.access_token === "string") accessToken = obj.access_token.trim();
+        if (typeof obj.id_token === "string") {
+          const claims = decodeJwtPayloadSafe(obj.id_token);
+          if (claims) {
+            if (!email && typeof claims.email === "string") email = claims.email.trim();
+            if (!name && typeof claims.name === "string") name = claims.name.trim();
+            if (!picture && typeof claims.picture === "string") picture = claims.picture.trim();
+          }
+        }
+      }
+    } catch {}
+
+    const googleAccountsPath = path.join(h, ".gemini", "google_accounts.json");
+    try {
+      if (fs.existsSync(googleAccountsPath)) {
+        const obj = JSON.parse(fs.readFileSync(googleAccountsPath, "utf8"));
+        if (!email && typeof obj.active === "string") email = obj.active.trim();
+      }
+    } catch {}
+  }
+
+  // Fetch real Google display name & photo via active access_token (cached 30 min, NEVER logs token)
+  const cacheFresh = Date.now() - cachedUserInfo.fetchedAt < 30 * 60 * 1000 &&
+    (!email || !cachedUserInfo.email || cachedUserInfo.email.toLowerCase() === email.toLowerCase());
+  if (cacheFresh && (cachedUserInfo.name || cachedUserInfo.picture)) {
+    email = email || cachedUserInfo.email;
+    name = name || cachedUserInfo.name;
+    picture = picture || cachedUserInfo.picture;
+  } else if (accessToken && (!name || !picture || !email)) {
+    const info = await fetchGoogleUserInfo(accessToken);
+    if (info) {
+      email = email || info.email;
+      name = name || info.name;
+      picture = picture || info.picture;
+      cachedUserInfo = { email, name, picture, fetchedAt: Date.now() };
+    }
+  }
+
+  return { email, name, picture, plan: "" };
+}
+
 function hasPersistedAuthFiles() {
   const roots = [
+    "/root/.gemini/antigravity-cli",
+    path.join(os.homedir(), ".gemini", "antigravity-cli"),
     "/root/.config",
     "/root/.local/state",
     "/root/.antigravity",
@@ -473,7 +649,12 @@ async function collectAgyStatus() {
   let modelsRaw = stripAnsi(modelsRes.stdout || modelsRes.stderr);
   let { models, entries } = parseModelsDetailed(modelsRaw);
   let quotaMetrics = parseQuotaMetrics(usageText);
+  const profile = await readLocalGoogleProfile();
   let emailMatch = usageText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+  const detectedEmail = profile.email || (emailMatch ? emailMatch[0] : "");
+  const detectedName = profile.name || "";
+  const detectedPicture = profile.picture || "";
+  const detectedPlan = profile.plan || "";
 
   let explicitUnauth =
     looksUnauthenticated(usageText) ||
@@ -508,11 +689,14 @@ async function collectAgyStatus() {
   if (authenticated && !transientFailureOnly) {
     lastConfirmedAuth = {
       authenticatedAt: Date.now(),
-      accountEmail: emailMatch ? emailMatch[0] : lastConfirmedAuth.accountEmail,
+      accountEmail: detectedEmail || lastConfirmedAuth.accountEmail,
+      accountName: detectedName || lastConfirmedAuth.accountName,
+      accountPictureUrl: detectedPicture || lastConfirmedAuth.accountPictureUrl,
+      accountPlan: detectedPlan || lastConfirmedAuth.accountPlan,
       models: models.length > 0 ? models : lastConfirmedAuth.models,
       modelEntries: entries.length > 0 ? entries : lastConfirmedAuth.modelEntries,
       quotaText: usageText || lastConfirmedAuth.quotaText,
-      quotaMetrics: Object.keys(quotaMetrics || {}).length > 0 ? quotaMetrics : lastConfirmedAuth.quotaMetrics,
+      quotaMetrics: (quotaMetrics && quotaMetrics.length > 0) ? quotaMetrics : lastConfirmedAuth.quotaMetrics,
     };
   } else if (explicitUnauth) {
     lastConfirmedAuth.authenticatedAt = 0;
@@ -520,9 +704,12 @@ async function collectAgyStatus() {
 
   const resolvedModels = models.length > 0 ? models : (transientFailureOnly ? lastConfirmedAuth.models : []);
   const resolvedEntries = entries.length > 0 ? entries : (transientFailureOnly ? lastConfirmedAuth.modelEntries : []);
-  const resolvedEmail = emailMatch ? emailMatch[0] : (transientFailureOnly ? lastConfirmedAuth.accountEmail : "");
-  const resolvedQuotaText = usageText || (transientFailureOnly ? (lastConfirmedAuth.quotaText || "Session preserved in Auth Vault (reconnecting...)") : "");
-  const resolvedQuotaMetrics = Object.keys(quotaMetrics || {}).length > 0
+  const resolvedEmail = detectedEmail || (transientFailureOnly ? lastConfirmedAuth.accountEmail : "");
+  const resolvedName = detectedName || (transientFailureOnly ? lastConfirmedAuth.accountName : "");
+  const resolvedPicture = detectedPicture || (transientFailureOnly ? lastConfirmedAuth.accountPictureUrl : "");
+  const resolvedPlan = detectedPlan || (transientFailureOnly ? lastConfirmedAuth.accountPlan : "");
+  const resolvedQuotaText = usageText || (transientFailureOnly ? (lastConfirmedAuth.quotaText || "") : "");
+  const resolvedQuotaMetrics = (quotaMetrics && quotaMetrics.length > 0)
     ? quotaMetrics
     : (transientFailureOnly ? lastConfirmedAuth.quotaMetrics : quotaMetrics);
 
@@ -532,6 +719,9 @@ async function collectAgyStatus() {
     agyBin: AGY_BIN,
     authenticated,
     accountEmail: resolvedEmail,
+    accountName: resolvedName,
+    accountPictureUrl: resolvedPicture,
+    accountPlan: resolvedPlan,
     loginPending: Boolean(activeLoginChild),
     cliVersion,
     quotaText: resolvedQuotaText.slice(0, 2400),
@@ -950,6 +1140,17 @@ const server = http.createServer(async (req, res) => {
       message: stopped
         ? (targetSid ? `Stopped Agy session ${targetSid.slice(0, 8)}.` : "Active Agy tasks stopped.")
         : "No running Agy task."
+    });
+  }
+
+  if (req.method === "GET" && url === "/v1/profile") {
+    const profile = await readLocalGoogleProfile();
+    return sendJson(res, 200, {
+      ok: Boolean(profile.email || profile.name),
+      accountEmail: profile.email,
+      accountName: profile.name,
+      accountPictureUrl: profile.picture,
+      accountPlan: profile.plan,
     });
   }
 

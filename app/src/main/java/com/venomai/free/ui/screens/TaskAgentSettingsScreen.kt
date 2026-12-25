@@ -134,22 +134,29 @@ fun TaskAgentSettingsScreen(
             .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        // Unified Minimal Reference Top Bar: circular Back + centered title + Refresh only on Quota/Account
+        // Unified Minimal Reference Top Bar: circular Back + centered title + contextual action
+        var rulesCreateTick by remember { mutableStateOf(0) }
         val showRefresh = activePage == TaskSettingsPage.AGY_QUOTA || activePage == TaskSettingsPage.AGY_ENGINE
+        val isRulesPage = activePage == TaskSettingsPage.RULES_MANAGER
         AgyMinimalScreenHeader(
             title = activePage.title,
             subtitle = null,
             onBack = {
                 if (activePage == TaskSettingsPage.HUB) onBack() else activePage = TaskSettingsPage.HUB
             },
-            onActionClick = if (showRefresh) {
-                {
-                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
-                    onFeedback("Syncing Antigravity CLI...")
+            onActionClick = when {
+                isRulesPage -> { { rulesCreateTick++ } }
+                showRefresh -> {
+                    {
+                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+                        onFeedback("Syncing Antigravity CLI...")
+                    }
                 }
-            } else null,
+                else -> null
+            },
             actionIconRes = R.drawable.ic_refresh,
-            actionContentDescription = "Refresh"
+            actionContentDescription = if (isRulesPage) "New rule" else "Refresh",
+            actionText = if (isRulesPage) "+ New" else null
         )
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -177,10 +184,16 @@ fun TaskAgentSettingsScreen(
                             .background(ClayColors.SurfaceWhite)
                             .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(22.dp))
                     ) {
+                        val cachedProfile by com.venomai.free.taskagent.AgyReferencePreferences.profileFlow.collectAsState()
+                        val effectiveProfile = remember(agy.accountEmail, agy.accountName, agy.accountPictureUrl, agy.accountPlan, cachedProfile) {
+                            resolveEffectiveAgyProfile(agy.accountEmail, agy.accountName, agy.accountPictureUrl, agy.accountPlan, cachedProfile)
+                        }
                         coreMenuItems.forEachIndexed { idx, page ->
                             val subtitleText = when (page) {
-                                TaskSettingsPage.AGY_ENGINE -> agy.accountEmail.ifBlank {
-                                    if (agy.authenticated) "Google Account Active" else "Sign in with Google"
+                                TaskSettingsPage.AGY_ENGINE -> effectiveProfile.email.ifBlank {
+                                    effectiveProfile.bestDisplayName.ifBlank {
+                                        if (agy.authenticated) "Signed in" else "Sign in with Google"
+                                    }
                                 }
                                 else -> page.subtitle
                             }
@@ -288,6 +301,7 @@ fun TaskAgentSettingsScreen(
 
                 TaskSettingsPage.RULES_MANAGER -> AgyRulesManagerScreen(
                     customWorkspacePath = cfg.customCodingWorkspacePath,
+                    createRequestTick = rulesCreateTick,
                     onFeedback = onFeedback
                 )
 
@@ -370,13 +384,23 @@ private fun AntigravityEngineAuthPage(
     val agy = taskState.agyBridgeStatus
     val context = LocalContext.current
     val bridgeSvc by com.venomai.free.terminal.VenomBridgeService.state.collectAsState()
+    val cachedProfile by com.venomai.free.taskagent.AgyReferencePreferences.profileFlow.collectAsState()
+    val profile = remember(agy.accountEmail, agy.accountName, agy.accountPictureUrl, agy.accountPlan, cachedProfile) {
+        resolveEffectiveAgyProfile(
+            liveEmail = agy.accountEmail,
+            liveName = agy.accountName,
+            livePictureUrl = agy.accountPictureUrl,
+            livePlan = agy.accountPlan,
+            cached = cachedProfile
+        )
+    }
     var authCodeInput by remember { mutableStateOf("") }
     var showInlineAuthCodeField by remember { mutableStateOf(false) }
 
-    // Real Google / Antigravity Account Profile Card (Sign In / Switch Account / Sign Out)
+    // Real Google / Antigravity Account Profile Card (zero developer RootFS/CLI/Vault pills)
     AgyAccountProfileCard(
         authenticated = agy.authenticated,
-        accountEmail = agy.accountEmail,
+        profile = profile,
         cliVersion = agy.cliVersion,
         bridgeOnline = agy.bridgeOnline || bridgeSvc.bridgeReachable,
         onSignInOrSwitch = {
@@ -444,46 +468,6 @@ private fun AntigravityEngineAuthPage(
                 .clickable { showInlineAuthCodeField = true }
                 .padding(horizontal = 6.dp, vertical = 2.dp)
         )
-    }
-
-    // Minimal connection status & control card
-    val vaultReady = com.venomai.free.terminal.VenomLinuxEnvManager.getAuthVaultDir(context).exists()
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(ClayColors.SurfaceWhite)
-            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(22.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text(
-            text = "Auth Vault",
-            style = MaterialTheme.typography.titleSmall,
-            color = VenomColors.TextPrimary,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            text = if (vaultReady) "Encrypted session vault active (survives app updates)"
-            else "Vault initializes automatically after Google Sign-In",
-            style = MaterialTheme.typography.bodySmall,
-            color = VenomColors.TextSecondary
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            StatusChip("RootFS", bridgeSvc.hasRootfs, modifier = Modifier.weight(1f))
-            StatusChip("CLI", bridgeSvc.hasAgy || agy.agyInstalled, modifier = Modifier.weight(1f))
-            StatusChip("Vault", vaultReady, modifier = Modifier.weight(1f))
-        }
-        ActionPill(
-            label = if (taskState.isCheckingAgyBridge) "Syncing..." else "Sync Account",
-            tint = VenomColors.EmeraldAccent,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
-        }
     }
 }
 
@@ -1996,9 +1980,9 @@ private fun SettingsCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xFF111827))
-            .border(1.dp, Color(0xFF1F2937), RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(20.dp))
+            .background(ClayColors.SurfaceWhite)
+            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(20.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -2120,10 +2104,10 @@ private fun clayTextFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = VenomColors.TextPrimary,
     unfocusedTextColor = VenomColors.TextPrimary,
     cursorColor = VenomColors.CyanAccent,
-    focusedContainerColor = Color(0xFF0A0F1D),
-    unfocusedContainerColor = Color(0xFF0A0F1D),
+    focusedContainerColor = ClayColors.SurfaceSoft,
+    unfocusedContainerColor = ClayColors.SurfaceSoft,
     focusedBorderColor = VenomColors.CyanAccent,
-    unfocusedBorderColor = Color(0xFF243044)
+    unfocusedBorderColor = VenomColors.GlassBorderSubtle
 )
 
 private fun studioPageVisual(page: TaskSettingsPage): Triple<Int, Color, Boolean> = when (page) {
