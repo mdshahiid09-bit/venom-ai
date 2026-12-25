@@ -261,6 +261,7 @@ private class TasksTabUiHolder(
     var changedFilesDiffs by mutableStateOf<List<com.venomai.free.taskagent.AgyChangedFileDiff>>(emptyList())
     var hasMirroredAuthHint by mutableStateOf(false)
     var authCheckBootDone by mutableStateOf(false)
+    var showRunningSwitcherFromLimit by mutableStateOf(false)
     var editTargetMessage by mutableStateOf<TaskChatMessage?>(null)
     var editMessageDraft by mutableStateOf("")
     var deleteTargetMessage by mutableStateOf<TaskChatMessage?>(null)
@@ -451,6 +452,19 @@ private fun TasksTabEffectsHost(
             kotlinx.coroutines.delay(3500L)
             ui.saveToastArtifact = null
         }
+    }
+    LaunchedEffect(taskState.activeSessionId) {
+        val saved = SectionScrollRegistry.getLazyState("tasks_tab_list_${taskState.activeSessionId}")
+        if (saved.first > 0 || saved.second > 0) {
+            runCatching { listState.scrollToItem(saved.first, saved.second) }
+        }
+    }
+    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, taskState.activeSessionId) {
+        SectionScrollRegistry.putLazyState(
+            "tasks_tab_list_${taskState.activeSessionId}",
+            listState.firstVisibleItemIndex,
+            listState.firstVisibleItemScrollOffset
+        )
     }
     LaunchedEffect(externalDrawerOpenRequest) {
         if (externalDrawerOpenRequest > 0) ui.showHistoryDrawer = true
@@ -931,6 +945,50 @@ private fun TasksTabDialogsHost(
             onStopSession = { id -> com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopSession(id) },
             onNewAgentSession = { com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.createNewSession() },
             onDismiss = { ui.showAgentMonitor = false }
+        )
+    }
+    val multiCtrl = com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.multiSessionController
+    val maxLimitVisible = multiCtrl?.maxLimitDialogVisibleFlow?.collectAsStateWithLifecycle()?.value ?: false
+    if (maxLimitVisible) {
+        AlertDialog(
+            onDismissRequest = { multiCtrl?.dismissMaxTasksLimitDialog() },
+            containerColor = ClayColors.SurfaceWhite,
+            title = {
+                Text(
+                    text = "3 tasks are already running",
+                    color = VenomColors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            text = {
+                Text(
+                    text = "To protect RAM and battery, up to 3 Antigravity CLI processes can run at once. Stop one or wait for a task to finish.",
+                    color = VenomColors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    multiCtrl?.dismissMaxTasksLimitDialog()
+                    ui.showRunningSwitcherFromLimit = true
+                }) {
+                    Text("View Running Tasks", color = VenomColors.CyanAccent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { multiCtrl?.dismissMaxTasksLimitDialog() }) {
+                    Text("OK", color = VenomColors.TextSecondary)
+                }
+            }
+        )
+    }
+    if (ui.showRunningSwitcherFromLimit) {
+        AgyQuickSessionSwitcherSheet(
+            taskState = taskState,
+            onNewSession = { com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.createNewSession() },
+            onSelectSession = { sid -> com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.switchSession(sid) },
+            onStopSession = { sid -> com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopSession(sid) },
+            onDismiss = { ui.showRunningSwitcherFromLimit = false }
         )
     }
     TasksTabArtifactDialogs(
@@ -1572,6 +1630,51 @@ private fun TasksTabWorkspaceContent(
         // Minimal connecting dot-wave ONLY (ZERO visible "Connecting..." / debug / auth banners in normal chat!)
         if (taskState.isSilentReconnecting) {
             AgySilentReconnectPill()
+        }
+        // Subtle clickable background task completion banner (only when another session finished/errored)
+        val multiCtrlBanner = com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.multiSessionController
+        val bgAlert = multiCtrlBanner?.completionAlertFlow?.collectAsStateWithLifecycle()?.value
+        if (bgAlert != null && bgAlert.sessionId != taskState.activeSessionId) {
+            val alertAccent = if (bgAlert.isError) VenomColors.CrimsonAccent else VenomColors.EmeraldAccent
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(alertAccent.copy(alpha = 0.12f))
+                    .border(1.dp, alertAccent.copy(alpha = 0.38f), RoundedCornerShape(14.dp))
+                    .clickable {
+                        multiCtrlBanner.dismissCompletionAlert()
+                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.switchSession(bgAlert.sessionId)
+                    }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(alertAccent)
+                )
+                Text(
+                    text = if (bgAlert.isError) "${bgAlert.sessionTitle} failed — Tap to view" else "${bgAlert.sessionTitle} finished — Tap to view",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VenomColors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_close),
+                    contentDescription = "Dismiss",
+                    tint = VenomColors.TextMuted,
+                    modifier = Modifier
+                        .size(14.dp)
+                        .clickable { multiCtrlBanner.dismissCompletionAlert() }
+                )
+            }
         }
 
         TasksTabMessagesSection(

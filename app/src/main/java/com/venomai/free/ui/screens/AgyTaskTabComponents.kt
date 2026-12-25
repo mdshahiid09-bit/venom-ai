@@ -8,6 +8,10 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -1129,6 +1133,35 @@ fun AgyDrawerOverlay(
 
             HorizontalDivider(color = VenomColors.GlassBorderSubtle)
 
+            // Clean "+ New Session" action button in Drawer
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(VenomColors.CyanAccent.copy(alpha = 0.12f))
+                    .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                    .clickable {
+                        onNewTask()
+                        onDismiss()
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_add),
+                    contentDescription = "New Session",
+                    tint = VenomColors.CyanAccent,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "New Session",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = VenomColors.CyanAccent,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
@@ -1423,11 +1456,7 @@ private fun ThemeDrawerSessionRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (isRunning) {
-            CircularProgressIndicator(
-                color = VenomColors.CyanAccent,
-                strokeWidth = 1.8.dp,
-                modifier = Modifier.size(12.dp)
-            )
+            PulsingGreenDot(size = 8.dp)
         } else if (rec.pinned) {
             Icon(
                 painter = painterResource(id = R.drawable.ic_pin),
@@ -1436,14 +1465,23 @@ private fun ThemeDrawerSessionRow(
                 modifier = Modifier.size(12.dp)
             )
         }
-        Text(
-            text = rec.title.ifBlank { "Untitled task" },
-            style = MaterialTheme.typography.bodySmall,
-            color = VenomColors.TextPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = rec.title.ifBlank { "Untitled task" },
+                style = MaterialTheme.typography.bodySmall,
+                color = VenomColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (isRunning) {
+                Text(
+                    text = "Running",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = VenomColors.EmeraldAccent,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
         Box {
             Text(
                 text = "⋮",
@@ -1468,6 +1506,192 @@ private fun ThemeDrawerSessionRow(
                     onClick = onDelete
                 )
             }
+        }
+    }
+}
+
+@Composable
+fun PulsingGreenDot(size: androidx.compose.ui.unit.Dp = 8.dp) {
+    val inf = rememberInfiniteTransition(label = "runningPulse")
+    val pulseAlpha by inf.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(680, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulseAlpha"
+    )
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(VenomColors.EmeraldAccent.copy(alpha = pulseAlpha))
+    )
+}
+
+/**
+ * Compact Quick Session Switcher sheet opened by tapping the header "+" button
+ * when 1+ background tasks are running (or via "View Running Tasks" on the max-3 dialog).
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun AgyQuickSessionSwitcherSheet(
+    taskState: TaskAgentUiState,
+    onNewSession: () -> Unit,
+    onSelectSession: (String) -> Unit,
+    onStopSession: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val runningList = remember(taskState.sessions, taskState.runningSessionIds) {
+        taskState.sessions.filter { it.id in taskState.runningSessionIds }
+    }
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = ClayColors.SurfaceWhite,
+        contentColor = VenomColors.TextPrimary,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 10.dp, bottom = 6.dp)
+                    .size(width = 38.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(VenomColors.GlassBorderSubtle)
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Sessions",
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+                    color = VenomColors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "${runningList.size}/${com.venomai.free.taskagent.TaskMultiSessionController.MAX_PARALLEL_TASKS} active",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (runningList.size >= com.venomai.free.taskagent.TaskMultiSessionController.MAX_PARALLEL_TASKS) {
+                        VenomColors.AmberAccent
+                    } else VenomColors.EmeraldAccent,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            // + New Session CTA
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(VenomColors.CyanAccent.copy(alpha = 0.14f))
+                    .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.40f), RoundedCornerShape(16.dp))
+                    .clickable {
+                        onDismiss()
+                        onNewSession()
+                    }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_add),
+                    contentDescription = "New Session",
+                    tint = VenomColors.CyanAccent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "New Session",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = VenomColors.CyanAccent,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            if (runningList.isNotEmpty()) {
+                Text(
+                    text = "RUNNING",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.9.sp),
+                    color = VenomColors.TextMuted,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(ClayColors.SurfaceSoft)
+                        .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(18.dp))
+                ) {
+                    runningList.forEachIndexed { idx, rec ->
+                        val stepText = taskState.runningSessionStepLabels[rec.id].orEmpty().ifBlank { "Running..." }
+                        val isCurrent = rec.id == taskState.activeSessionId
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (isCurrent) VenomColors.CyanAccent.copy(alpha = 0.08f) else Color.Transparent)
+                                .clickable {
+                                    onDismiss()
+                                    onSelectSession(rec.id)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            PulsingGreenDot(size = 8.dp)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = rec.title.ifBlank { "Untitled task" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = VenomColors.TextPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Running • $stepText",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = VenomColors.EmeraldAccent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(VenomColors.CrimsonAccent.copy(alpha = 0.12f))
+                                    .border(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.35f), CircleShape)
+                                    .clickable { onStopSession(rec.id) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_stop_squircle),
+                                    contentDescription = "Stop session",
+                                    tint = VenomColors.CrimsonAccent,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                        }
+                        if (idx < runningList.lastIndex) {
+                            HorizontalDivider(color = VenomColors.GlassBorderSubtle, modifier = Modifier.padding(horizontal = 14.dp))
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
         }
     }
 }

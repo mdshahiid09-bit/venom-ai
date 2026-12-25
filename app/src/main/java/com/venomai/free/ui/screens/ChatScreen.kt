@@ -298,6 +298,7 @@ fun ChatScreen(
         // V3 Tasks drawer trigger (3-dot overflow removed — all actions live in Left Drawer)
         var tasksDrawerTrigger by remember { mutableIntStateOf(0) }
         var tasksArtifactsTrigger by remember { mutableIntStateOf(0) }
+        var showQuickSessionSheet by remember { mutableStateOf(false) }
 
         if (selectedChatTab == 1) {
             // Balanced V3 Tasks Header: Menu (left) • Live Model Switcher pill (center) • + & Settings gear (right)
@@ -413,7 +414,7 @@ fun ChatScreen(
                     }
                 }
 
-                // Right: Trailing artifact count pill ([layers] N) when artifacts exist, else + / Settings
+                // Right: Artifact pill (when present) + always-visible `+` button (with running count badge) + Settings gear
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -425,52 +426,62 @@ fun ChatScreen(
                                 .background(VenomColors.GlassFill)
                                 .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
                                 .clickable { tasksArtifactsTrigger++ }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                .padding(horizontal = 9.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_layers),
                                 contentDescription = "Artifacts",
                                 tint = VenomColors.TextPrimary,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(14.dp)
                             )
                             Text(
                                 text = "$threadArtifactCount",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = VenomColors.TextPrimary,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
-                    } else {
-                        TooltipBox(
-                            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                            tooltip = {
-                                PlainTooltip(
-                                    containerColor = VenomColors.MidnightSurface,
-                                    contentColor = VenomColors.TextPrimary
-                                ) {
-                                    Text("New Chat")
+                    }
+                    val runningCount = taskState.runningSessionIds.size
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(VenomColors.GlassFill)
+                            .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
+                            .clickable {
+                                if (runningCount > 0) {
+                                    showQuickSessionSheet = true
+                                } else {
+                                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.createNewSession()
                                 }
                             },
-                            state = rememberTooltipState()
-                        ) {
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_add),
+                            contentDescription = "New Session",
+                            tint = VenomColors.TextPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        if (runningCount > 0) {
                             Box(
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 2.dp, end = 2.dp)
+                                    .size(15.dp)
                                     .clip(CircleShape)
-                                    .background(VenomColors.GlassFill)
-                                    .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
-                                    .clickable {
-                                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.createNewSession()
-                                    },
+                                    .background(VenomColors.EmeraldAccent)
+                                    .border(1.dp, VenomColors.DeepSpace, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_add),
-                                    contentDescription = "New Chat",
-                                    tint = VenomColors.TextPrimary,
-                                    modifier = Modifier.size(18.dp)
+                                Text(
+                                    text = "$runningCount",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                    color = VenomColors.onAccent(VenomColors.EmeraldAccent),
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
@@ -492,6 +503,21 @@ fun ChatScreen(
                         )
                     }
                 }
+            }
+            if (showQuickSessionSheet) {
+                AgyQuickSessionSwitcherSheet(
+                    taskState = taskState,
+                    onNewSession = {
+                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.createNewSession()
+                    },
+                    onSelectSession = { sid ->
+                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.switchSession(sid)
+                    },
+                    onStopSession = { sid ->
+                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopSession(sid)
+                    },
+                    onDismiss = { showQuickSessionSheet = false }
+                )
             }
         } else {
             // Clay Header for Live Transcript (kept untouched)

@@ -50,6 +50,7 @@ class TaskAgentOrchestrator(
     val terminalEngine = VenomTerminalEngine()
     val codingMemoryStore = CodingMemoryStore(appContext)
     val dispatchGuard = TaskDispatchGuard()
+    val multiSessionController = TaskMultiSessionController()
     @Volatile var activeWebsiteProjectDir: String? = null
     @Volatile private var lastVoiceMilestoneMs: Long = 0L
     private val lastVoiceMilestoneKeyMap = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -518,6 +519,7 @@ class TaskAgentOrchestrator(
         val url = _uiState.value.config.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
         sessionJobsMap.remove(sessionId)?.cancel()
         sessionLiveStepsMap.remove(sessionId)
+        multiSessionController.finishAndRemove(sessionId)
         _uiState.update { st ->
             val nextRunning = st.runningSessionIds - sessionId
             val nextStarts = st.runningSessionStartMs - sessionId
@@ -579,15 +581,19 @@ class TaskAgentOrchestrator(
 
     fun switchSession(sessionId: String) {
         val target = _uiState.value.sessions.firstOrNull { it.id == sessionId } ?: return
+        val rt = multiSessionController.runtimeFor(sessionId)
+        if (multiSessionController.completionAlertFlow.value?.sessionId == sessionId) {
+            multiSessionController.dismissCompletionAlert()
+        }
         _uiState.update { st ->
             val runningNow = sessionId in st.runningSessionIds
             st.copy(
                 activeSessionId = sessionId,
                 messages = target.messages,
                 isRunning = runningNow,
-                activeStepLabel = if (runningNow) st.runningSessionStepLabels[sessionId] else null,
-                liveWorkSteps = if (runningNow) sessionLiveStepsMap[sessionId].orEmpty() else emptyList(),
-                streamingPreviewText = ""
+                activeStepLabel = if (runningNow) (rt?.activeStepLabel ?: st.runningSessionStepLabels[sessionId]) else null,
+                liveWorkSteps = if (runningNow) (rt?.liveSteps ?: sessionLiveStepsMap[sessionId].orEmpty()) else emptyList(),
+                streamingPreviewText = if (runningNow) (rt?.streamingPreview.orEmpty()) else ""
             )
         }
         configStore.saveActiveSessionId(sessionId)
@@ -1550,18 +1556,9 @@ class TaskAgentOrchestrator(
         // Dedicated Antigravity CLI (agy) real-time streaming execution (supports up to 3 true parallel sessions)
         if (cfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI) {
             val currentRunning = _uiState.value.runningSessionIds
-            if (targetSessionId !in currentRunning && currentRunning.size >= 3) {
-                val limitErr = "Max 3 parallel Agy sessions are already running. Stop one session or wait for it to finish."
-                appendMessageToSession(
-                    targetSessionId,
-                    TaskChatMessage(
-                        id = UUID.randomUUID().toString(),
-                        role = TaskMessageRole.ASSISTANT,
-                        text = limitErr,
-                        isError = true
-                    )
-                )
-                return limitErr
+            if (!multiSessionController.canStartTask(currentRunning, targetSessionId)) {
+                multiSessionController.notifyMaxTasksLimitReached()
+                return "3 tasks are already running. Stop one or wait for it to finish."
             }
             val sessionRec = _uiState.value.sessions.firstOrNull { it.id == targetSessionId }
             val workspaceDir = sessionRec?.workspaceDir?.takeIf { it.isNotBlank() } ?: if (cfg.codingWorkspaceMode == "CUSTOM" && cfg.customCodingWorkspacePath.isNotBlank()) {
@@ -1575,6 +1572,7 @@ class TaskAgentOrchestrator(
             val effectiveEffort = sessionRec?.effort?.takeIf { it.isNotBlank() } ?: cfg.agyEffort
             val startLabel = if (!explicitImagePrompt.isNullOrBlank()) "Generating image..." else "Thinking..."
             sessionLiveStepsMap[targetSessionId] = emptyList()
+            multiSessionController.markStarted(targetSessionId, startLabel)
             _uiState.update { st ->
                 val isActive = st.activeSessionId == targetSessionId
                 st.copy(
@@ -1604,7 +1602,7 @@ class TaskAgentOrchestrator(
                 turns = conversation,
                 sessionId = targetSessionId,
                 onLiveStep = { liveStep ->
-                    val updatedSteps = ((sessionLiveStepsMap[targetSessionId] ?: emptyList()) + liveStep).takeLast(60)
+                    val updatedSteps = multiSessionController.recordLiveStep(targetSessionId, liveStep)
                     sessionLiveStepsMap[targetSessionId] = updatedSteps
                     _uiState.update { st ->
                         val isActive = st.activeSessionId == targetSessionId
@@ -1642,6 +1640,7 @@ class TaskAgentOrchestrator(
                     }
                 },
                 onTextDelta = { partial ->
+                    multiSessionController.updateStreamingPreview(targetSessionId, partial)
                     _uiState.update { st ->
                         if (st.activeSessionId == targetSessionId) st.copy(streamingPreviewText = partial) else st
                     }
@@ -1649,6 +1648,7 @@ class TaskAgentOrchestrator(
             )
 
             val capturedSteps = sessionLiveStepsMap.remove(targetSessionId).orEmpty()
+            multiSessionController.finishAndRemove(targetSessionId)
             sessionJobsMap.remove(targetSessionId)
             if (!streamRes.success) {
                 _uiState.update { st ->
@@ -1687,6 +1687,15 @@ class TaskAgentOrchestrator(
                         isSafetyBlocked = parsedErr.isSafetyBlocked
                     )
                 )
+                val bgAlertErr = multiSessionController.emitBackgroundCompletionIfNeeded(
+                    finishedSessionId = targetSessionId,
+                    activeSessionId = _uiState.value.activeSessionId,
+                    sessionTitle = sessionRec?.title.orEmpty(),
+                    isError = true
+                )
+                if (bgAlertErr != null) {
+                    multiSessionController.postBackgroundCompletionNotification(appContext, bgAlertErr)
+                }
                 if (fromGeminiLive) {
                     val voiceMsg = if (parsedErr.isSafetyBlocked) {
                         "Ye prompt safety filter ne block kar diya tha. Maine session reset kar diya hai — ab agla message bhejo."
@@ -1780,6 +1789,15 @@ class TaskAgentOrchestrator(
                 )
             }
             appendMessagesToSession(targetSessionId, batchMessages)
+            val bgAlertOk = multiSessionController.emitBackgroundCompletionIfNeeded(
+                finishedSessionId = targetSessionId,
+                activeSessionId = _uiState.value.activeSessionId,
+                sessionTitle = sessionRec?.title.orEmpty(),
+                isError = imageFailedHonest
+            )
+            if (bgAlertOk != null) {
+                multiSessionController.postBackgroundCompletionNotification(appContext, bgAlertOk)
+            }
             val isLikelyWebsiteOrProject = detectedLocalUrl.isNotBlank() ||
                 createdArtifacts.any {
                     it.displayName.lowercase() in setOf("index.html", "package.json", "vite.config.js", "vite.config.ts")

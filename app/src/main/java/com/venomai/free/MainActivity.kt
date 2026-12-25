@@ -302,6 +302,13 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(com.venomai.free.keyboard.VenomKeyboardBridge.EXTRA_OPEN_KEYBOARD_STUDIO)
             viewModel.navigateTo(AppScreen.VenomKeyboardStudioSection)
         }
+        intent.getStringExtra(com.venomai.free.taskagent.TaskMultiSessionController.EXTRA_OPEN_TASK_SESSION_ID)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { sid ->
+                intent.removeExtra(com.venomai.free.taskagent.TaskMultiSessionController.EXTRA_OPEN_TASK_SESSION_ID)
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.switchSession(sid)
+                viewModel.navigateTo(AppScreen.MainShell(MainTab.CHAT))
+            }
         if (intent.getBooleanExtra("venom_auto_start_live", false)) {
             intent.removeExtra("venom_auto_start_live")
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
