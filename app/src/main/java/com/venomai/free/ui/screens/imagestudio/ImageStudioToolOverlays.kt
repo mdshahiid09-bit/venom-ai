@@ -1,7 +1,13 @@
 package com.venomai.free.ui.screens.imagestudio
 
+import android.app.Activity
 import android.graphics.Color as AndroidColor
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -15,20 +21,27 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -37,6 +50,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -59,6 +73,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -69,8 +86,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.venomai.free.R
 import com.venomai.free.terminal.TerminalFormatters
+import com.venomai.free.ui.theme.LocalVenomDarkMode
+import com.venomai.free.ui.theme.VenomColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -482,20 +506,86 @@ fun ImageAiEditOverlay(
     var nextPinId by remember { mutableIntStateOf(1) }
     var generalPrompt by remember { mutableStateOf("") }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    var isSending by remember(imagePath) { mutableStateOf(false) }
+
+    val isDarkTheme = LocalVenomDarkMode.current
+    val accentColor = VenomColors.CyanAccent
+    val composerSurface = if (isDarkTheme) VenomColors.MidnightSurface.copy(alpha = 0.88f) else Color(0xF2F8FAFF)
+    val composerBorder = if (isDarkTheme) Color(0x2EFFFFFF) else Color(0x260F172A)
+    val composerText = if (isDarkTheme) Color(0xF0FFFFFF) else Color(0xFF0F172A)
+    val composerPlaceholder = if (isDarkTheme) Color(0x88FFFFFF) else Color(0xFF64748B)
+    val sendDisabledBg = if (isDarkTheme) Color(0x22FFFFFF) else Color(0x180F172A)
+    val sendDisabledIcon = if (isDarkTheme) Color(0x70FFFFFF) else Color(0xFF94A3B8)
+    val sendEnabledIcon = VenomColors.onAccent(accentColor)
 
     BackHandler(onBack = onDismiss)
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        val view = LocalView.current
+        val context = LocalContext.current
+        val density = LocalDensity.current
+
+        SideEffect {
+            val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            window.statusBarColor = Color.Transparent.toArgb()
+            window.navigationBarColor = Color.Transparent.toArgb()
+            val controller = WindowInsetsControllerCompat(window, view)
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
+        }
+
+        val composeTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val composeNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val composeTappableBottom = WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding()
+        val composeImeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+
+        val dialogInsets = ViewCompat.getRootWindowInsets(view)
+        val activityInsets = (context as? Activity)?.window?.decorView?.let { ViewCompat.getRootWindowInsets(it) }
+
+        val compatTopDp = with(density) {
+            maxOf(
+                dialogInsets?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: 0,
+                activityInsets?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: 0
+            ).toDp()
+        }
+        val compatNavBottomDp = with(density) {
+            maxOf(
+                dialogInsets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0,
+                activityInsets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+            ).toDp()
+        }
+        val compatGestureBottomDp = with(density) {
+            maxOf(
+                dialogInsets?.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())?.bottom ?: 0,
+                activityInsets?.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())?.bottom ?: 0
+            ).toDp()
+        }
+        val compatImeBottomDp = with(density) {
+            maxOf(
+                dialogInsets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0,
+                activityInsets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+            ).toDp()
+        }
+
+        val realTopDp = maxOf(composeTop, compatTopDp)
+        val navCandidateDp = maxOf(composeNavBottom, composeTappableBottom, compatNavBottomDp)
+        val realNavBottomDp = if (navCandidateDp > 0.dp) navCandidateDp else compatGestureBottomDp
+        val realImeBottomDp = maxOf(composeImeBottom, compatImeBottomDp)
+        val bottomClearanceDp = maxOf(realImeBottomDp, realNavBottomDp) + 12.dp
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(StudioBg)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(
+                    start = 14.dp,
+                    end = 14.dp,
+                    top = realTopDp + 10.dp,
+                    bottom = bottomClearanceDp
+                ),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -568,33 +658,90 @@ fun ImageAiEditOverlay(
                 }
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
                 OutlinedTextField(
                     value = generalPrompt,
                     onValueChange = { generalPrompt = it },
-                    placeholder = { Text("Describe general edits...") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(22.dp),
+                    placeholder = {
+                        Text(
+                            text = "Describe general edits...",
+                            color = composerPlaceholder,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    singleLine = false,
+                    minLines = 1,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(24.dp),
                     modifier = Modifier.weight(1f),
-                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = StudioText, unfocusedTextColor = StudioText, focusedBorderColor = StudioBlue, unfocusedBorderColor = StudioBorder)
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = composerSurface,
+                        unfocusedContainerColor = composerSurface,
+                        focusedTextColor = composerText,
+                        unfocusedTextColor = composerText,
+                        focusedBorderColor = accentColor.copy(alpha = 0.72f),
+                        unfocusedBorderColor = composerBorder,
+                        cursorColor = accentColor
+                    )
                 )
-                val canSend = generalPrompt.isNotBlank() || pins.any { it.note.isNotBlank() }
-                StudioTextPill("Send", accent = true, enabled = canSend) {
-                    val instruction = buildString {
-                        append("Edit the attached image while keeping the original file untouched. Save the new edited version as a separate file in generated_images/.\n")
-                        if (generalPrompt.isNotBlank()) append("General edit: ${generalPrompt.trim()}\n")
-                        pins.filter { it.note.isNotBlank() }.forEach { pin ->
-                            val xp = (pin.xFrac * 100).roundToInt()
-                            val yp = (pin.yFrac * 100).roundToInt()
-                            append("- Pin #${pin.id} at (${xp}%, ${yp}%): ${pin.note.trim()}\n")
+                val canSend = (generalPrompt.isNotBlank() || pins.any { it.note.isNotBlank() }) && !isSending
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = 4.dp)
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(if (canSend || isSending) accentColor else sendDisabledBg)
+                        .border(
+                            1.dp,
+                            if (canSend || isSending) accentColor.copy(alpha = 0.35f) else composerBorder,
+                            CircleShape
+                        )
+                        .clickable(enabled = canSend) {
+                            if (isSending) return@clickable
+                            isSending = true
+                            val instruction = buildString {
+                                append("Edit the attached image while keeping the original file untouched. Save the new edited version as a separate file in generated_images/.\n")
+                                if (generalPrompt.isNotBlank()) append("General edit: ${generalPrompt.trim()}\n")
+                                pins.filter { it.note.isNotBlank() }.forEach { pin ->
+                                    val xp = (pin.xFrac * 100).roundToInt()
+                                    val yp = (pin.yFrac * 100).roundToInt()
+                                    append("- Pin #${pin.id} at (${xp}%, ${yp}%): ${pin.note.trim()}\n")
+                                }
+                                append("Note: Edit quality depends on the image model; confirm exact saved path in plain text.")
+                            }
+                            val paths = buildList {
+                                add(imagePath)
+                                if (!extraAttachedPath.isNullOrBlank() && extraAttachedPath != imagePath) add(extraAttachedPath)
+                            }
+                            onSendEdit(instruction, paths)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    AnimatedContent(
+                        targetState = isSending,
+                        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                        label = "ai_edit_send_state"
+                    ) { sending ->
+                        if (sending) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = sendEnabledIcon
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_arrow_up_send),
+                                contentDescription = "Send edit",
+                                tint = if (canSend) sendEnabledIcon else sendDisabledIcon,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
-                        append("Note: Edit quality depends on the image model; confirm exact saved path in plain text.")
                     }
-                    val paths = buildList {
-                        add(imagePath)
-                        if (!extraAttachedPath.isNullOrBlank() && extraAttachedPath != imagePath) add(extraAttachedPath)
-                    }
-                    onSendEdit(instruction, paths)
                 }
             }
         }

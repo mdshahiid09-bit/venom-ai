@@ -20,6 +20,9 @@
 >    - Never force-push `main`.
 >    - Keep `VenomViewModel.kt` strictly under `4,000` lines.
 
+> **Edit Image (AI) Bottom Composer Insets & Circular Send Fix (`feat/agy-reference-ui-redesign`)**
+> - **Edge-to-Edge Dialog Insets + Multi-Line Composer (`ImageStudioToolOverlays.kt`):** Enforced `WindowCompat.setDecorFitsSystemWindows(window, false)` on the `DialogWindowProvider` window with real `WindowInsets` (`statusBars`, `navigationBars`, `tappableElement`, `ime`) + `ViewCompat`/Activity decorView root-inset fallback (`bottom = maxOf(ime, nav) + 12.dp`). Upgraded `"Describe general edits..."` to auto-expanding `maxLines = 4` styled with live `UiDesignTheme` / `VenomColors` tokens, and replaced the text `"Send"` button with a compact `46.dp` circular icon-only `ic_arrow_up_send` button featuring a loading spinner + double-tap lock (`isSending`).
+
 > **Bento Split-Card Dashboard Home Header (`v1.0.421`, Build `422` — `ui/home-header-bento-split`)**
 > - **Style B Bento Split-Card Header (`VenomHomeHeroHeader.kt`, `HomeScreen.kt`):** Clean 1-line top bar (`Menu` · `VENOM AI` · compact `40dp` `Shortcuts`, `Live Camera`, `Settings`) plus 2 symmetrical Bento mini-cards (Left: live dot + status/timer + Active Model + Owner Lock/Barge-In; Right: Plan/Quota + animated horizontal gradient progress bar + compact `GF`, `Alarm`, `ADMIN` tags). Auto-adapts to System/App theme (Light Clay Pastel ↔ Dark Obsidian Glass).
 
