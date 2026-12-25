@@ -70,7 +70,8 @@ private enum class TaskSettingsPage(val title: String, val subtitle: String, val
     HUB("Antigravity Studio", "Engine, models, quota, Linux runtime and workspace controls", ""),
     AGY_ENGINE("Engine & Auth", "Google Sign-In, Auth Vault and 24/7 service controls", "Auth"),
     AGY_MODELS("Models Studio", "Live plan models, reasoning effort and execution mode", "Models"),
-    AGY_QUOTA("Quota & Usage", "Live usage meters, plan limits and session telemetry", "Quota"),
+    AGY_QUOTA("Usage", "Plan status, Weekly & 5-hour limits", "Usage"),
+    APPEARANCE("Appearance", "Color scheme & Venom logo style", "Theme"),
     AGY_EXTENSIONS("Agents, MCP & Plugins", "Manage agents, MCP servers, plugins and CLI console", "CLI"),
     LINUX_ENGINE("Built-In Linux Engine", "ARM64 RootFS, PRoot runtime and zero-redownload repair", "Linux"),
     CODING_MEMORY("Workspace & Memory", "Sandbox or custom project folder and coding memory", "Memory"),
@@ -124,76 +125,24 @@ fun TaskAgentSettingsScreen(
             .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        // Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(ClayColors.SurfaceSoft)
-                    .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
-                    .clickable {
-                        if (activePage == TaskSettingsPage.HUB) onBack() else activePage = TaskSettingsPage.HUB
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_arrow_back),
-                    contentDescription = "Back",
-                    tint = VenomColors.TextPrimary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = activePage.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = VenomColors.TextPrimary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = activePage.subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VenomColors.TextSecondary
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        when {
-                            agy.bridgeOnline && agy.authenticated -> Color(0x2210B981)
-                            agy.bridgeOnline -> Color(0x22F59E0B)
-                            else -> Color(0x22EF4444)
-                        }
-                    )
-                    .clickable {
-                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
-                        onFeedback("Syncing Antigravity CLI...")
-                    }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    text = when {
-                        taskState.isCheckingAgyBridge -> "Sync..."
-                        agy.bridgeOnline && agy.authenticated -> "● LIVE"
-                        agy.bridgeOnline -> "● AUTH"
-                        else -> "● OFF"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = when {
-                        agy.bridgeOnline && agy.authenticated -> VenomColors.EmeraldAccent
-                        agy.bridgeOnline -> VenomColors.AmberAccent
-                        else -> VenomColors.CrimsonAccent
-                    },
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
+        // Unified Minimal Reference Top Bar: circular Back + centered title + optional circular Refresh
+        AgyMinimalScreenHeader(
+            title = activePage.title,
+            subtitle = if (activePage == TaskSettingsPage.HUB) {
+                if (agy.bridgeOnline && agy.authenticated) "Live • ${agy.cliVersion.ifBlank { "agy" }}"
+                else if (agy.bridgeOnline) "Auth required"
+                else "Offline"
+            } else null,
+            onBack = {
+                if (activePage == TaskSettingsPage.HUB) onBack() else activePage = TaskSettingsPage.HUB
+            },
+            onActionClick = {
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+                onFeedback("Syncing Antigravity CLI...")
+            },
+            actionIconRes = R.drawable.ic_refresh,
+            actionContentDescription = "Refresh"
+        )
 
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -337,6 +286,7 @@ fun TaskAgentSettingsScreen(
                             TaskSettingsPage.AGY_ENGINE,
                             TaskSettingsPage.AGY_MODELS,
                             TaskSettingsPage.AGY_QUOTA,
+                            TaskSettingsPage.APPEARANCE,
                             TaskSettingsPage.LINUX_ENGINE
                         ),
                         "DEVELOPER & CLI" to listOf(
@@ -469,8 +419,12 @@ fun TaskAgentSettingsScreen(
                     onFeedback = onFeedback
                 )
 
-                TaskSettingsPage.AGY_QUOTA -> AntigravityQuotaUsagePage(
+                TaskSettingsPage.AGY_QUOTA -> AgyUsageReferenceScreen(
                     taskState = taskState,
+                    onFeedback = onFeedback
+                )
+
+                TaskSettingsPage.APPEARANCE -> AgyAppearanceReferenceScreen(
                     onFeedback = onFeedback
                 )
 
@@ -2654,6 +2608,7 @@ private fun studioPageVisual(page: TaskSettingsPage): Triple<Int, Color, Boolean
     TaskSettingsPage.AGY_ENGINE -> Triple(R.drawable.ic_google_logo, VenomColors.CyanAccent, false)
     TaskSettingsPage.AGY_MODELS -> Triple(R.drawable.ic_spark_dot, VenomColors.VioletAccent, true)
     TaskSettingsPage.AGY_QUOTA -> Triple(R.drawable.ic_bolt, VenomColors.EmeraldAccent, true)
+    TaskSettingsPage.APPEARANCE -> Triple(R.drawable.ic_spark, VenomColors.CyanAccent, true)
     TaskSettingsPage.LINUX_ENGINE -> Triple(R.drawable.ic_layers, VenomColors.CyanAccent, true)
     TaskSettingsPage.RULES_MANAGER -> Triple(R.drawable.ic_shield, VenomColors.VioletAccent, true)
     TaskSettingsPage.AGY_EXTENSIONS -> Triple(R.drawable.ic_shortcuts_grid, VenomColors.CyanAccent, true)

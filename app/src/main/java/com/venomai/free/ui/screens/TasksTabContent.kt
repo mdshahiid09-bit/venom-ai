@@ -257,6 +257,8 @@ private class TasksTabUiHolder(
     var cliUpdateBusy by mutableStateOf(false)
     var cliUpdateStatusText by mutableStateOf<String?>(null)
     var cliUpdateRolledBack by mutableStateOf(false)
+    var showProjectPickerSheet by mutableStateOf(false)
+    var showShieldPermissionPopup by mutableStateOf(false)
     var hasMirroredAuthHint by mutableStateOf(false)
     var authCheckBootDone by mutableStateOf(false)
     var editTargetMessage by mutableStateOf<TaskChatMessage?>(null)
@@ -797,6 +799,60 @@ private fun TasksTabDialogsHost(
     TasksTabModelDialog(ui = ui, taskState = taskState, onFeedback = onFeedback)
     TasksTabDeleteAndSessionsDialogs(ui = ui, taskState = taskState, onFeedback = onFeedback)
     TasksTabBigWorkspaceDialog(ui = ui, onFeedback = onFeedback)
+    if (ui.showProjectPickerSheet) {
+        val ctx = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val recentProjects = remember(ui.showProjectPickerSheet, taskState.sessions) {
+            (com.venomai.free.taskagent.AgyReferencePreferences.loadRecentProjects(ctx) +
+                taskState.sessions.mapNotNull { it.workspaceDir.takeIf { d -> d.isNotBlank() } })
+                .distinct()
+                .take(8)
+        }
+        val activeDir = activeSessionRecRoot?.workspaceDir.orEmpty()
+        AgyProjectPickerBottomSheet(
+            currentPath = activeDir,
+            recentProjects = recentProjects,
+            onSelectProject = { path ->
+                scope.launch(Dispatchers.IO) {
+                    com.venomai.free.taskagent.AgyReferencePreferences.recordRecentProject(ctx, path)
+                }
+                activeSessionRecRoot?.let { rec ->
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateSessionWorkspace(rec.id, path)
+                }
+                onFeedback("Project: ${com.venomai.free.taskagent.AgyReferencePreferences.extractProjectName(path)}")
+            },
+            onClearProject = {
+                activeSessionRecRoot?.let { rec ->
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateSessionWorkspace(rec.id, "")
+                }
+                onFeedback("Project cleared.")
+            },
+            onBrowseFolder = {
+                ui.workspaceRefreshTick++
+                ui.showBigWorkspaceModal = true
+            },
+            onDismiss = { ui.showProjectPickerSheet = false }
+        )
+    }
+    if (ui.showShieldPermissionPopup) {
+        val ctx = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val curPerm by com.venomai.free.taskagent.AgyReferencePreferences.toolPermissionFlow.collectAsStateWithLifecycle()
+        AgyShieldPermissionDialog(
+            currentPermission = curPerm,
+            onSelectPermission = { perm ->
+                scope.launch(Dispatchers.IO) {
+                    com.venomai.free.taskagent.AgyReferencePreferences.setToolPermission(ctx, perm)
+                }
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateConfig { cfg ->
+                    cfg.copy(agyMode = perm.agyMode)
+                }
+                onFeedback("Permission: ${perm.label}")
+            },
+            onOpenAllPermissions = { onOpenTaskSettings() },
+            onDismiss = { ui.showShieldPermissionPopup = false }
+        )
+    }
     ui.editTargetMessage?.let { target ->
         com.venomai.free.ui.components.VenomCodeEditMessageDialog(
             draftText = ui.editMessageDraft,
@@ -1639,8 +1695,8 @@ private fun TasksTabMessagesSection(
     Column(modifier = modifier.fillMaxWidth()) {
         // Messages Area (Exact same Transcript-style bubble & chip UI)
         if (taskState.messages.isEmpty() && !taskState.isRunning) {
-            com.venomai.free.ui.components.VenomCodeWelcomeHero(
-                onSuggestionClick = { prompt -> onSubmitTask(prompt, emptyList()) },
+            TasksTabEmptyOrbHero(
+                accountEmail = taskState.agyBridgeStatus.accountEmail,
                 modifier = Modifier.weight(1f)
             )
         } else {
@@ -1890,18 +1946,40 @@ private fun TasksTabMessagesSection(
 }
 
 @Composable
-private fun TasksTabEmptyOrbHero(modifier: Modifier = Modifier) {
-    // V3 Clean minimalist empty state: blank center with 1-line subtle prompt hint
-    Box(
-        modifier = modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center
+private fun TasksTabEmptyOrbHero(
+    accountEmail: String = "",
+    modifier: Modifier = Modifier
+) {
+    // Ref 1000009361 Minimal Welcome Screen:
+    // Centered Venom logo (active Appearance variant, zero triangles) + dynamic greeting + subtitle.
+    val logoVariant by com.venomai.free.taskagent.AgyReferencePreferences.logoVariantFlow.collectAsStateWithLifecycle()
+    val greeting = remember(accountEmail) {
+        com.venomai.free.taskagent.AgyReferencePreferences.currentGreeting(accountEmail)
+    }
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 28.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        com.venomai.free.ui.components.AgyVenomLogoMark(
+            variant = logoVariant,
+            darkSurface = VenomColors.isDarkMode,
+            size = 64.dp
+        )
+        Spacer(modifier = Modifier.height(18.dp))
         Text(
-            text = "Ask Agy to build, fix, or search anything",
+            text = greeting,
+            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp),
+            color = VenomColors.TextPrimary,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "What should we work on?",
             style = MaterialTheme.typography.bodyMedium,
             color = VenomColors.TextMuted,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 32.dp)
+            textAlign = TextAlign.Center
         )
     }
 }
@@ -2149,44 +2227,69 @@ private fun TasksTabComposerSection(
             }
         }
 
-        // V2 Glass Pill Composer (radius 28, hairline border + subtle blue focus glow)
-        Spacer(modifier = Modifier.height(6.dp))
+        // Ref 1000009361: Floating "+ No project ▾" pill + Web toggle cleanly above composer box
+        val activeProjectDir = taskState.sessions.firstOrNull { it.id == taskState.activeSessionId }?.workspaceDir.orEmpty()
+        val projectLabel = com.venomai.free.taskagent.AgyReferencePreferences.extractProjectName(activeProjectDir)
         Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(ClayColors.SurfaceWhite)
+                    .border(1.dp, TasksUiTokens.BorderSubtle, CircleShape)
+                    .clickable { ui.showProjectPickerSheet = true }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    text = if (activeProjectDir.isBlank()) "+ No project" else projectLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (activeProjectDir.isBlank()) VenomColors.TextSecondary else VenomColors.CyanAccent,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "⌄",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VenomColors.TextMuted
+                )
+            }
+            AgyWebSearchToggleChip(
+                mode = taskState.config.webSearchMode,
+                onCycleMode = {
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.setWebSearchMode(
+                        taskState.config.webSearchMode.next()
+                    )
+                }
+            )
+        }
+
+        // Ref 1000009361: Rounded minimal composer box with bottom control row
+        // [+] [✦ Model Pill] [Shield Permission] [Mic] [↑ Send / Stop square]
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
+                .clip(RoundedCornerShape(26.dp))
                 .background(ClayColors.SurfaceWhite)
                 .border(
                     width = 1.dp,
                     color = if (ui.isComposerFocused) TasksUiTokens.BorderFocus else TasksUiTokens.BorderSubtle,
-                    shape = RoundedCornerShape(28.dp)
+                    shape = RoundedCornerShape(26.dp)
                 )
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(if (ui.showModeMenu) VenomColors.CyanAccent else ClayColors.SurfaceSoft)
-                    .clickable { ui.showModeMenu = !ui.showModeMenu },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(id = if (ui.showModeMenu) R.drawable.ic_close else R.drawable.ic_add),
-                    contentDescription = if (ui.showModeMenu) "Close Menu" else "Attach or Mode",
-                    tint = if (ui.showModeMenu) VenomColors.onAccent(VenomColors.CyanAccent) else VenomColors.TextPrimary,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-
             OutlinedTextField(
                 value = ui.inputText,
                 onValueChange = { ui.inputText = it },
                 placeholder = {
                     Text(
-                        text = if (taskState.inputMode == TaskInputMode.ASK_OR_TASK) "Ask anything or run a task..." else taskState.inputMode.placeholder,
+                        text = if (taskState.inputMode == TaskInputMode.ASK_OR_TASK) "Describe a task or ask a question" else taskState.inputMode.placeholder,
                         style = MaterialTheme.typography.bodyMedium,
                         color = VenomColors.TextMuted,
                         maxLines = 1,
@@ -2195,8 +2298,8 @@ private fun TasksTabComposerSection(
                 },
                 minLines = 1,
                 maxLines = 5,
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.weight(1f).onFocusChanged { ui.isComposerFocused = it.isFocused },
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().onFocusChanged { ui.isComposerFocused = it.isFocused },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
@@ -2208,38 +2311,109 @@ private fun TasksTabComposerSection(
                 )
             )
 
-            AgyWebSearchToggleChip(
-                mode = taskState.config.webSearchMode,
-                onCycleMode = {
-                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.setWebSearchMode(
-                        taskState.config.webSearchMode.next()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // [+] Attach / Mode sheet button
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(if (ui.showModeMenu) VenomColors.CyanAccent else ClayColors.SurfaceSoft)
+                        .clickable { ui.showModeMenu = !ui.showModeMenu },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = if (ui.showModeMenu) R.drawable.ic_close else R.drawable.ic_add),
+                        contentDescription = if (ui.showModeMenu) "Close Menu" else "Attach or Mode",
+                        tint = if (ui.showModeMenu) VenomColors.onAccent(VenomColors.CyanAccent) else VenomColors.TextPrimary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
-            )
 
-            val canSendNow = ui.inputText.isNotBlank() || ui.pendingAttachments.isNotEmpty()
-            AgySmartSendOrStopButton(
-                hasTextOrAttachments = canSendNow,
-                isRunning = taskState.isRunning,
-                onSend = {
-                    val txt = ui.inputText.trim()
-                    if (txt.isNotBlank() || ui.pendingAttachments.isNotEmpty()) {
-                        val toSend = ui.pendingAttachments
-                        ui.inputText = ""
-                        ui.pendingAttachments = emptyList()
-                        ui.showModeMenu = false
-                        if (taskState.isRunning) {
-                            ui.queuedMessages = ui.queuedMessages + (txt.ifBlank { "Analyze attached file(s)" } to toSend)
-                            onFeedback("Added to queue.")
-                        } else {
-                            onSubmitTask(txt, toSend)
+                // [✦ Model Pill]
+                AgyModelSwitcherHeader(
+                    currentModel = taskState.config.primaryModel,
+                    availableModels = taskState.agyBridgeStatus.models,
+                    onSelectModel = { newModel ->
+                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateConfig { cfg ->
+                            cfg.withSavedModelFor(cfg.primaryProvider, newModel, clearValidationFlag = true)
                         }
+                        onFeedback("Model: ${shortAgyModelName(newModel)}")
                     }
-                },
-                onStop = {
-                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopActiveTask()
+                )
+
+                // [Shield Permission]
+                val curPerm by com.venomai.free.taskagent.AgyReferencePreferences.toolPermissionFlow.collectAsStateWithLifecycle()
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(ClayColors.SurfaceSoft)
+                        .border(
+                            1.dp,
+                            if (curPerm == com.venomai.free.taskagent.AgyToolPermission.STRICT) VenomColors.AmberAccent.copy(alpha = 0.55f) else VenomColors.EmeraldAccent.copy(alpha = 0.45f),
+                            CircleShape
+                        )
+                        .clickable { ui.showShieldPermissionPopup = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_shield),
+                        contentDescription = "Tool Permissions",
+                        tint = if (curPerm == com.venomai.free.taskagent.AgyToolPermission.STRICT) VenomColors.AmberAccent else VenomColors.EmeraldAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
-            )
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                // [Mic] (hints speaking via Venom Live — zero local Android TTS)
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(ClayColors.SurfaceSoft)
+                        .clickable {
+                            onFeedback("Speak via Venom Live mic button to dictate tasks hands-free.")
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_mic),
+                        contentDescription = "Voice via Venom Live",
+                        tint = VenomColors.TextSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                // [↑ Send / Stop square]
+                val canSendNow = ui.inputText.isNotBlank() || ui.pendingAttachments.isNotEmpty()
+                AgySmartSendOrStopButton(
+                    hasTextOrAttachments = canSendNow,
+                    isRunning = taskState.isRunning,
+                    onSend = {
+                        val txt = ui.inputText.trim()
+                        if (txt.isNotBlank() || ui.pendingAttachments.isNotEmpty()) {
+                            val toSend = ui.pendingAttachments
+                            ui.inputText = ""
+                            ui.pendingAttachments = emptyList()
+                            ui.showModeMenu = false
+                            if (taskState.isRunning) {
+                                ui.queuedMessages = ui.queuedMessages + (txt.ifBlank { "Analyze attached file(s)" } to toSend)
+                                onFeedback("Added to queue.")
+                            } else {
+                                onSubmitTask(txt, toSend)
+                            }
+                        }
+                    },
+                    onStop = {
+                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopActiveTask()
+                    }
+                )
+            }
         }
 
 }

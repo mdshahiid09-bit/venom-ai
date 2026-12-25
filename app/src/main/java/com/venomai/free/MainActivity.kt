@@ -220,8 +220,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            com.venomai.free.taskagent.AgyReferencePreferences.ensureLoaded(this@MainActivity)
+            val colorSchemePref by com.venomai.free.taskagent.AgyReferencePreferences.colorSchemeFlow.collectAsStateWithLifecycle()
+            val systemIsDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val resolvedDarkMode = when (colorSchemePref) {
+                com.venomai.free.taskagent.AgyColorScheme.LIGHT -> false
+                com.venomai.free.taskagent.AgyColorScheme.DARK -> true
+                com.venomai.free.taskagent.AgyColorScheme.SYSTEM -> rootState.appDarkMode || systemIsDark
+            }
             VenomAiTheme(
-                darkMode = rootState.appDarkMode,
+                darkMode = resolvedDarkMode,
                 designTheme = UiDesignTheme.fromId(rootState.settings.uiDesignThemeId)
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
