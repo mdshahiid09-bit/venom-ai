@@ -141,14 +141,12 @@ fun TaskArtifactPreviewDialog(
                 }.getOrNull()
             }
 
-            // Strict 3-band Column wrapped in system bar safe insets:
-            // [Top Bar] -> [Box(weight(1f)) Fit zoomable image] -> [Bottom Action Bar above nav bar]
+            // Strict 3-band Column:
+            // [Top Bar w/ statusBarsPadding] -> [Box(weight(1f)) Fit zoomable image] -> [Bottom Action Bar w/ navigationBarsPadding + extra 12dp clearance]
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color(0xFF05070B))
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
                     .imePadding()
                     .onSizeChanged { containerSize = it }
             ) {
@@ -163,6 +161,7 @@ fun TaskArtifactPreviewDialog(
                             .fillMaxWidth()
                             .background(Color(0xCC0A0F1A))
                             .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp))
+                            .statusBarsPadding()
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -190,8 +189,9 @@ fun TaskArtifactPreviewDialog(
                                 maxLines = 1
                             )
                         }
-                        ViewerGlassActionChip(
-                            label = "Save",
+                        ViewerCircularIconButton(
+                            iconRes = R.drawable.ic_download,
+                            contentDescription = "Save to Gallery",
                             onClick = {
                                 scope.launch {
                                     val res = TaskMediaExporter.saveToPublicStorage(context, artifact)
@@ -199,45 +199,24 @@ fun TaskArtifactPreviewDialog(
                                 }
                             }
                         )
-                        ViewerGlassActionChip(
-                            label = "Share",
+                        ViewerCircularIconButton(
+                            iconRes = R.drawable.ic_share,
+                            contentDescription = "Share",
                             onClick = {
                                 TaskMediaExporter.shareArtifact(context, artifact)
                                     .onFailure { onFeedback("Share failed: ${it.message}") }
                             }
                         )
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(Color(0x26FFFFFF))
-                                .border(1.dp, Color(0x33FFFFFF), CircleShape)
-                                .clickable { showInfoSheet = true },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_info),
-                                contentDescription = "Image Info",
-                                tint = Color(0xEBFFFFFF),
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(Color(0x26FFFFFF))
-                                .border(1.dp, Color(0x33FFFFFF), CircleShape)
-                                .clickable(onClick = onDismiss),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_close),
-                                contentDescription = "Close Viewer",
-                                tint = Color(0xEBFFFFFF),
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
+                        ViewerCircularIconButton(
+                            iconRes = R.drawable.ic_info,
+                            contentDescription = "Image Info",
+                            onClick = { showInfoSheet = true }
+                        )
+                        ViewerCircularIconButton(
+                            iconRes = R.drawable.ic_close,
+                            contentDescription = "Close Viewer",
+                            onClick = onDismiss
+                        )
                     }
                 }
 
@@ -330,7 +309,8 @@ fun TaskArtifactPreviewDialog(
                             .fillMaxWidth()
                             .background(Color(0xE60A0F1A))
                             .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                            .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 12.dp),
+                            .navigationBarsPadding()
+                            .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (showRegenerateBar) {
@@ -494,47 +474,29 @@ fun TaskArtifactPreviewDialog(
                         color = Color(0xFFB0B8C5)
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0x33FFFFFF))
-                        .clickable {
-                            scope.launch {
-                                val res = TaskMediaExporter.saveToPublicStorage(context, artifact)
-                                onFeedback(res.getOrElse { "Save failed: ${it.message}" })
-                            }
+                ViewerCircularIconButton(
+                    iconRes = R.drawable.ic_download,
+                    contentDescription = "Save to Gallery",
+                    onClick = {
+                        scope.launch {
+                            val res = TaskMediaExporter.saveToPublicStorage(context, artifact)
+                            onFeedback(res.getOrElse { "Save failed: ${it.message}" })
                         }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Text("Save", style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0x33FFFFFF))
-                        .clickable {
-                            val res = TaskMediaExporter.shareArtifact(context, artifact)
-                            res.onFailure { onFeedback("Share failed: ${it.message}") }
-                        }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Text("Share", style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
-                }
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0x33FFFFFF))
-                        .clickable(onClick = onDismiss),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_close),
-                        contentDescription = "Close",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                    }
+                )
+                ViewerCircularIconButton(
+                    iconRes = R.drawable.ic_share,
+                    contentDescription = "Share",
+                    onClick = {
+                        val res = TaskMediaExporter.shareArtifact(context, artifact)
+                        res.onFailure { onFeedback("Share failed: ${it.message}") }
+                    }
+                )
+                ViewerCircularIconButton(
+                    iconRes = R.drawable.ic_close,
+                    contentDescription = "Close",
+                    onClick = onDismiss
+                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -839,6 +801,30 @@ fun TaskArtifactPreviewDialog(
     }
 }
 
+
+@Composable
+private fun ViewerCircularIconButton(
+    iconRes: Int,
+    contentDescription: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(Color(0x26FFFFFF))
+            .border(1.dp, Color(0x33FFFFFF), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = painterResource(id = iconRes),
+            contentDescription = contentDescription,
+            tint = Color(0xEBFFFFFF),
+            modifier = Modifier.size(17.dp)
+        )
+    }
+}
 
 @Composable
 private fun ViewerGlassActionChip(
