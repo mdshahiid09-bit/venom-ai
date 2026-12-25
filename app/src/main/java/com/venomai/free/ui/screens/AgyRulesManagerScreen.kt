@@ -8,17 +8,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,12 +36,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,10 +59,12 @@ import java.io.File
 import java.nio.charset.StandardCharsets
 
 /**
- * Clean minimal Rules Manager matching live System | Light | Dark theme:
- * - Zero dev jargon (no byte-limit bars, no YAML warnings, no truncated paths).
- * - Empty state + real list of rule files from ~/.gemini/ and active project.
- * - Tap to edit + Save + Delete (with confirmation).
+ * 6. Professional Rules Manager (Live System | Light | Dark glass UI):
+ * - Search bar filtering by filename or scope
+ * - Real Total / Active / Disabled summary strip
+ * - Enable/Disable toggle per rule (renames .md <-> .md.disabled on IO)
+ * - Create (+ New), Edit (scrollable dialog), Delete (confirm)
+ * - Clean vector-icon empty state (ZERO dev jargon, ZERO emojis, ZERO triangles)
  */
 @Composable
 fun AgyRulesManagerScreen(
@@ -68,6 +76,7 @@ fun AgyRulesManagerScreen(
     val scope = rememberCoroutineScope()
     var refreshTick by remember { mutableIntStateOf(0) }
     var ruleFiles by remember { mutableStateOf<List<AgyRuleFileInfo>>(emptyList()) }
+    var searchQuery by remember { mutableStateOf("") }
     var editingPath by remember { mutableStateOf<String?>(null) }
     var editingContent by remember { mutableStateOf("") }
     var pendingDeletePath by remember { mutableStateOf<String?>(null) }
@@ -91,140 +100,296 @@ fun AgyRulesManagerScreen(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (ruleFiles.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(ClayColors.SurfaceWhite)
-                    .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(22.dp))
-                    .padding(horizontal = 20.dp, vertical = 28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "No rules yet",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = VenomColors.TextPrimary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "Tap + New to add instructions for Antigravity.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = VenomColors.TextSecondary,
-                    textAlign = TextAlign.Center
-                )
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(ClayColors.SurfaceWhite)
-                    .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(22.dp))
-            ) {
-                ruleFiles.forEachIndexed { idx, info ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                scope.launch {
-                                    val txt = withContext(Dispatchers.IO) {
-                                        runCatching { File(info.path).readText(StandardCharsets.UTF_8) }.getOrDefault("")
-                                    }
-                                    editingPath = info.path
-                                    editingContent = txt
-                                }
-                            }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = info.displayName.removeSuffix(".disabled"),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = VenomColors.TextPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (info.scope.equals("GLOBAL", ignoreCase = true)) "Global" else "Project",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = VenomColors.TextMuted
-                            )
-                        }
+    val filteredRules = remember(ruleFiles, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isBlank()) ruleFiles
+        else ruleFiles.filter {
+            it.displayName.removeSuffix(".disabled").contains(q, ignoreCase = true) ||
+                it.scope.contains(q, ignoreCase = true)
+        }
+    }
+    val activeCount = remember(ruleFiles) { ruleFiles.count { it.enabled } }
+    val disabledCount = remember(ruleFiles) { ruleFiles.count { !it.enabled } }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Real Search Bar + Summary Strip (only when rules exist)
+        if (ruleFiles.isNotEmpty()) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = {
+                    Text(
+                        text = "Search rules...",
+                        color = VenomColors.TextMuted,
+                        maxLines = 1
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_document),
+                        contentDescription = null,
+                        tint = VenomColors.TextMuted,
+                        modifier = Modifier.size(17.dp)
+                    )
+                },
+                trailingIcon = if (searchQuery.isNotBlank()) {
+                    {
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(28.dp)
                                 .clip(CircleShape)
-                                .background(VenomColors.CrimsonAccent.copy(alpha = 0.10f))
-                                .clickable { pendingDeletePath = info.path },
+                                .clickable { searchQuery = "" },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.ic_trash),
-                                contentDescription = "Delete rule",
-                                tint = VenomColors.CrimsonAccent,
-                                modifier = Modifier.size(16.dp)
+                                painter = painterResource(id = R.drawable.ic_close),
+                                contentDescription = "Clear search",
+                                tint = VenomColors.TextMuted,
+                                modifier = Modifier.size(15.dp)
                             )
                         }
                     }
-                    if (idx < ruleFiles.lastIndex) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .height(1.dp)
-                                .background(VenomColors.GlassBorderSubtle)
-                        )
+                } else null,
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = ClayColors.SurfaceWhite,
+                    unfocusedContainerColor = ClayColors.SurfaceWhite,
+                    focusedTextColor = VenomColors.TextPrimary,
+                    unfocusedTextColor = VenomColors.TextPrimary,
+                    focusedBorderColor = VenomColors.CyanAccent,
+                    unfocusedBorderColor = VenomColors.GlassBorderSubtle,
+                    cursorColor = VenomColors.CyanAccent
+                )
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AgyMiniMetaChip(text = "${ruleFiles.size} total", accent = VenomColors.CyanAccent)
+                AgyMiniMetaChip(text = "$activeCount active", accent = VenomColors.EmeraldAccent)
+                if (disabledCount > 0) {
+                    AgyMiniMetaChip(text = "$disabledCount paused", accent = VenomColors.TextMuted)
+                }
+            }
+        }
+
+        when {
+            ruleFiles.isEmpty() -> {
+                AgyGlassEmptyState(
+                    iconRes = R.drawable.ic_document,
+                    title = "No rules yet",
+                    subtitle = "Add instructions to guide how Antigravity writes and edits for you.",
+                    accent = VenomColors.VioletAccent,
+                    actionLabel = "Create Rule",
+                    onAction = { showCreateDialog = true }
+                )
+            }
+
+            filteredRules.isEmpty() -> {
+                AgyGlassEmptyState(
+                    iconRes = R.drawable.ic_document,
+                    title = "No matching rules",
+                    subtitle = "Try another keyword or clear your search filter.",
+                    accent = VenomColors.CyanAccent,
+                    actionLabel = "Clear Search",
+                    onAction = { searchQuery = "" }
+                )
+            }
+
+            else -> {
+                AgyGlassCard(cornerRadius = 22.dp, contentPadding = 0.dp) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        filteredRules.forEachIndexed { idx, info ->
+                            val cleanName = info.displayName.removeSuffix(".disabled")
+                            val isGlobal = info.scope.equals("GLOBAL", ignoreCase = true)
+                            val scopeColor = if (isGlobal) VenomColors.CyanAccent else VenomColors.VioletAccent
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        scope.launch {
+                                            val txt = withContext(Dispatchers.IO) {
+                                                runCatching { File(info.path).readText(StandardCharsets.UTF_8) }.getOrDefault("")
+                                            }
+                                            editingPath = info.path
+                                            editingContent = txt
+                                        }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                                    .alpha(if (info.enabled) 1f else 0.62f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(scopeColor.copy(alpha = 0.13f))
+                                        .border(1.dp, scopeColor.copy(alpha = 0.25f), RoundedCornerShape(12.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        painter = painterResource(
+                                            id = if (isGlobal) R.drawable.ic_globe_web else R.drawable.ic_document
+                                        ),
+                                        contentDescription = null,
+                                        tint = scopeColor,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = cleanName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = VenomColors.TextPrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isGlobal) "Global" else "Project",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = scopeColor,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = if (info.enabled) "Active" else "Paused",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = if (info.enabled) VenomColors.EmeraldAccent else VenomColors.TextMuted
+                                        )
+                                    }
+                                }
+
+                                Switch(
+                                    checked = info.enabled,
+                                    onCheckedChange = { enable ->
+                                        scope.launch {
+                                            val ok = withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    val src = File(info.path)
+                                                    val targetName = if (enable) {
+                                                        src.name.removeSuffix(".disabled")
+                                                    } else {
+                                                        if (src.name.endsWith(".disabled")) src.name else "${src.name}.disabled"
+                                                    }
+                                                    val dst = File(src.parentFile, targetName)
+                                                    if (src.absolutePath != dst.absolutePath) {
+                                                        if (dst.exists()) dst.delete()
+                                                        src.renameTo(dst)
+                                                    } else true
+                                                }.getOrDefault(false)
+                                            }
+                                            if (ok) {
+                                                refreshTick++
+                                                onFeedback(if (enable) "Rule enabled." else "Rule paused.")
+                                            } else {
+                                                onFeedback("Could not update rule status.")
+                                            }
+                                        }
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = VenomColors.EmeraldAccent,
+                                        uncheckedThumbColor = VenomColors.TextSecondary,
+                                        uncheckedTrackColor = VenomColors.GlassFillStrong,
+                                        uncheckedBorderColor = VenomColors.GlassBorder
+                                    )
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(VenomColors.CrimsonAccent.copy(alpha = 0.10f))
+                                        .clickable { pendingDeletePath = info.path },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_trash),
+                                        contentDescription = "Delete rule",
+                                        tint = VenomColors.CrimsonAccent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+
+                            if (idx < filteredRules.lastIndex) {
+                                HorizontalDivider(
+                                    color = VenomColors.GlassBorderSubtle,
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
-    // Rule Editor Dialog
+    // Scrollable Rule Editor Dialog (fixed title & actions, scrollable editor body)
     editingPath?.let { targetPath ->
         val existsOnDisk = remember(targetPath) { File(targetPath).exists() }
         AlertDialog(
             onDismissRequest = { editingPath = null },
             containerColor = ClayColors.SurfaceWhite,
+            modifier = Modifier.imePadding(),
             title = {
                 Text(
                     text = File(targetPath).name.removeSuffix(".disabled"),
                     color = VenomColors.TextPrimary,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             },
             text = {
-                OutlinedTextField(
-                    value = editingContent,
-                    onValueChange = { editingContent = it },
-                    placeholder = {
-                        Text(
-                            text = "Write instructions for Antigravity...",
-                            color = VenomColors.TextMuted
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    OutlinedTextField(
+                        value = editingContent,
+                        onValueChange = { editingContent = it },
+                        placeholder = {
+                            Text(
+                                text = "Write instructions for Antigravity...",
+                                color = VenomColors.TextMuted
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 180.dp),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = ClayColors.SurfaceSoft,
+                            unfocusedContainerColor = ClayColors.SurfaceSoft,
+                            focusedTextColor = VenomColors.TextPrimary,
+                            unfocusedTextColor = VenomColors.TextPrimary,
+                            focusedBorderColor = VenomColors.CyanAccent,
+                            unfocusedBorderColor = VenomColors.GlassBorderSubtle,
+                            cursorColor = VenomColors.CyanAccent
                         )
-                    },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 300.dp),
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = ClayColors.SurfaceSoft,
-                        unfocusedContainerColor = ClayColors.SurfaceSoft,
-                        focusedTextColor = VenomColors.TextPrimary,
-                        unfocusedTextColor = VenomColors.TextPrimary,
-                        focusedBorderColor = VenomColors.CyanAccent,
-                        unfocusedBorderColor = VenomColors.GlassBorderSubtle,
-                        cursorColor = VenomColors.CyanAccent
                     )
-                )
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -312,7 +477,7 @@ fun AgyRulesManagerScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (active) ClayColors.SurfaceWhite else androidx.compose.ui.graphics.Color.Transparent)
+                                    .background(if (active) ClayColors.SurfaceWhite else Color.Transparent)
                                     .clickable { isGlobal = globalOpt }
                                     .padding(vertical = 8.dp),
                                 contentAlignment = Alignment.Center
@@ -330,7 +495,7 @@ fun AgyRulesManagerScreen(
                         value = newName,
                         onValueChange = { newName = it },
                         singleLine = true,
-                        label = { Text("Filename", color = VenomColors.TextSecondary) },
+                        label = { Text("Rule name", color = VenomColors.TextSecondary) },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(

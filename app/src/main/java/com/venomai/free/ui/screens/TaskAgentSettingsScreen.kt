@@ -171,101 +171,38 @@ fun TaskAgentSettingsScreen(
         ) {
             when (activePage) {
                 TaskSettingsPage.HUB -> {
-                    // Ultra-clean core 5-item Antigravity Menu (zero Studio Bento bloat, zero Logs/Terminal/Update clutter)
-                    val coreMenuItems = listOf(
-                        TaskSettingsPage.AGY_ENGINE,
-                        TaskSettingsPage.AGY_QUOTA,
-                        TaskSettingsPage.APPEARANCE,
-                        TaskSettingsPage.SAFETY,
-                        TaskSettingsPage.RULES_MANAGER
-                    )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(ClayColors.SurfaceWhite)
-                            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(22.dp))
-                    ) {
-                        val cachedProfile by com.venomai.free.taskagent.AgyReferencePreferences.profileFlow.collectAsState()
-                        val effectiveProfile = remember(agy.accountEmail, agy.accountName, agy.accountPictureUrl, agy.accountPlan, cachedProfile) {
-                            resolveEffectiveAgyProfile(agy.accountEmail, agy.accountName, agy.accountPictureUrl, agy.accountPlan, cachedProfile)
-                        }
-                        coreMenuItems.forEachIndexed { idx, page ->
-                            val subtitleText = when (page) {
-                                TaskSettingsPage.AGY_ENGINE -> effectiveProfile.email.ifBlank {
-                                    effectiveProfile.bestDisplayName.ifBlank {
-                                        if (agy.authenticated) "Signed in" else "Sign in with Google"
-                                    }
-                                }
-                                else -> page.subtitle
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        if (page == TaskSettingsPage.AGY_QUOTA) {
-                                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
-                                        }
-                                        activePage = page
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                val (iconRes, iconAccent, tintIcon) = studioPageVisual(page)
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(iconAccent.copy(alpha = 0.14f))
-                                        .border(1.dp, iconAccent.copy(alpha = 0.30f), RoundedCornerShape(12.dp)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        painter = painterResource(id = iconRes),
-                                        contentDescription = null,
-                                        tint = if (tintIcon) iconAccent else Color.Unspecified,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        text = page.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = VenomColors.TextPrimary,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = subtitleText,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = VenomColors.TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_arc_chevron_right),
-                                    contentDescription = null,
-                                    tint = VenomColors.TextMuted,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                            if (idx < coreMenuItems.lastIndex) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp)
-                                        .height(1.dp)
-                                        .background(VenomColors.GlassBorderSubtle)
-                                )
-                            }
-                        }
+                    val cachedProfile by com.venomai.free.taskagent.AgyReferencePreferences.profileFlow.collectAsState()
+                    val colorScheme by com.venomai.free.taskagent.AgyReferencePreferences.colorSchemeFlow.collectAsState()
+                    val toolPerm by com.venomai.free.taskagent.AgyReferencePreferences.toolPermissionFlow.collectAsState()
+                    val effectiveProfile = remember(agy.accountEmail, agy.accountName, agy.accountPictureUrl, agy.accountPlan, cachedProfile) {
+                        resolveEffectiveAgyProfile(agy.accountEmail, agy.accountName, agy.accountPictureUrl, agy.accountPlan, cachedProfile)
                     }
+                    val activeModelShort = remember(cfg.primaryModel) {
+                        cfg.primaryModel.trim().takeIf { it.isNotBlank() }?.let { shortAgyModelName(it) }.orEmpty()
+                    }
+                    val isFullAccess = cfg.agyMode.equals("full-access", ignoreCase = true) || cfg.agyMode.equals("auto", ignoreCase = true)
+                    val permLabel = when {
+                        isFullAccess -> "Full"
+                        toolPerm == com.venomai.free.taskagent.AgyToolPermission.STRICT -> "Ask"
+                        else -> "Sandbox"
+                    }
+                    AgyPremiumMenuHub(
+                        profile = effectiveProfile,
+                        authenticated = agy.authenticated,
+                        bridgeOnline = agy.bridgeOnline,
+                        activeModelShort = activeModelShort,
+                        runningSessionCount = taskState.runningSessionIds.size,
+                        currentSchemeLabel = colorScheme.label,
+                        currentPermLabel = permLabel,
+                        onOpenAccount = { activePage = TaskSettingsPage.AGY_ENGINE },
+                        onOpenUsage = {
+                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+                            activePage = TaskSettingsPage.AGY_QUOTA
+                        },
+                        onOpenAppearance = { activePage = TaskSettingsPage.APPEARANCE },
+                        onOpenPermissions = { activePage = TaskSettingsPage.SAFETY },
+                        onOpenRules = { activePage = TaskSettingsPage.RULES_MANAGER }
+                    )
                 }
 
                 TaskSettingsPage.AGY_ENGINE -> AntigravityEngineAuthPage(
@@ -282,10 +219,14 @@ fun TaskAgentSettingsScreen(
 
                 TaskSettingsPage.AGY_QUOTA -> AgyUsageReferenceScreen(
                     taskState = taskState,
-                    onFeedback = onFeedback
+                    onFeedback = onFeedback,
+                    onRefresh = {
+                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+                        onFeedback("Refreshing usage limits...")
+                    }
                 )
 
-                TaskSettingsPage.APPEARANCE -> AgyAppearanceReferenceScreen(
+                TaskSettingsPage.APPEARANCE -> AgyPremiumAppearanceScreen(
                     onFeedback = onFeedback
                 )
 
@@ -328,7 +269,7 @@ fun TaskAgentSettingsScreen(
                     onFeedback = onFeedback
                 )
 
-                TaskSettingsPage.SAFETY -> SafetyRulesSection(
+                TaskSettingsPage.SAFETY -> AgyPremiumPermissionsScreen(
                     cfg = cfg,
                     onUpdateConfig = onUpdateConfig
                 )

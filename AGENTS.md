@@ -20,6 +20,12 @@
 >    - Never force-push `main`.
 >    - Keep `VenomViewModel.kt` strictly under `4,000` lines.
 
+> **7-Screen Premium Material 3 Glass UI Upgrade + Image Details Scrolling Fix (`feat/agy-reference-ui-redesign`)**
+> - **Image Details Bottom Sheet Fix (`TaskMediaModals.kt`):** Fixed header row (`Details` + circular `ic_close`) moved outside the scroll container, drag handle + hairline divider, constrained sheet height (`heightIn(max = 80% screenHeight)`), real `navigationBarsPadding()` + `rememberRealSystemBarInsets()` bottom clearance (`+ 16.dp`), and GCD-computed `Aspect Ratio` alongside `Prompt`, `Mode`, `Model`, `Resolution`, `File Size`, `Date`, `Format`, `File name`, `Engine`, `Effort`, and `Location`.
+> - **7-Screen Glass UI Upgrade (`AgyPremiumGlassComponents.kt`, `AgyReferenceScreens.kt`, `AgyRulesManagerScreen.kt`, `TaskAgentSettingsScreen.kt`):**
+>   - Shared live `System | Light | Dark` glass card (`AgyGlassCard`), section header (`AgyGlassSectionHeader`), and vector-only empty state (`AgyGlassEmptyState`).
+>   - **Main Menu (`AgyPremiumMenuHub`)**, **Account Profile (`AgyAccountProfileCard`)**, **Usage (`AgyUsageReferenceScreen` animated circular rings + honest `"Quota unavailable"` state + refresh CTA + real Google Manage/Upgrade link)**, **Appearance (`AgyPremiumAppearanceScreen` mini live `System | Light | Dark` preview cards)**, **Permissions (`AgyPremiumPermissionsScreen` status banner + 2-way `settings.json` sync + Full Access warning toggle + safety guards)**, **Rules (`AgyRulesManagerScreen` search bar + total/active/paused counts + `.md`/`.md.disabled` Enable/Disable toggle + scrollable editor + empty state)**, and constrained heights across `AgyTurnActivitySheet`, `AgyProjectPickerBottomSheet`, `AgyShieldPermissionDialog`, and Model Picker sheet.
+
 > **Edit Image (AI) Bottom Composer Insets & Circular Send Fix (`feat/agy-reference-ui-redesign`)**
 > - **Edge-to-Edge Dialog Insets + Multi-Line Composer (`ImageStudioToolOverlays.kt`):** Enforced `WindowCompat.setDecorFitsSystemWindows(window, false)` on the `DialogWindowProvider` window with real `WindowInsets` (`statusBars`, `navigationBars`, `tappableElement`, `ime`) + `ViewCompat`/Activity decorView root-inset fallback (`bottom = maxOf(ime, nav) + 12.dp`). Upgraded `"Describe general edits..."` to auto-expanding `maxLines = 4` styled with live `UiDesignTheme` / `VenomColors` tokens, and replaced the text `"Send"` button with a compact `46.dp` circular icon-only `ic_arrow_up_send` button featuring a loading spinner + double-tap lock (`isSending`).
 

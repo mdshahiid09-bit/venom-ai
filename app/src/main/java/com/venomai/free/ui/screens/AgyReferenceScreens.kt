@@ -2,6 +2,9 @@ package com.venomai.free.ui.screens
 
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -15,14 +18,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -51,6 +58,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -296,7 +304,8 @@ fun AgyMinimalScreenHeader(
 @Composable
 fun AgyUsageReferenceScreen(
     taskState: TaskAgentUiState,
-    onFeedback: (String) -> Unit
+    onFeedback: (String) -> Unit,
+    onRefresh: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val agy = taskState.agyBridgeStatus
@@ -317,14 +326,10 @@ fun AgyUsageReferenceScreen(
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // Real Account / Plan Card
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(ClayColors.SurfaceWhite)
-                .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(22.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        AgyGlassCard(
+            cornerRadius = 24.dp,
+            borderColor = if (agy.authenticated) VenomColors.EmeraldAccent.copy(alpha = 0.28f) else VenomColors.GlassBorderSubtle,
+            contentPadding = 16.dp
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AgyProfileAvatar(
@@ -332,9 +337,9 @@ fun AgyUsageReferenceScreen(
                     displayName = profile.bestDisplayName,
                     email = profile.email,
                     authenticated = agy.authenticated,
-                    size = 44.dp
+                    size = 48.dp
                 )
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = profile.bestDisplayName.ifBlank {
                             if (agy.authenticated) "Signed in" else "Not signed in"
@@ -359,15 +364,9 @@ fun AgyUsageReferenceScreen(
                     )
                 }
                 if (profile.plan.isNotBlank()) {
-                    Text(
+                    AgyMiniMetaChip(
                         text = profile.plan,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = VenomColors.EmeraldAccent,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(VenomColors.EmeraldAccent.copy(alpha = 0.14f))
-                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                        accent = VenomColors.EmeraldAccent
                     )
                 }
             }
@@ -384,12 +383,23 @@ fun AgyUsageReferenceScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "Upgrade / Manage subscription",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = VenomColors.CyanAccent,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_external_link),
+                        contentDescription = null,
+                        tint = VenomColors.CyanAccent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "Upgrade / Manage subscription",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.CyanAccent,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
                 Icon(
                     painter = painterResource(id = R.drawable.ic_arc_chevron_right),
                     contentDescription = null,
@@ -399,49 +409,24 @@ fun AgyUsageReferenceScreen(
             }
         }
 
-        // Gemini Models Circular Quota Rings Card (or honest "Quota unavailable")
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(ClayColors.SurfaceWhite)
-                .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(22.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Text(
-                text = "Gemini Models",
-                style = MaterialTheme.typography.titleSmall,
-                color = VenomColors.TextPrimary,
-                fontWeight = FontWeight.SemiBold
+        // Gemini Models Circular Quota Rings Card (or honest "Quota unavailable" Empty State)
+        AgyGlassSectionHeader(
+            title = "Gemini Models",
+            trailingText = if (weeklyRing != null || fiveHourRing != null) "Live quota" else "Unavailable"
+        )
+        if (weeklyRing == null && fiveHourRing == null) {
+            AgyGlassEmptyState(
+                iconRes = R.drawable.ic_bolt,
+                title = "Quota unavailable",
+                subtitle = if (!agy.bridgeOnline) "Engine offline. Connect and refresh to load live limits."
+                else if (!agy.authenticated) "Sign in with Google to view live usage limits."
+                else "Antigravity CLI did not report numeric limits. Tap refresh to retry.",
+                accent = VenomColors.AmberAccent,
+                actionLabel = if (onRefresh != null) "Refresh Limits" else null,
+                onAction = onRefresh
             )
-            if (weeklyRing == null && fiveHourRing == null) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(ClayColors.SurfaceSoft)
-                        .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 16.dp, vertical = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "Quota unavailable",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = VenomColors.TextPrimary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = if (!agy.bridgeOnline) "Engine offline. Tap refresh once connected."
-                        else if (!agy.authenticated) "Sign in to view live usage limits."
-                        else "Antigravity CLI did not report numeric limits. Tap refresh to retry.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VenomColors.TextSecondary,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            } else {
+        } else {
+            AgyGlassCard(cornerRadius = 24.dp, contentPadding = 16.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -455,7 +440,7 @@ fun AgyUsageReferenceScreen(
                     QuotaCircularRingCard(
                         title = "Five Hour Limit Remaining",
                         data = fiveHourRing,
-                        accent = VenomColors.EmeraldAccent,
+                        accent = VenomColors.CyanAccent,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -479,6 +464,11 @@ private fun QuotaCircularRingCard(
         pct <= 35 -> VenomColors.AmberAccent
         else -> accent
     }
+    val animatedSweep by animateFloatAsState(
+        targetValue = if (pct != null) 360f * (pct / 100f) else 0f,
+        animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing),
+        label = "quotaRingSweep"
+    )
 
     Column(
         modifier = modifier
@@ -489,9 +479,9 @@ private fun QuotaCircularRingCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(modifier = Modifier.size(86.dp), contentAlignment = Alignment.Center) {
-            Canvas(modifier = Modifier.size(82.dp)) {
-                val strokeWidth = 8.dp.toPx()
+        Box(modifier = Modifier.size(90.dp), contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.size(86.dp)) {
+                val strokeWidth = 8.5.dp.toPx()
                 val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
                 val topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
                 drawArc(
@@ -507,7 +497,7 @@ private fun QuotaCircularRingCard(
                     drawArc(
                         color = ringColor,
                         startAngle = -90f,
-                        sweepAngle = 360f * (pct / 100f),
+                        sweepAngle = animatedSweep,
                         useCenter = false,
                         topLeft = topLeft,
                         size = arcSize,
@@ -517,7 +507,7 @@ private fun QuotaCircularRingCard(
             }
             Text(
                 text = if (pct != null) "$pct%" else "—",
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 19.sp),
                 color = if (pct != null) VenomColors.TextPrimary else VenomColors.TextMuted,
                 fontWeight = FontWeight.Bold
             )
@@ -643,105 +633,117 @@ fun AgyAccountProfileCard(
         else -> "OFFLINE"
     }
 
+    val badgeColor = when {
+        authenticated -> VenomColors.EmeraldAccent
+        bridgeOnline -> VenomColors.AmberAccent
+        else -> VenomColors.TextMuted
+    }
+
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(ClayColors.SurfaceWhite)
-            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(22.dp))
-            .padding(16.dp),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        AgyGlassCard(
+            cornerRadius = 24.dp,
+            borderColor = if (authenticated) VenomColors.CyanAccent.copy(alpha = 0.30f) else VenomColors.GlassBorderSubtle,
+            contentPadding = 18.dp
         ) {
-            AgyProfileAvatar(
-                pictureUrl = profile.pictureUrl,
-                displayName = profile.bestDisplayName,
-                email = profile.email,
-                authenticated = authenticated,
-                size = 50.dp
-            )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = displayTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = VenomColors.TextPrimary,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitleText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = VenomColors.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Text(
-                text = statusBadge,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = when {
-                    authenticated -> VenomColors.EmeraldAccent
-                    bridgeOnline -> VenomColors.AmberAccent
-                    else -> VenomColors.TextMuted
-                },
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(
-                        when {
-                            authenticated -> VenomColors.EmeraldAccent.copy(alpha = 0.14f)
-                            bridgeOnline -> VenomColors.AmberAccent.copy(alpha = 0.14f)
-                            else -> ClayColors.SurfaceSoft
-                        }
-                    )
-                    .padding(horizontal = 9.dp, vertical = 4.dp)
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(VenomColors.CyanAccent.copy(alpha = 0.14f))
-                    .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-                    .clickable(onClick = onSignInOrSwitch)
-                    .padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = if (authenticated) "Switch Account" else "Sign in with Google",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = VenomColors.CyanAccent,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
+                AgyProfileAvatar(
+                    pictureUrl = profile.pictureUrl,
+                    displayName = profile.bestDisplayName,
+                    email = profile.email,
+                    authenticated = authenticated,
+                    size = 68.dp
                 )
-            }
-            if (authenticated) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(VenomColors.CrimsonAccent.copy(alpha = 0.12f))
-                        .border(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                        .clickable(onClick = onSignOut)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.Center
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Text(
-                        text = "Sign Out",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = VenomColors.CrimsonAccent,
+                        text = displayTitle,
+                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
+                        color = VenomColors.TextPrimary,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Text(
+                        text = subtitleText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VenomColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AgyMiniMetaChip(text = statusBadge, accent = badgeColor)
+                    if (cliVersion.isNotBlank()) {
+                        AgyMiniMetaChip(text = "CLI $cliVersion", accent = VenomColors.CyanAccent)
+                    }
+                }
+            }
+
+            HorizontalDivider(color = VenomColors.GlassBorderSubtle)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(VenomColors.CyanAccent.copy(alpha = 0.14f))
+                        .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.42f), RoundedCornerShape(14.dp))
+                        .clickable(onClick = onSignInOrSwitch)
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_google_logo),
+                            contentDescription = null,
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (authenticated) "Switch Account" else "Sign in with Google",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = VenomColors.CyanAccent,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+                if (authenticated) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(VenomColors.CrimsonAccent.copy(alpha = 0.12f))
+                            .border(1.dp, VenomColors.CrimsonAccent.copy(alpha = 0.36f), RoundedCornerShape(14.dp))
+                            .clickable(onClick = onSignOut)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Sign Out",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = VenomColors.CrimsonAccent,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -764,6 +766,7 @@ fun AgyProjectPickerBottomSheet(
     var newProjectName by remember { mutableStateOf("") }
     var showCreate by remember { mutableStateOf(false) }
 
+    val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.80f).dp
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = ClayColors.SurfaceWhite,
@@ -772,7 +775,9 @@ fun AgyProjectPickerBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(max = maxSheetHeight)
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 18.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -923,13 +928,16 @@ fun AgyShieldPermissionDialog(
     onOpenAllPermissions: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val maxDialogHeight = (LocalConfiguration.current.screenHeightDp * 0.80f).dp
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(max = maxDialogHeight)
                 .clip(RoundedCornerShape(24.dp))
                 .background(ClayColors.SurfaceWhite)
                 .border(1.dp, VenomColors.GlassBorder, RoundedCornerShape(24.dp))
+                .verticalScroll(rememberScrollState())
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {

@@ -65,6 +65,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -603,6 +604,7 @@ fun AgyTurnActivitySheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val clipboard = LocalClipboardManager.current
+    val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.80f).dp
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -613,9 +615,9 @@ fun AgyTurnActivitySheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 320.dp, max = 640.dp)
+                .heightIn(min = 260.dp, max = maxSheetHeight)
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -635,9 +637,13 @@ fun AgyTurnActivitySheet(
             }
             HorizontalDivider(color = VenomColors.GlassBorderSubtle)
             if (steps.isEmpty()) {
-                Box(modifier = Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                    Text("No live tool activity recorded for this turn.", style = MaterialTheme.typography.bodySmall, color = VenomColors.TextMuted)
-                }
+                AgyGlassEmptyState(
+                    iconRes = R.drawable.ic_history,
+                    title = "No activity yet",
+                    subtitle = "Live tool steps and reasoning events will appear here during a turn.",
+                    accent = VenomColors.CyanAccent,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp)
+                )
             } else {
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(),

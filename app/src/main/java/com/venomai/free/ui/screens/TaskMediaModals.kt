@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -77,6 +78,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -1371,12 +1373,24 @@ fun TaskArtifactInfoDialog(
     val sheetBorder = if (isDark) Color(0x1EFFFFFF) else VenomColors.GlassBorderSubtle
     val titleColor = if (isDark) Color(0xEBFFFFFF) else VenomColors.TextPrimary
     val closeBg = if (isDark) Color(0x14FFFFFF) else ClayColors.SurfaceSoft
+    val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.80f).dp
+    val aspectRatioText = remember(resolvedDims) {
+        if (resolvedDims != null && resolvedDims.first > 0 && resolvedDims.second > 0) {
+            fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
+            val d = gcd(resolvedDims.first, resolvedDims.second)
+            val rw = resolvedDims.first / d
+            val rh = resolvedDims.second / d
+            if (rw <= 32 && rh <= 32) "$rw:$rh"
+            else String.format(Locale.US, "%.2f:1", resolvedDims.first.toFloat() / resolvedDims.second.toFloat())
+        } else null
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         ConfigureEdgeToEdgeDialogWindow(isDarkIcons = !isDark)
+        val (_, bottomInsetDp) = rememberRealSystemBarInsets()
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1387,22 +1401,33 @@ fun TaskArtifactInfoDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .heightIn(max = maxSheetHeight)
+                    .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                     .background(sheetBg)
-                    .border(1.dp, sheetBorder, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .border(1.dp, sheetBorder, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                     .clickable(enabled = false) {}
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(top = 12.dp)
             ) {
+                // Drag handle
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(bottom = 10.dp)
+                        .size(width = 38.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(if (isDark) Color(0x33FFFFFF) else VenomColors.GlassBorderSubtle)
+                )
+
+                // Fixed Header Row (OUTSIDE scrollable body)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = "Details",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
                         color = titleColor,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f)
@@ -1424,36 +1449,63 @@ fun TaskArtifactInfoDialog(
                     }
                 }
 
-                SelectionContainer {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (!artifact.promptUsed.isNullOrBlank()) {
-                            InfoSheetSection(label = "Prompt", value = artifact.promptUsed)
-                        }
-                        InfoSheetSection(label = "File name", value = artifact.displayName)
-                        InfoSheetSection(label = "Format", value = ext)
-                        if (resolvedDims != null) {
-                            InfoSheetSection(label = "Resolution", value = "${resolvedDims.first} × ${resolvedDims.second} px")
-                        }
-                        if (artifact.sizeBytes > 0L) {
-                            InfoSheetSection(label = "Size", value = TerminalFormatters.formatBytes(artifact.sizeBytes))
-                        }
-                        if (createdStr != null) {
-                            InfoSheetSection(label = "Created", value = createdStr)
-                        }
-                        if (artifact.localPath.isNotBlank()) {
-                            InfoSheetSection(label = "Location", value = artifact.localPath, mono = true)
-                        }
-                        if (!engineLabel.isNullOrBlank()) {
-                            InfoSheetSection(label = "Engine", value = engineLabel)
-                        }
-                        if (!modelLabel.isNullOrBlank()) {
-                            InfoSheetSection(label = "Model", value = modelLabel, mono = true)
-                        }
-                        if (!effortLabel.isNullOrBlank()) {
-                            InfoSheetSection(label = "Effort", value = effortLabel)
-                        }
-                        if (!modeLabel.isNullOrBlank()) {
-                            InfoSheetSection(label = "Mode", value = modeLabel)
+                // Hairline divider separating fixed header from scroll body
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(sheetBorder)
+                )
+
+                // Scrollable Body inside constrained height
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(
+                            start = 20.dp,
+                            end = 20.dp,
+                            top = 14.dp,
+                            bottom = maxOf(bottomInsetDp, 0.dp) + 16.dp
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SelectionContainer {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (!artifact.promptUsed.isNullOrBlank()) {
+                                InfoSheetSection(label = "Prompt", value = artifact.promptUsed)
+                            }
+                            if (!modeLabel.isNullOrBlank()) {
+                                InfoSheetSection(label = "Mode", value = modeLabel)
+                            }
+                            if (!modelLabel.isNullOrBlank()) {
+                                InfoSheetSection(label = "Model", value = modelLabel, mono = true)
+                            }
+                            if (!aspectRatioText.isNullOrBlank()) {
+                                InfoSheetSection(label = "Aspect Ratio", value = aspectRatioText)
+                            }
+                            if (resolvedDims != null) {
+                                InfoSheetSection(label = "Resolution", value = "${resolvedDims.first} × ${resolvedDims.second} px")
+                            }
+                            if (artifact.sizeBytes > 0L) {
+                                InfoSheetSection(label = "File Size", value = TerminalFormatters.formatBytes(artifact.sizeBytes))
+                            }
+                            if (createdStr != null) {
+                                InfoSheetSection(label = "Date", value = createdStr)
+                            }
+                            InfoSheetSection(label = "Format", value = ext)
+                            InfoSheetSection(label = "File name", value = artifact.displayName)
+                            if (!engineLabel.isNullOrBlank()) {
+                                InfoSheetSection(label = "Engine", value = engineLabel)
+                            }
+                            if (!effortLabel.isNullOrBlank()) {
+                                InfoSheetSection(label = "Effort", value = effortLabel)
+                            }
+                            if (artifact.localPath.isNotBlank()) {
+                                InfoSheetSection(label = "Location", value = artifact.localPath, mono = true)
+                            }
                         }
                     }
                 }
