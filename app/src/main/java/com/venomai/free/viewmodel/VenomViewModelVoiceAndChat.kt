@@ -712,7 +712,7 @@ internal fun VenomViewModel.buildTextChatSystemPrompt(historySnapshot: List<Stri
     )
     val prompt = if (current.girlfriendMode.enabled && current.girlfriendMode.naturalReactionsEnabled) {
         val antiRepeat = textChatVocalReactionTracker.buildAvoidRepeatDirective()
-        val gfTextAnchor = "\n\n[GF TEXT REACTION REMINDER]: Express 1-2 natural, mature vocal reactions matching mood (aww/oww/hayye/hmm-mm, oh yeah!/yayy!/wahh!/omg!, oho!/arre!/achha ji?, oh no/arre yaar/soft sigh, hmmm/accha/ruko na) in the selected language — never dry robotic text, never childish spam."
+        val gfTextAnchor = "\n\n[GF TEXT PARITY]: Follow the shared Girlfriend Mode personality core — warm, mature, emotionally intelligent, respectful of boundaries, ~70/30 natural Hinglish. No fake audio stage directions (*sighs*, *giggles*) and no forced 'hmm'/'aww' prefixes on ordinary or technical replies."
         basePrompt + gfTextAnchor + (if (!antiRepeat.isNullOrBlank()) "\n$antiRepeat" else "")
     } else {
         basePrompt

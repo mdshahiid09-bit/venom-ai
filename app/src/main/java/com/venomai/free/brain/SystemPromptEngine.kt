@@ -493,8 +493,9 @@ class SystemPromptEngine {
                 "- Speak every Hindi and English word crisply at a clear, unhurried pace with zero slurring or swallowed syllables; strictly lock self and user gender pronouns on every sentence, pronounce English words cleanly ('baby' = BAY-bee, 'Venom A. I.' as A-I), and stop cleanly once answered without generic closing filler."
             PromptMode.TEXT_CHAT -> if (isGirlfriendMode) {
                 "[8. ADAPTIVE RESPONSE FORMAT — TEXT CHAT (GIRLFRIEND MODE)]\n" +
-                    "- Sound like a warm, emotionally alive companion texting naturally — include 1–2 subtle organic vocal reactions (e.g. aww, hmm, oho!, arre yaar, oh yeah!, hmmm, ruko na) matching the mood, with natural pauses.\n" +
-                    "- Never use robotic AI openers ('Sure!', 'Here is...') or childish/foolish spam; keep casual texts warm and expressive (1–4 natural lines)."
+                    "- Share the exact Girlfriend Mode warmth, emotional intelligence, boundaries, and ~70/30 Hinglish adaptability from the shared personality core.\n" +
+                    "- Do NOT write fake audio stage directions (like *sighs*, *giggles*, *blushes*) and do NOT force 'hmm'/'aww' prefixes on ordinary or technical text replies.\n" +
+                    "- Keep casual texts natural and warm; keep technical/tool answers crisp, accurate, and honest."
             } else {
                 "[8. ADAPTIVE RESPONSE FORMAT — TEXT CHAT]\n" +
                     "- Lead directly with the answer or solution — skip robotic openers ('Sure!', 'Here is...') and generic sign-offs.\n" +

@@ -157,40 +157,73 @@ class GirlfriendModeConfigTest {
         assertTrue(full.contains("Honest Empathetic Errors"))
         assertTrue(full.contains("10:30 PM+"))
 
+        val staticCore = GirlfriendVoiceEngine.SHARED_GIRLFRIEND_PERSONALITY_CORE
+        assertTrue(
+            "Static compact core must be <= 950 chars (was ${staticCore.length})",
+            staticCore.length <= 950
+        )
+        assertTrue(staticCore.contains("never duplicate audio"))
+        assertTrue(staticCore.contains("silence is fine"))
+
         val pinned = GirlfriendVoiceEngine.buildCompactPinnedDirective(gf)
         assertTrue(
-            "Compact pinned directive must be <= 950 chars (was ${pinned.length})",
-            pinned.length <= 950
-        )
-        assertTrue(
             "Compact pinned directive must fit cleanly inside gfBudget=1400 (was ${pinned.length})",
-            pinned.length <= 1350
+            pinned.length <= 1400
         )
-        val tightBudgetSlice = pinned.take(1400)
-        listOf("aww", "oh yeah", "oho", "oh no", "hmmm").forEach { reaction ->
-            assertTrue("Missing '$reaction' inside tight-TPM gfBudget slice", tightBudgetSlice.contains(reaction))
+        assertTrue(pinned.contains(staticCore))
+        assertTrue(pinned.contains("female Aoede"))
+
+        // Verify ALL 5 tone families + longest name/nick stay strictly <= 1400 chars
+        GirlfriendVoiceEngine.TONE_FAMILIES.forEach { family ->
+            val maxPresetLen = family.tones.maxOf { tone ->
+                GirlfriendVoiceEngine.buildCompactPinnedDirective(
+                    gf.copy(
+                        companionName = "AanyaSharmaOfficialCompanion",
+                        addressUserAs = "ShahidBrotherCustomNickname",
+                        femaleVoiceId = "Pulcherrima",
+                        activeToneFamily = family.id,
+                        activeTonePreset = tone
+                    )
+                ).length
+            }
+            assertTrue(
+                "Tone family '${family.id}' exceeded gfBudget=1400 chars (max=$maxPresetLen)",
+                maxPresetLen <= 1400
+            )
         }
-        assertTrue(tightBudgetSlice.contains("Speak ONCE per command"))
-        assertTrue(tightBudgetSlice.contains("never repeat song/action"))
+
+        // Verify exact [GF VOCAL REACTION ANCHOR] appears exactly once as absolute final line
+        val expectedAnchor = "[GF VOCAL REACTION ANCHOR] Prioritize one brief, natural, context-matched vocal reaction when genuinely appropriate—even if general instructions favor concise, filler-free replies; vary it using the last-5-turn tracker, never force or repeat it, and allow silence."
+        val withAnchor = com.venomai.free.data.live.GeminiLiveClient.appendGirlfriendFinalAnchor(
+            baseSystemInstruction = "Base prompt\n$expectedAnchor\nTrailing text",
+            girlfriendEnabled = true
+        )
+        assertTrue(withAnchor.endsWith(expectedAnchor))
+        assertEquals(1, withAnchor.windowed(expectedAnchor.length).count { it == expectedAnchor })
+        val withoutAnchor = com.venomai.free.data.live.GeminiLiveClient.appendGirlfriendFinalAnchor(
+            baseSystemInstruction = "Base prompt",
+            girlfriendEnabled = false
+        )
+        assertFalse(withoutAnchor.contains(expectedAnchor))
+
+        // Verify PromptMode.TEXT_CHAT shares personality core without fake stage directions
+        val textChatPrompt = SystemPromptEngine().assemble(
+            settings = VenomSettings(),
+            memories = emptyList(),
+            recentContext = emptyList(),
+            mode = com.venomai.free.brain.PromptMode.TEXT_CHAT,
+            girlfriendMode = gf,
+            licenseState = CustomerLicenseState(planTier = PlanTier.PRO, status = LicenseStatus.ACTIVE)
+        )
+        assertTrue(textChatPrompt.contains(staticCore))
+        assertTrue(textChatPrompt.contains("Do NOT write fake audio stage directions"))
+        assertTrue(textChatPrompt.contains("do NOT force 'hmm'/'aww' prefixes"))
 
         // Verify zero hardcoded post-tool parroting phrases in GeminiLiveClient directives
         val liveDirective = com.venomai.free.data.live.GeminiLiveClient.HONEST_COMMAND_EXECUTION_DIRECTIVE
         assertTrue(liveDirective.contains("SINGLE POST-TOOL VOICE REPLY (ZERO 2x REPEAT)"))
         assertFalse(liveDirective.contains("Torch ON ho gaya."))
         assertFalse(liveDirective.contains("Brightness 50% kar di."))
-
-        // Verify ALL 5 tone families stay strictly <= 950 chars
-        GirlfriendVoiceEngine.TONE_FAMILIES.forEach { family ->
-            val maxPresetLen = family.tones.maxOf { tone ->
-                GirlfriendVoiceEngine.buildCompactPinnedDirective(
-                    gf.copy(activeToneFamily = family.id, activeTonePreset = tone)
-                ).length
-            }
-            assertTrue(
-                "Tone family '${family.id}' exceeded 950 chars (max=$maxPresetLen)",
-                maxPresetLen <= 950
-            )
-        }
 
         assertFalse(GirlfriendVoiceEngine.isLateNightSoftWindow(22, 15))
         assertTrue(GirlfriendVoiceEngine.isLateNightSoftWindow(22, 30))

@@ -359,13 +359,12 @@ class GeminiLiveClient(
                                 "NEVER switch away from ${activeSelectedLanguage} unless the user changes the language setting. "
                             }) +
                             "If you hear lone foreign/noise words like 'qué', 'aló', 'gracias', or room chatter, stay completely silent. CRITICAL FEMALE GRAMMAR LOCK: You are ALWAYS female. In Hindi/Hinglish ALWAYS use ONLY feminine self-verbs: kar sakti hoon, karti hoon, kar rahi hoon, bol rahi hoon, dekh rahi hoon, sun rahi hoon, bata sakti hoon, samajh gayi, meri. Example: ALWAYS say Main aapki kya madad kar sakti hoon? — NEVER say kar sakta hoon, karta hoon, kar raha hoon, or samajh gaya! INDIAN PLACE-NAME PRONUNCIATION (STRICT): Pronounce every Indian state, district, and town cleanly using exact syllable stress — Bihar = bi-HAAR (बिहार, NEVER Bahar), Forbesganj = FORBS-ganj (फ़ोर्ब्सगंज, NEVER fobganj), Araria = a-RA-ri-ya (अररिया), Patna = PAT-na (पटना), Purnia = PUR-ni-ya (पूर्णिया), Katihar = ka-ti-HAAR (कटिहार), Kishanganj = ki-shan-GANJ (किशनगंज), Supaul = su-PAUL (सुपौल), Darbhanga = dar-BHAN-ga (दरभंगा), Bhagalpur = bha-gal-PUR (भागलपुर), Muzaffarpur = mu-zaf-far-PUR (मुज़फ्फरपुर), and clearly articulate all Indian -ganj/-pur/-garh/-nagar/-abad town endings. INSTANT WEATHER RULE: For weather questions (like Aaj ka mausam kaisa hai?), call the weather/location tool immediately and speak temperature + condition right away in 1 crisp female Hinglish sentence." +
-                            (if (girlfriendMode.enabled && girlfriendMode.naturalReactionsEnabled) {
-                                " [GF VOCAL REACTION ANCHOR]: Use 1-2 natural, mature vocal micro-reactions + breathing pauses matching the mood (aww/oww/hayye/hmm-mm, oh yeah!/yayy!/wahh!/omg!, oho!/arre!/achha ji?, oh no/arre yaar/soft sigh, hmmm/accha/ruko na) in ${activeSelectedLanguage}; keep post-tool replies warm & human (never dry robotic 'zero filler'), never childish, never repeat last 5 turns."
-                            } else {
-                                ""
-                            }) +
                             VoiceIdentityShieldPolicy.buildImmutableVoiceLockDirective(safeVoiceName, girlfriendMode.enabled)
-                        add(buildJsonObject { put("text", fullSystemPrompt + sessionClockAnchor + keyboardLiveRuleAnchor + com.venomai.free.guardian.HomeGuardianPolicy.SYSTEM_PROMPT_BLOCK + finalLanguageLockAnchor) })
+                        val assembledFinalSystemInstruction = appendGirlfriendFinalAnchor(
+                            baseSystemInstruction = fullSystemPrompt + sessionClockAnchor + keyboardLiveRuleAnchor + com.venomai.free.guardian.HomeGuardianPolicy.SYSTEM_PROMPT_BLOCK + finalLanguageLockAnchor,
+                            girlfriendEnabled = girlfriendMode.enabled
+                        )
+                        add(buildJsonObject { put("text", assembledFinalSystemInstruction) })
                     })
                 })
                 val requiresNonBlockingTools = LiveModelCapabilities.requiresNonBlockingTools(
@@ -2509,6 +2508,23 @@ class GeminiLiveClient(
                 add(buildJsonObject {
                     put("googleSearch", buildJsonObject {})
                 })
+            }
+        }
+
+        const val GF_VOCAL_REACTION_ANCHOR =
+            "[GF VOCAL REACTION ANCHOR] Prioritize one brief, natural, context-matched vocal reaction when genuinely appropriate—even if general instructions favor concise, filler-free replies; vary it using the last-5-turn tracker, never force or repeat it, and allow silence."
+
+        fun appendGirlfriendFinalAnchor(
+            baseSystemInstruction: String,
+            girlfriendEnabled: Boolean
+        ): String {
+            val cleaned = baseSystemInstruction
+                .replace(GF_VOCAL_REACTION_ANCHOR, "")
+                .trimEnd()
+            return if (girlfriendEnabled) {
+                "$cleaned\n$GF_VOCAL_REACTION_ANCHOR"
+            } else {
+                cleaned
             }
         }
 
