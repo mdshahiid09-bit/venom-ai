@@ -34,15 +34,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -85,6 +92,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -97,7 +106,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import com.venomai.free.R
 import com.venomai.free.taskagent.AgyAuthCardPhase
 import com.venomai.free.taskagent.AgyAuthCardState
@@ -1043,18 +1054,80 @@ fun AgyDrawerOverlay(
         )
     ) {
         val view = LocalView.current
+        val hostContext = LocalContext.current
+        val density = LocalDensity.current
         val isDark = VenomColors.isDarkMode
         DisposableEffect(view, isDark) {
             val win = (view.parent as? DialogWindowProvider)?.window
             if (win != null) {
+                WindowCompat.setDecorFitsSystemWindows(win, false)
+                win.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+                win.setLayout(
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT
+                )
+                win.setGravity(android.view.Gravity.FILL)
+                @Suppress("DEPRECATION")
+                win.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
                 win.statusBarColor = android.graphics.Color.TRANSPARENT
                 win.navigationBarColor = android.graphics.Color.TRANSPARENT
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                    win.attributes = win.attributes.apply {
+                        layoutInDisplayCutoutMode =
+                            android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+                }
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    win.isNavigationBarContrastEnforced = false
+                    win.isStatusBarContrastEnforced = false
+                }
                 val ctrl = WindowCompat.getInsetsController(win, view)
                 ctrl.isAppearanceLightStatusBars = !isDark
                 ctrl.isAppearanceLightNavigationBars = !isDark
             }
             onDispose {}
         }
+
+        // Compute real dynamic system bar + display cutout + keyboard insets
+        // (protects against OEM Android Dialogs returning 0dp for Compose insets!)
+        val composeStatusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().value
+        val composeCutoutTop = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding().value
+        val composeNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().value
+        val composeTappableBottom = WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding().value
+        val composeImeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding().value
+
+        val dialogRootInsets = ViewCompat.getRootWindowInsets(view)
+        val activityRootInsets = (hostContext as? android.app.Activity)?.window?.decorView?.let {
+            ViewCompat.getRootWindowInsets(it)
+        }
+        val compatTopPx = maxOf(
+            dialogRootInsets?.getInsets(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout())?.top ?: 0,
+            activityRootInsets?.getInsets(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout())?.top ?: 0
+        )
+        val compatNavBottomPx = maxOf(
+            dialogRootInsets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0,
+            activityRootInsets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+        )
+        val compatGestureBottomPx = maxOf(
+            dialogRootInsets?.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())?.bottom ?: 0,
+            activityRootInsets?.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())?.bottom ?: 0
+        )
+        val compatImeBottomPx = maxOf(
+            dialogRootInsets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0,
+            activityRootInsets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+        )
+        val realTopInsetDp = com.venomai.free.taskagent.AgyDrawerLayoutHelper.computeEffectiveTopInsetDp(
+            composeStatusTopDp = composeStatusTop,
+            composeCutoutTopDp = composeCutoutTop,
+            compatRootTopDp = with(density) { compatTopPx.toDp().value }
+        ).dp
+        val realBottomInsetDp = com.venomai.free.taskagent.AgyDrawerLayoutHelper.computeEffectiveBottomInsetDp(
+            composeNavBottomDp = composeNavBottom,
+            composeTappableBottomDp = composeTappableBottom,
+            compatNavBottomDp = with(density) { compatNavBottomPx.toDp().value },
+            compatGestureBottomDp = with(density) { compatGestureBottomPx.toDp().value },
+            imeBottomDp = maxOf(composeImeBottom, with(density) { compatImeBottomPx.toDp().value })
+        ).dp
 
         Box(modifier = Modifier.fillMaxSize()) {
             AnimatedVisibility(
@@ -1075,29 +1148,12 @@ fun AgyDrawerOverlay(
                 enter = slideInHorizontally(initialOffsetX = { -it }, animationSpec = tween(240, easing = FastOutSlowInEasing)),
                 exit = slideOutHorizontally(targetOffsetX = { -it }, animationSpec = tween(200, easing = FastOutSlowInEasing))
             ) {
-                val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
-                val drawerWidth = (screenWidthDp * 0.86f).coerceAtMost(368.dp)
+                val screenWidthDp = LocalConfiguration.current.screenWidthDp
+                val drawerWidth = com.venomai.free.taskagent.AgyDrawerLayoutHelper.computeDrawerWidthDp(screenWidthDp).dp
                 var showSearchBar by remember { mutableStateOf(false) }
-                var showProfileSheet by remember { mutableStateOf(false) }
                 var showArchivedOnly by remember { mutableStateOf(false) }
                 var actionSheetSession by remember { mutableStateOf<AgySessionRecord?>(null) }
                 val authed = taskState.agyBridgeStatus.authenticated
-                val cachedProfile by com.venomai.free.taskagent.AgyReferencePreferences.profileFlow.collectAsState()
-                val profile = remember(
-                    taskState.agyBridgeStatus.accountEmail,
-                    taskState.agyBridgeStatus.accountName,
-                    taskState.agyBridgeStatus.accountPictureUrl,
-                    taskState.agyBridgeStatus.accountPlan,
-                    cachedProfile
-                ) {
-                    resolveEffectiveAgyProfile(
-                        liveEmail = taskState.agyBridgeStatus.accountEmail,
-                        liveName = taskState.agyBridgeStatus.accountName,
-                        livePictureUrl = taskState.agyBridgeStatus.accountPictureUrl,
-                        livePlan = taskState.agyBridgeStatus.accountPlan,
-                        cached = cachedProfile
-                    )
-                }
                 val archivedCount = remember(taskState.sessions) {
                     taskState.sessions.count { it.archived }
                 }
@@ -1118,7 +1174,7 @@ fun AgyDrawerOverlay(
                         .width(drawerWidth)
                         .background(VenomColors.MidnightSurface)
                         .border(1.dp, VenomColors.GlassBorderSubtle)
-                        .statusBarsPadding()
+                        .padding(top = realTopInsetDp, bottom = realBottomInsetDp)
                         .clickable(enabled = false) {}
                 ) {
                     // Top bar: Title left, Search + Close right
@@ -1252,7 +1308,7 @@ fun AgyDrawerOverlay(
                     // Scrollable Real Modules + Flat Recent Chats/Tasks (long-press opens action sheet, ZERO 3-dot icons)
                     LazyColumn(
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(1f, fill = true)
                             .fillMaxWidth(),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1374,14 +1430,12 @@ fun AgyDrawerOverlay(
                         }
                     }
 
-                    // Pinned Gemini-style bottom bar with proper navigationBarsPadding()
-                    // Settings gear (left) -> opens Settings; + New pill (right) -> creates & switches to fresh session
+                    // Pinned footer strictly inside visible screen bounds (above nav bar & keyboard)
                     HorizontalDivider(color = VenomColors.GlassBorderSubtle)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(VenomColors.MidnightSurface)
-                            .navigationBarsPadding()
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -1468,26 +1522,6 @@ fun AgyDrawerOverlay(
                         onDelete = {
                             actionSheetSession = null
                             onDeleteSession(target)
-                        }
-                    )
-                }
-
-                if (showProfileSheet) {
-                    com.venomai.free.taskagent.AgyAccountProfileSheet(
-                        profile = profile,
-                        authenticated = authed,
-                        agyOnline = agyOnline,
-                        onDismiss = { showProfileSheet = false },
-                        onManageSignIn = {
-                            onDismiss()
-                            onOpenAuthAction()
-                        },
-                        onRefreshStatus = {
-                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
-                        },
-                        onSignOut = {
-                            onDismiss()
-                            onSignOut()
                         }
                     )
                 }
