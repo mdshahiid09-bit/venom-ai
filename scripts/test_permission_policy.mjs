@@ -7,6 +7,7 @@
  * mid-session switch to `full_access` auto-resolving paused prompts!
  */
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -14,6 +15,8 @@ import { spawn } from "node:child_process";
 
 const PORT = 18944;
 const BASE = `http://127.0.0.1:${PORT}`;
+const TEST_TOKEN = crypto.randomBytes(32).toString("hex");
+const AUTH_HEADERS = { Authorization: `Bearer ${TEST_TOKEN}` };
 const TMP_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "venom-perm-test-"));
 const WORKSPACE = path.join(TMP_HOME, "ws");
 fs.mkdirSync(WORKSPACE, { recursive: true });
@@ -36,14 +39,14 @@ async function waitForPing(timeoutMs = 6000) {
 async function postJson(urlPath, body) {
   const res = await fetch(`${BASE}${urlPath}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
     body: JSON.stringify(body),
   });
   return { status: res.status, data: await res.json() };
 }
 
 async function getJson(urlPath) {
-  const res = await fetch(`${BASE}${urlPath}`);
+  const res = await fetch(`${BASE}${urlPath}`, { headers: { ...AUTH_HEADERS } });
   return { status: res.status, data: await res.json() };
 }
 
@@ -55,7 +58,7 @@ function readSettings() {
 async function callWait(sessionId, toolName, args, cwd = WORKSPACE) {
   const res = await fetch(`${BASE}/v1/approvals/wait`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
     body: JSON.stringify({ sessionId, toolCall: { name: toolName, args }, cwd }),
   });
   return res.json();
@@ -65,7 +68,7 @@ function startStreamSession(sessionId, approvalMode, onEvent) {
   const controller = new AbortController();
   const promise = fetch(`${BASE}/v1/chat/stream`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
     body: JSON.stringify({
       sessionId,
       approval_mode: approvalMode,
@@ -101,6 +104,8 @@ const child = spawn(process.execPath, [BRIDGE_PATH], {
     PORT: String(PORT),
     VENOM_AGY_PORT: String(PORT),
     VENOM_AGY_BRIDGE_PORT: String(PORT),
+    VENOM_BRIDGE_TOKEN: TEST_TOKEN,
+    VENOM_ALLOWED_ROOTS: WORKSPACE,
     VENOM_AGY_BIN: STUB_AGY,
   },
   stdio: ["ignore", "pipe", "pipe"],

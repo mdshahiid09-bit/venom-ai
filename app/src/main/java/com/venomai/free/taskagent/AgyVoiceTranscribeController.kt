@@ -319,8 +319,10 @@ class AgyVoiceTranscribeController(context: Context) {
             })
         }
         return runCatching {
+            val token = com.venomai.free.terminal.VenomBridgeService.authToken()
             val req = Request.Builder()
                 .url("$base/v1/chat/completions")
+                .apply { if (token.isNotBlank()) addHeader("Authorization", "Bearer $token") }
                 .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .addHeader("Accept", "application/json")
                 .build()

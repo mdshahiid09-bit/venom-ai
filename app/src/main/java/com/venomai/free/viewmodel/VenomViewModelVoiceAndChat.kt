@@ -2117,7 +2117,7 @@ internal fun VenomViewModel.previewVoiceImpl(voiceId: String, girlfriendPreview:
     recentPeakSpeechConfidence = 0f
     retryAttempts = 0
     retryJob?.cancel()
-    stopAudioAndService()
+    stopAudioAndService(resumeWakeWord = false)
     liveClient.disconnect()
 
     val previewSettings = current.settings.copy(voiceName = profile.id)
@@ -2166,12 +2166,7 @@ internal fun VenomViewModel.applyVoiceImpl(voiceId: String, testInLiveSession: B
     storage.saveSettings(updatedSettings)
     addLog("VOICE", "Selected voice: ${profile.displayName} (${profile.gender.label})")
 
-    val isLive = current.connectionState == LiveConnectionState.LISTENING ||
-        current.connectionState == LiveConnectionState.SPEAKING ||
-        current.connectionState == LiveConnectionState.THINKING ||
-        current.connectionState == LiveConnectionState.INTERRUPTED ||
-        current.connectionState == LiveConnectionState.CONNECTING ||
-        current.connectionState == LiveConnectionState.RECONNECTING
+    val isLive = isLiveSessionActiveOrConnecting(current.connectionState)
 
     if (isLive || testInLiveSession) {
         if (!updatedSettings.hasApiKey) {
@@ -2186,7 +2181,7 @@ internal fun VenomViewModel.applyVoiceImpl(voiceId: String, testInLiveSession: B
         userRequestedStop = false
         retryAttempts = 0
         retryJob?.cancel()
-        stopAudioAndService()
+        stopAudioAndService(resumeWakeWord = false)
         liveClient.disconnect()
         _uiState.update {
             it.copy(
@@ -2224,12 +2219,35 @@ internal fun VenomViewModel.handleVoiceIdentityResetRequestImpl(utterance: Strin
     reconnectLiveWithCurrentState("Voice Identity Shield re-anchor")
 }
 
+internal fun isLiveSessionActiveOrConnecting(state: LiveConnectionState): Boolean =
+    state == LiveConnectionState.CONNECTING ||
+        state == LiveConnectionState.RECONNECTING ||
+        state == LiveConnectionState.LISTENING ||
+        state == LiveConnectionState.SPEAKING ||
+        state == LiveConnectionState.THINKING ||
+        state == LiveConnectionState.INTERRUPTED
+
+internal fun VenomViewModel.startLiveAudioForSetup(currentSettings: VenomSettings) {
+    pauseWakeWordForLiveSession()
+    audioEngine.setMuted(_uiState.value.isMuted)
+    audioEngine.updateHybridVadConfig(currentSettings.vadSilenceMs)
+    audioEngine.setBargeInGateMode(currentSettings.bargeInGateMode)
+    audioEngine.start(
+        loudspeakerEnabled = currentSettings.loudspeakerEnabled,
+        micGainBoostEnabled = currentSettings.micGainBoostEnabled,
+        bargeInEnabled = currentSettings.bargeInEnabled,
+        antiSelfInterruptGuard = currentSettings.antiSelfInterruptGuardEnabled,
+        bargeInSensitivity = currentSettings.bargeInSensitivity,
+        bargeInCooldownMs = currentSettings.bargeInCooldownMs
+    )
+}
+
 internal fun VenomViewModel.reconnectLiveWithCurrentState(reason: String) {
     val current = _uiState.value
     if (!current.settings.hasApiKey || userRequestedStop) return
-    if (!isLiveSessionActive(current.connectionState) && current.connectionState != LiveConnectionState.CONNECTING) return
+    if (!isLiveSessionActiveOrConnecting(current.connectionState)) return
     addLog("LIVE", "Reconnecting session safely: $reason")
-    stopAudioAndService()
+    stopAudioAndService(resumeWakeWord = false)
     liveClient.disconnect()
     _uiState.update {
         it.copy(
@@ -2248,6 +2266,7 @@ internal fun VenomViewModel.connectLiveWithState(
     customInstructions: GlobalCustomInstructionsConfig = _uiState.value.customInstructions,
     girlfriendMode: GirlfriendModeConfig = _uiState.value.girlfriendMode
 ) {
+    pauseWakeWordForLiveSession()
     val current = _uiState.value
     val adminLiveOverride = if (com.venomai.free.auth.MasterAdminConfig.isVerifiedMasterAdmin(_authState.value.user)) {
         _adminLabConfig.value.customLiveModelOverride.trim()
@@ -2457,7 +2476,7 @@ internal fun VenomViewModel.confirmClearChatImpl() {
 }
 
 
-internal fun VenomViewModel.stopAudioAndService() {
+internal fun VenomViewModel.stopAudioAndService(resumeWakeWord: Boolean = true) {
     liveClient.isVideoStreamingAllowed = false
     latestCameraFrameJpeg = null
     if (_uiState.value.isLiveCameraEnabled) {
@@ -2465,6 +2484,10 @@ internal fun VenomViewModel.stopAudioAndService() {
     }
     playbackController.endSession()
     audioEngine.stop()
+    if (!resumeWakeWord) {
+        pauseWakeWordForLiveSession()
+        return
+    }
     val settings = _uiState.value.settings
     val shouldKeepWakeWordInApp = settings.wakeWordEnabled && !isClearingViewModel
     val shouldKeepBgWakeService = settings.wakeWordEnabled && settings.wakeWordBackgroundEnabled
@@ -3032,7 +3055,7 @@ internal fun VenomViewModel.resumeWakeWordIfEligible() {
     val state = _uiState.value
     if (isClearingViewModel) return
     if (!state.settings.wakeWordEnabled) return
-    if (isLiveSessionActive(state.connectionState)) return
+    if (isLiveSessionActiveOrConnecting(state.connectionState)) return
     if (!hasRecordAudioPermission()) return
     val dir = cachedVoskModelDir ?: return
 

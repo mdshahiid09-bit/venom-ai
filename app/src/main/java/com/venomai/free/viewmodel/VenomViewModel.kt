@@ -512,17 +512,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             val currentSettings = _uiState.value.settings
             pendingModelSwitchRollbackId = null
             playbackController.beginSession(sessionId)
-            audioEngine.setMuted(_uiState.value.isMuted)
-            audioEngine.updateHybridVadConfig(currentSettings.vadSilenceMs)
-            audioEngine.setBargeInGateMode(currentSettings.bargeInGateMode)
-            audioEngine.start(
-                loudspeakerEnabled = currentSettings.loudspeakerEnabled,
-                micGainBoostEnabled = currentSettings.micGainBoostEnabled,
-                bargeInEnabled = currentSettings.bargeInEnabled,
-                antiSelfInterruptGuard = currentSettings.antiSelfInterruptGuardEnabled,
-                bargeInSensitivity = currentSettings.bargeInSensitivity,
-                bargeInCooldownMs = currentSettings.bargeInCooldownMs
-            )
+            startLiveAudioForSetup(currentSettings)
             val activeModel = liveFallbackModelOverride ?: currentSettings.modelId
             LiveSessionService.start(appContext, isMuted = _uiState.value.isMuted, status = if (_uiState.value.isMuted) "Microphone muted" else "Listening on $activeModel")
             retryAttempts = 0
@@ -2342,10 +2332,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
         }
         storage.saveSettings(updated)
         val currentConn = _uiState.value.connectionState
-        val isLiveActive = currentConn == LiveConnectionState.LISTENING ||
-            currentConn == LiveConnectionState.SPEAKING ||
-            currentConn == LiveConnectionState.THINKING ||
-            currentConn == LiveConnectionState.INTERRUPTED
+        val isLiveActive = isLiveSessionActiveOrConnecting(currentConn)
         _uiState.update {
             it.copy(
                 settings = updated,
@@ -2360,7 +2347,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
             if (diffs.isNotEmpty()) {
                 pendingVoicePreviewPrompt = com.venomai.free.brain.LiveSettingsReactionEngine.buildInstantReactionPrompt(diffs.joinToString("; "))
             }
-            stopAudioAndService()
+            stopAudioAndService(resumeWakeWord = false)
             liveClient.disconnect()
             connectLiveWithState(settings = updated)
         } else if (diffs.isNotEmpty() && isLiveActive) {

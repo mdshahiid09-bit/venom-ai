@@ -1183,6 +1183,13 @@ class TaskProviderClient(context: Context) {
         return cleaned.ifBlank { com.venomai.free.terminal.VenomBridgeService.activeBaseUrl() }
     }
 
+    private fun bridgeRequest(url: String): Request.Builder {
+        val token = com.venomai.free.terminal.VenomBridgeService.authToken()
+        return Request.Builder().url(url).apply {
+            if (token.isNotBlank()) addHeader("Authorization", "Bearer $token")
+        }
+    }
+
     data class FileCodeDiffResult(
         val path: String,
         val content: String,
@@ -1196,8 +1203,7 @@ class TaskProviderClient(context: Context) {
         val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
             val payload = buildJsonObject { put("path", filePath) }
-            val req = Request.Builder()
-                .url("$base/v1/file/read")
+            val req = bridgeRequest("$base/v1/file/read")
                 .post(payload.toString().toRequestBody(jsonMedia))
                 .addHeader("Accept", "application/json")
                 .build()
@@ -1234,8 +1240,7 @@ class TaskProviderClient(context: Context) {
     suspend fun fetchAgyBridgeStatus(bridgeBaseUrl: String): AgyBridgeStatus = withContext(Dispatchers.IO) {
         val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
-            val req = Request.Builder()
-                .url("$base/v1/status")
+            val req = bridgeRequest("$base/v1/status")
                 .get()
                 .addHeader("Accept", "application/json")
                 .build()
@@ -1290,8 +1295,7 @@ class TaskProviderClient(context: Context) {
     suspend fun triggerAgyBridgeLogin(bridgeBaseUrl: String): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
         val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
-            val req = Request.Builder()
-                .url("$base/v1/auth/login")
+            val req = bridgeRequest("$base/v1/auth/login")
                 .post("{}".toRequestBody(jsonMedia))
                 .addHeader("Accept", "application/json")
                 .build()
@@ -1312,8 +1316,7 @@ class TaskProviderClient(context: Context) {
         if (cleanCode.isBlank()) return@withContext Result.failure(IllegalArgumentException("Auth code / token empty hai."))
         runCatching {
             val payload = buildJsonObject { put("code", cleanCode) }
-            val req = Request.Builder()
-                .url("$base/v1/auth/submit-code")
+            val req = bridgeRequest("$base/v1/auth/submit-code")
                 .post(payload.toString().toRequestBody(jsonMedia))
                 .addHeader("Accept", "application/json")
                 .build()
@@ -1338,8 +1341,7 @@ class TaskProviderClient(context: Context) {
     suspend fun fetchAgyExtensions(bridgeBaseUrl: String): Result<AgyExtensionsResult> = withContext(Dispatchers.IO) {
         val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
-            val req = Request.Builder()
-                .url("$base/v1/extensions")
+            val req = bridgeRequest("$base/v1/extensions")
                 .get()
                 .addHeader("Accept", "application/json")
                 .build()
@@ -1365,8 +1367,7 @@ class TaskProviderClient(context: Context) {
             val stopPayload = buildJsonObject {
                 if (!sessionId.isNullOrBlank()) put("sessionId", sessionId)
             }
-            val req = Request.Builder()
-                .url("$base/v1/chat/stop")
+            val req = bridgeRequest("$base/v1/chat/stop")
                 .post(stopPayload.toString().toRequestBody(jsonMedia))
                 .addHeader("Accept", "application/json")
                 .build()
@@ -1381,8 +1382,7 @@ class TaskProviderClient(context: Context) {
     suspend fun logoutAgyBridge(bridgeBaseUrl: String): Result<String> = withContext(Dispatchers.IO) {
         val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
-            val req = Request.Builder()
-                .url("$base/v1/auth/logout")
+            val req = bridgeRequest("$base/v1/auth/logout")
                 .post("{}".toRequestBody(jsonMedia))
                 .addHeader("Accept", "application/json")
                 .build()
@@ -1397,7 +1397,7 @@ class TaskProviderClient(context: Context) {
     suspend fun updateAgyCli(bridgeBaseUrl: String): Result<String> = withContext(Dispatchers.IO) {
         val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
-            val req = Request.Builder().url("$base/v1/cli/update").post("{}".toRequestBody(jsonMedia)).build()
+            val req = bridgeRequest("$base/v1/cli/update").post("{}".toRequestBody(jsonMedia)).build()
             httpClient.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
@@ -1409,7 +1409,7 @@ class TaskProviderClient(context: Context) {
     suspend fun cleanAgyConversations(bridgeBaseUrl: String): Result<String> = withContext(Dispatchers.IO) {
         val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
-            val req = Request.Builder().url("$base/v1/conversations/clean").post("{}".toRequestBody(jsonMedia)).build()
+            val req = bridgeRequest("$base/v1/conversations/clean").post("{}".toRequestBody(jsonMedia)).build()
             httpClient.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
@@ -1425,7 +1425,7 @@ class TaskProviderClient(context: Context) {
                 put("name", name.trim())
                 put("target", target.trim())
             }.toString()
-            val req = Request.Builder().url("$base/v1/mcp/add").post(payload.toRequestBody(jsonMedia)).build()
+            val req = bridgeRequest("$base/v1/mcp/add").post(payload.toRequestBody(jsonMedia)).build()
             httpClient.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
@@ -1438,7 +1438,7 @@ class TaskProviderClient(context: Context) {
         val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
             val payload = buildJsonObject { put("name", name.trim()) }.toString()
-            val req = Request.Builder().url("$base/v1/mcp/remove").post(payload.toRequestBody(jsonMedia)).build()
+            val req = bridgeRequest("$base/v1/mcp/remove").post(payload.toRequestBody(jsonMedia)).build()
             httpClient.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
@@ -1451,7 +1451,7 @@ class TaskProviderClient(context: Context) {
         val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
             val payload = buildJsonObject { put("name", name.trim()) }.toString()
-            val req = Request.Builder().url("$base/v1/plugin/install").post(payload.toRequestBody(jsonMedia)).build()
+            val req = bridgeRequest("$base/v1/plugin/install").post(payload.toRequestBody(jsonMedia)).build()
             httpClient.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
@@ -1464,7 +1464,7 @@ class TaskProviderClient(context: Context) {
         val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
             val payload = buildJsonObject { put("name", name.trim()) }.toString()
-            val req = Request.Builder().url("$base/v1/plugin/remove").post(payload.toRequestBody(jsonMedia)).build()
+            val req = bridgeRequest("$base/v1/plugin/remove").post(payload.toRequestBody(jsonMedia)).build()
             httpClient.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
@@ -1476,7 +1476,7 @@ class TaskProviderClient(context: Context) {
     suspend fun stopAgyPreviewServer(bridgeBaseUrl: String): Result<String> = withContext(Dispatchers.IO) {
         val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
-            val req = Request.Builder().url("$base/v1/preview/stop").post("{}".toRequestBody(jsonMedia)).build()
+            val req = bridgeRequest("$base/v1/preview/stop").post("{}".toRequestBody(jsonMedia)).build()
             httpClient.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
@@ -1489,7 +1489,7 @@ class TaskProviderClient(context: Context) {
         val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         runCatching {
             val payload = buildJsonObject { put("command", command.trim()) }.toString()
-            val req = Request.Builder().url("$base/v1/cli/exec").post(payload.toRequestBody(jsonMedia)).build()
+            val req = bridgeRequest("$base/v1/cli/exec").post(payload.toRequestBody(jsonMedia)).build()
             httpClient.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
@@ -1562,8 +1562,7 @@ class TaskProviderClient(context: Context) {
             .build()
 
         runCatching {
-            val req = Request.Builder()
-                .url("$base/v1/chat/stream")
+            val req = bridgeRequest("$base/v1/chat/stream")
                 .post(body.toString().toRequestBody(jsonMedia))
                 .addHeader("Accept", "application/x-ndjson")
                 .build()
@@ -1572,8 +1571,7 @@ class TaskProviderClient(context: Context) {
                 if (resp.code == 404) {
                     // Graceful automatic fallback for older running bridge process without /v1/chat/stream
                     onLiveStep(LiveWorkStep(icon = "think", title = "Running Antigravity CLI (${modelId.ifBlank { "default" }})...", detail = "mode=$mode"))
-                    val fallbackReq = Request.Builder()
-                        .url("$base/v1/chat/completions")
+                    val fallbackReq = bridgeRequest("$base/v1/chat/completions")
                         .post(body.toString().toRequestBody(jsonMedia))
                         .addHeader("Accept", "application/json")
                         .build()
@@ -1777,8 +1775,7 @@ class TaskProviderClient(context: Context) {
             .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
             .build()
         return runCatching {
-            val req = Request.Builder()
-                .url("$base/v1/chat/completions")
+            val req = bridgeRequest("$base/v1/chat/completions")
                 .post(body.toString().toRequestBody(jsonMedia))
                 .addHeader("Accept", "application/json")
                 .build()

@@ -17,6 +17,7 @@
  *   node "/storage/emulated/0/Venom Ai/venom-ai/scripts/venom_agy_bridge.mjs"
  */
 
+import crypto from "node:crypto";
 import http from "node:http";
 import https from "node:https";
 import os from "node:os";
@@ -30,6 +31,63 @@ const cliPortIdx = process.argv.indexOf("--port");
 const cliPort = cliPortIdx >= 0 && process.argv[cliPortIdx + 1] ? Number(process.argv[cliPortIdx + 1]) : 0;
 const PORT = Number(cliPort || process.env.VENOM_AGY_PORT || 8787);
 const HOST = "127.0.0.1";
+const BRIDGE_TOKEN = (process.env.VENOM_BRIDGE_TOKEN || "").trim() || crypto.randomBytes(32).toString("hex");
+const DEFAULT_ALLOWED_ROOTS = ["/venom_files", "/storage/emulated/0"];
+const DENIED_PATH_SEGMENTS = new Set([".gemini", ".local", ".config", ".agy", ".antigravity", ".ssh", "agy_auth_vault"]);
+
+function isAuthorizedRequest(req) {
+  const auth = String(req?.headers?.authorization || "").trim();
+  if (!auth.toLowerCase().startsWith("bearer ")) return false;
+  const provided = auth.slice(7).trim();
+  if (!provided || provided.length !== BRIDGE_TOKEN.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(provided, "utf8"), Buffer.from(BRIDGE_TOKEN, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+function getAllowedRoots() {
+  const roots = new Set(DEFAULT_ALLOWED_ROOTS);
+  const envRoots = String(process.env.VENOM_ALLOWED_ROOTS || "").trim();
+  if (envRoots) {
+    for (const r of envRoots.split(path.delimiter)) {
+      const trimmed = r.trim();
+      if (trimmed) roots.add(path.resolve(trimmed));
+    }
+  }
+  const resolved = [];
+  for (const r of roots) {
+    try {
+      resolved.push(fs.existsSync(r) ? fs.realpathSync(r) : path.resolve(r));
+    } catch {
+      resolved.push(path.resolve(r));
+    }
+  }
+  return resolved;
+}
+
+function isPathAllowedForReadOrPreview(rawPath) {
+  if (!rawPath || typeof rawPath !== "string") return { ok: false, abs: "" };
+  const absInput = path.resolve(rawPath);
+  let realTarget = absInput;
+  try {
+    if (fs.existsSync(absInput)) {
+      realTarget = fs.realpathSync(absInput);
+    }
+  } catch {
+    return { ok: false, abs: absInput };
+  }
+  if (realTarget.split(path.sep).some((seg) => DENIED_PATH_SEGMENTS.has(seg))) {
+    return { ok: false, abs: realTarget };
+  }
+  const allowedRoots = getAllowedRoots();
+  const inside = allowedRoots.some(
+    (root) => realTarget === root || realTarget.startsWith(root.endsWith(path.sep) ? root : root + path.sep)
+  );
+  return { ok: inside, abs: realTarget };
+}
+
 const AGY_BIN = process.env.AGY_BIN || (
   fs.existsSync("/root/.local/bin/agy") ? "/root/.local/bin/agy" :
   fs.existsSync("/usr/local/bin/agy") ? "/usr/local/bin/agy" :
@@ -37,6 +95,7 @@ const AGY_BIN = process.env.AGY_BIN || (
 );
 const AGY_ENV = {
   ...process.env,
+  VENOM_BRIDGE_TOKEN: BRIDGE_TOKEN,
   NO_COLOR: "1",
   TERM: "dumb",
   BROWSER: "echo",
@@ -123,7 +182,6 @@ function startStaticPreviewServer(rootDir, entryFile = "index.html") {
       res.writeHead(200, {
         "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
         "Cache-Control": "no-store",
-        "Access-Control-Allow-Origin": "*",
       });
       fs.createReadStream(target).pipe(res);
     });
@@ -506,9 +564,12 @@ process.stdin.on("end", () => {
     toolCall: payload.toolCall || {},
     cwd: payload.cwd || ${JSON.stringify(workspaceDir)},
   });
+  const bridgeToken = process.env.VENOM_BRIDGE_TOKEN || "";
+  const reqHeaders = { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) };
+  if (bridgeToken) reqHeaders["Authorization"] = "Bearer " + bridgeToken;
   const req = http.request(
     { hostname: "127.0.0.1", port: ${PORT}, path: "/v1/approvals/wait", method: "POST",
-      headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) }, timeout: 118000 },
+      headers: reqHeaders, timeout: 118000 },
     (res) => {
       let out = "";
       res.on("data", (c) => (out += c));
@@ -867,9 +928,7 @@ function sendJson(res, status, payload) {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Cache-Control": "no-store",
   });
   res.end(body);
 }
@@ -1547,7 +1606,9 @@ function buildAgyArgs(body, prompt, outputFormat) {
 }
 
 const server = http.createServer(async (req, res) => {
-  if (req.method === "OPTIONS") return sendJson(res, 200, { ok: true });
+  if (req.method === "OPTIONS") {
+    return sendJson(res, 405, { ok: false, error: { message: "Method not allowed." } });
+  }
 
   const url = (req.url || "/").split("?")[0].replace(/^\/v1\/v1\//, "/v1/").replace(/\/+$/, "") || "/";
 
@@ -1563,6 +1624,10 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  if (!isAuthorizedRequest(req)) {
+    return sendJson(res, 401, { ok: false, error: { message: "Unauthorized" } });
+  }
+
   if (req.method === "GET" && url === "/v1/preview/status") {
     return sendJson(res, 200, { ok: true, ...previewState });
   }
@@ -1572,7 +1637,11 @@ const server = http.createServer(async (req, res) => {
     const dir = typeof body.dir === "string" ? body.dir.trim() : "";
     const entry = typeof body.entryFile === "string" ? body.entryFile.trim() : "index.html";
     if (!dir) return sendJson(res, 400, { ok: false, message: "Preview directory required." });
-    const started = await startStaticPreviewServer(dir, entry);
+    const check = isPathAllowedForReadOrPreview(dir);
+    if (!check.ok) {
+      return sendJson(res, 403, { ok: false, message: "Preview directory outside allowed workspace roots." });
+    }
+    const started = await startStaticPreviewServer(check.abs, entry);
     return sendJson(res, started.ok ? 200 : 500, started);
   }
 
@@ -1611,7 +1680,11 @@ const server = http.createServer(async (req, res) => {
     const body = await readJsonBody(req);
     const reqPath = typeof body.path === "string" ? body.path.trim() : "";
     if (!reqPath) return sendJson(res, 400, { ok: false, message: "File path required." });
-    const abs = path.resolve(reqPath);
+    const check = isPathAllowedForReadOrPreview(reqPath);
+    if (!check.ok) {
+      return sendJson(res, 403, { ok: false, message: "File path outside allowed workspace roots." });
+    }
+    const abs = check.abs;
     if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
       return sendJson(res, 404, { ok: false, message: "File not found." });
     }
@@ -1619,13 +1692,13 @@ const server = http.createServer(async (req, res) => {
     const maxBytes = 120 * 1024;
     const rawBuf = fs.readFileSync(abs);
     const truncated = rawBuf.length > maxBytes;
-    const content = rawBuf.subarray(0, maxBytes).toString("utf8");
+    const content = maskSecretsInText(rawBuf.subarray(0, maxBytes).toString("utf8"));
     const lineCount = content.split(/\r?\n/).length;
-    const diffOut = await new Promise((resolve) => {
+    const diffOut = maskSecretsInText(await new Promise((resolve) => {
       execFile("git", ["diff", "--", abs], { cwd: path.dirname(abs), timeout: 4000, maxBuffer: 512 * 1024 }, (err, stdout) => {
         resolve(err ? "" : stripAnsi(stdout || "").slice(0, 60000));
       });
-    });
+    }));
     return sendJson(res, 200, {
       ok: true,
       path: abs,
@@ -2215,7 +2288,6 @@ const server = http.createServer(async (req, res) => {
       "Content-Type": "application/x-ndjson; charset=utf-8",
       "Cache-Control": "no-cache",
       "Connection": "keep-alive",
-      "Access-Control-Allow-Origin": "*",
     });
 
     const emit = (payload) => {

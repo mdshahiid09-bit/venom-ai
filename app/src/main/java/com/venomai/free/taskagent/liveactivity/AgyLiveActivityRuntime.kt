@@ -167,8 +167,10 @@ object AgyLiveActivityRuntime {
                     put("id", approvalId)
                     put("decision", decision)
                 }
+                val token = com.venomai.free.terminal.VenomBridgeService.authToken()
                 val req = Request.Builder()
                     .url(url)
+                    .apply { if (token.isNotBlank()) addHeader("Authorization", "Bearer $token") }
                     .post(payload.toString().toRequestBody(jsonMedia))
                     .build()
                 httpClient.newCall(req).execute().use { it.isSuccessful }

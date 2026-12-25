@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "policy": "ZERO_TAMPER_MAX_STRICT",
-  "updated_at_utc": "2026-12-25T02:46:05Z",
+  "updated_at_utc": "2026-12-25T19:08:29Z",
   "app_version": {
-    "version_name": "1.0.447",
-    "version_code": 448
+    "version_name": "1.0.449",
+    "version_code": 450
   },
   "unlock_tag_format": "[unlock:<zone_id>]",
   "hard_locked_directories": [
@@ -297,7 +297,7 @@
     "device_tools_core": {
       "status": "LOCKED",
       "description": "Core device tool executor, dynamic tool gateway/catalog, Gemini Live client, and ViewModel bridges",
-      "locked_version": "1.0.447",
+      "locked_version": "1.0.449",
       "tests": [
         "AllToolsBaselineRegistryTest",
         "HonestCommandExecutionTest"
@@ -324,19 +324,19 @@
           "lines": 229
         },
         "app/src/main/java/com/venomai/free/viewmodel/VenomViewModel.kt": {
-          "sha256": "250c77805418cf174af814305b1e1c6f82dac2130fb5d8d4a5c41e76cca68016",
-          "bytes": 224074,
-          "lines": 3997
+          "sha256": "50b7a80a3c261de49fb0e1a318e7ca0f29a07f27fa8db8c9c4bcd1dd85d16643",
+          "bytes": 223270,
+          "lines": 3984
         },
         "app/src/main/java/com/venomai/free/viewmodel/VenomViewModelStudiosAndTools.kt": {
-          "sha256": "116d2197f18359632d2f086c774a67dfbda3a49c0628e541f3568bfd9324a136",
-          "bytes": 166211,
-          "lines": 3716
+          "sha256": "ae35cef16d92314cc89df240742e946c0ef93c5ee83364fac734b6010ae196d1",
+          "bytes": 165301,
+          "lines": 3701
         },
         "app/src/main/java/com/venomai/free/viewmodel/VenomViewModelVoiceAndChat.kt": {
-          "sha256": "a94e327f6c6570d21c4f48add20104781fc309bcc8062db1ff961ad4dc73d7ed",
-          "bytes": 175063,
-          "lines": 3879
+          "sha256": "714b0434fcf22e89d50cb08b29276260cdf33ca5fdcc343c009edfbc9090efab",
+          "bytes": 176012,
+          "lines": 3902
         }
       }
     },

@@ -63,6 +63,7 @@ class VenomBridgeService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 stopChildProcess()
+                bridgeAuthToken = ""
                 _state.update {
                     it.copy(
                         serviceRunning = false,
@@ -149,11 +150,15 @@ class VenomBridgeService : Service() {
                 )
             }
 
-            val alivePort = when {
-                isLocalBridgeAlive(currentPort) -> currentPort
-                currentPort != 8787 && isLocalBridgeAlive(8787) -> 8787
-                currentPort != 8797 && isLocalBridgeAlive(8797) -> 8797
-                else -> -1
+            val alivePort = if (bridgeAuthToken.isNotBlank()) {
+                when {
+                    isLocalBridgeAlive(currentPort) -> currentPort
+                    currentPort != 8787 && isLocalBridgeAlive(8787) -> 8787
+                    currentPort != 8797 && isLocalBridgeAlive(8797) -> 8797
+                    else -> -1
+                }
+            } else {
+                -1
             }
             if (alivePort > 0) {
                 currentPort = alivePort
@@ -259,6 +264,8 @@ class VenomBridgeService : Service() {
 
                 runCatching {
                     stopChildProcess()
+                    val bootToken = generateAuthToken()
+                    bridgeAuthToken = bootToken
                     val tmpDir = File(applicationContext.cacheDir.canonicalFile, "proot_tmp").apply { mkdirs() }
                     val cmd = mutableListOf(
                         prootBin.absolutePath,
@@ -297,6 +304,8 @@ class VenomBridgeService : Service() {
                             "NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt",
                             "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
                             "VENOM_AGY_PORT=$currentPort",
+                            "VENOM_BRIDGE_TOKEN=$bootToken",
+                            "VENOM_ALLOWED_ROOTS=/venom_files:/storage/emulated/0",
                             "/usr/bin/node",
                             "/venom_bridge/venom_agy_bridge.mjs"
                         )
@@ -364,7 +373,7 @@ class VenomBridgeService : Service() {
             java.net.Socket().use { sock ->
                 sock.connect(java.net.InetSocketAddress("127.0.0.1", port), 400)
             }
-            !isLocalBridgeAlive(port)
+            bridgeAuthToken.isBlank() || !isLocalBridgeAlive(port)
         }.getOrDefault(false)
     }
 
@@ -415,6 +424,7 @@ class VenomBridgeService : Service() {
     override fun onDestroy() {
         watchdogJob?.cancel()
         stopChildProcess()
+        bridgeAuthToken = ""
         serviceScope.cancel()
         _state.update { it.copy(serviceRunning = false, bridgeReachable = false, mode = "STOPPED") }
         super.onDestroy()
@@ -430,6 +440,17 @@ class VenomBridgeService : Service() {
         const val ACTION_RESTART = "com.venomai.free.terminal.ACTION_RESTART_BRIDGE"
         const val ACTION_STOP = "com.venomai.free.terminal.ACTION_STOP_BRIDGE"
         const val EXTRA_KEEP_ALIVE_24X7 = "keep_alive_24x7"
+
+        @Volatile
+        private var bridgeAuthToken: String = ""
+
+        fun authToken(): String = bridgeAuthToken
+
+        fun generateAuthToken(): String {
+            val bytes = ByteArray(32)
+            java.security.SecureRandom().nextBytes(bytes)
+            return bytes.joinToString("") { "%02x".format(it) }
+        }
 
         private val _state = MutableStateFlow(BridgeServiceState())
         val state: StateFlow<BridgeServiceState> = _state.asStateFlow()

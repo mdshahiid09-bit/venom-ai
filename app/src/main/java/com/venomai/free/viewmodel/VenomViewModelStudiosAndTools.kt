@@ -948,10 +948,7 @@ internal fun VenomViewModel.saveUserProfileImpl(profile: UserPersonalProfile) {
     }
     addLog("PROFILE", "Saved local personal profile (${clean.savedFieldCount()} fields)")
     val current = _uiState.value
-    val isLive = current.connectionState == LiveConnectionState.LISTENING ||
-        current.connectionState == LiveConnectionState.SPEAKING ||
-        current.connectionState == LiveConnectionState.THINKING ||
-        current.connectionState == LiveConnectionState.INTERRUPTED
+    val isLive = isLiveSessionActiveOrConnecting(current.connectionState)
     _uiState.update {
         it.copy(
             userProfile = clean,
@@ -963,7 +960,7 @@ internal fun VenomViewModel.saveUserProfileImpl(profile: UserPersonalProfile) {
         )
     }
     if (isLive && current.settings.hasApiKey) {
-        stopAudioAndService()
+        stopAudioAndService(resumeWakeWord = false)
         liveClient.disconnect()
         connectLiveWithState(userProfile = clean)
     }
@@ -1218,10 +1215,7 @@ internal fun VenomViewModel.applyIdentityAndLanguageSettingsImpl(userGender: Str
             "auto100Plus=$understandAllLanguages"
     )
 
-    val isLive = current.connectionState == LiveConnectionState.LISTENING ||
-        current.connectionState == LiveConnectionState.SPEAKING ||
-        current.connectionState == LiveConnectionState.THINKING ||
-        current.connectionState == LiveConnectionState.INTERRUPTED
+    val isLive = isLiveSessionActiveOrConnecting(current.connectionState)
 
     _uiState.update {
         it.copy(
@@ -1236,7 +1230,7 @@ internal fun VenomViewModel.applyIdentityAndLanguageSettingsImpl(userGender: Str
     }
 
     if (isLive && updatedSettings.hasApiKey) {
-        stopAudioAndService()
+        stopAudioAndService(resumeWakeWord = false)
         liveClient.disconnect()
         connectLiveWithState(settings = updatedSettings, userProfile = updatedProfile)
     }
@@ -1247,10 +1241,7 @@ internal fun VenomViewModel.clearUserProfileImpl() {
     storage.clearUserProfile()
     addLog("PROFILE", "Cleared all local personal profile fields")
     val current = _uiState.value
-    val isLive = current.connectionState == LiveConnectionState.LISTENING ||
-        current.connectionState == LiveConnectionState.SPEAKING ||
-        current.connectionState == LiveConnectionState.THINKING ||
-        current.connectionState == LiveConnectionState.INTERRUPTED
+    val isLive = isLiveSessionActiveOrConnecting(current.connectionState)
     _uiState.update {
         it.copy(
             userProfile = UserPersonalProfile(),
@@ -1258,7 +1249,7 @@ internal fun VenomViewModel.clearUserProfileImpl() {
         )
     }
     if (isLive && current.settings.hasApiKey) {
-        stopAudioAndService()
+        stopAudioAndService(resumeWakeWord = false)
         liveClient.disconnect()
         connectLiveWithState(userProfile = UserPersonalProfile())
     }
@@ -1283,10 +1274,7 @@ internal fun VenomViewModel.saveCustomInstructionsImpl(config: GlobalCustomInstr
     storage.saveCustomInstructions(clean)
     addLog("INSTRUCTIONS", "Saved global custom instructions (${clean.characterCount()} chars, enabled=${clean.enabled})")
     val current = _uiState.value
-    val isLive = current.connectionState == LiveConnectionState.LISTENING ||
-        current.connectionState == LiveConnectionState.SPEAKING ||
-        current.connectionState == LiveConnectionState.THINKING ||
-        current.connectionState == LiveConnectionState.INTERRUPTED
+    val isLive = isLiveSessionActiveOrConnecting(current.connectionState)
     _uiState.update {
         it.copy(
             customInstructions = clean,
@@ -1298,7 +1286,7 @@ internal fun VenomViewModel.saveCustomInstructionsImpl(config: GlobalCustomInstr
         )
     }
     if (isLive && current.settings.hasApiKey) {
-        stopAudioAndService()
+        stopAudioAndService(resumeWakeWord = false)
         liveClient.disconnect()
         connectLiveWithState(customInstructions = clean)
     }
@@ -1310,10 +1298,7 @@ internal fun VenomViewModel.clearCustomInstructionsImpl() {
     addLog("INSTRUCTIONS", "Cleared global custom instructions")
     val current = _uiState.value
     val empty = GlobalCustomInstructionsConfig()
-    val isLive = current.connectionState == LiveConnectionState.LISTENING ||
-        current.connectionState == LiveConnectionState.SPEAKING ||
-        current.connectionState == LiveConnectionState.THINKING ||
-        current.connectionState == LiveConnectionState.INTERRUPTED
+    val isLive = isLiveSessionActiveOrConnecting(current.connectionState)
     _uiState.update {
         it.copy(
             customInstructions = empty,
@@ -1321,7 +1306,7 @@ internal fun VenomViewModel.clearCustomInstructionsImpl() {
         )
     }
     if (isLive && current.settings.hasApiKey) {
-        stopAudioAndService()
+        stopAudioAndService(resumeWakeWord = false)
         liveClient.disconnect()
         connectLiveWithState(customInstructions = empty)
     }
