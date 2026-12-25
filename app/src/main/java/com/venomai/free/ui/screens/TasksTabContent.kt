@@ -262,6 +262,8 @@ private class TasksTabUiHolder(
     var editTargetMessage by mutableStateOf<TaskChatMessage?>(null)
     var editMessageDraft by mutableStateOf("")
     var deleteTargetMessage by mutableStateOf<TaskChatMessage?>(null)
+    var previewWebUrl by mutableStateOf<String?>(null)
+    var previewWebTitle by mutableStateOf("Website Preview")
 
     fun appendTerminalOutput(block: String) {
         logRingBuffer.appendBlock(block)
@@ -449,6 +451,14 @@ fun TasksTabBody(
                 onClearTaskChat = onClearTaskChat,
                 onFeedback = onFeedback
             )
+            com.venomai.free.ui.components.AgyInterviewPopupHost()
+            ui.previewWebUrl?.let { webUri ->
+                com.venomai.free.ui.components.FullscreenWebsiteWebViewDialog(
+                    urlOrFileUri = webUri,
+                    title = ui.previewWebTitle,
+                    onDismiss = { ui.previewWebUrl = null }
+                )
+            }
         }
     }
 }
@@ -1719,6 +1729,13 @@ private fun TasksTabMessagesSection(
                                         ui.previewArtifact = art
                                     }
                                 },
+                                onOpenWebPreview = { urlOrUri, title ->
+                                    ui.previewWebTitle = title
+                                    ui.previewWebUrl = urlOrUri
+                                },
+                                onViewWebSource = { indexPath ->
+                                    ui.codePreviewPath = indexPath
+                                },
                                 onSaveArtifact = { art ->
                                     scope.launch {
                                         val res = TaskMediaExporter.saveToPublicStorage(context, art)
@@ -2511,7 +2528,9 @@ private fun TaskMessageItem(
     onFork: () -> Unit = {},
     onSaveToMemory: () -> Unit = {},
     onRunCode: ((String) -> Unit)? = null,
-    onApplyDiff: ((String) -> Unit)? = null
+    onApplyDiff: ((String) -> Unit)? = null,
+    onOpenWebPreview: (String, String) -> Unit = { _, _ -> },
+    onViewWebSource: (String) -> Unit = {}
 ) {
     val timeStr = remember(msg.timestampMs) {
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(msg.timestampMs))
@@ -2719,8 +2738,27 @@ private fun TaskMessageItem(
                             .find(msg.text)?.value.orEmpty()
                     }
                 }
-                if (!isUser && livePreviewUrl.isNotBlank()) {
-                    LocalhostPreviewInlineCard(url = livePreviewUrl)
+                val detectedProjectDir = remember(msg.artifacts, livePreviewUrl) {
+                    msg.artifacts.firstOrNull {
+                        it.displayName.equals("index.html", true) || it.displayName.equals("package.json", true)
+                    }?.localPath?.let { File(it).parentFile?.absolutePath }
+                        ?: if (livePreviewUrl.isNotBlank()) com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.activeWebsiteProjectDir else null
+                }
+                if (!isUser && (livePreviewUrl.isNotBlank() || !detectedProjectDir.isNullOrBlank())) {
+                    com.venomai.free.ui.components.WebsiteLivePreviewCard(
+                        previewUrl = livePreviewUrl,
+                        projectDirPath = detectedProjectDir,
+                        onOpenFullscreenPreview = onOpenWebPreview,
+                        onViewSource = onViewWebSource,
+                        onFeedback = onFeedback,
+                        onStopServer = if (livePreviewUrl.isNotBlank()) {
+                            {
+                                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.stopLocalhostPreview { msgOut ->
+                                    onFeedback(msgOut)
+                                }
+                            }
+                        } else null
+                    )
                 }
 
                 msg.artifacts.forEach { art ->

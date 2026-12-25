@@ -51,6 +51,7 @@ class TaskAgentOrchestrator(
     val codingMemoryStore = CodingMemoryStore(appContext)
     val dispatchGuard = TaskDispatchGuard()
     @Volatile var activeWebsiteProjectDir: String? = null
+    private val websiteAutoFixRetriesMap = java.util.concurrent.ConcurrentHashMap<String, Int>()
     @Volatile private var lastVoiceMilestoneMs: Long = 0L
     private val lastVoiceMilestoneKeyMap = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val recentVoicePromptMap = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -61,6 +62,9 @@ class TaskAgentOrchestrator(
     val uiState: StateFlow<TaskAgentUiState> = _uiState.asStateFlow()
 
     init {
+        AgyInterviewBus.registerLiveVoiceAnnouncer { directive ->
+            onLiveInspectorMessage(directive)
+        }
         scope.launch {
             val loadedCfg = configStore.loadConfig()
             val (migratedCfg, migrated) = configStore.migrateStaleModelsOnce(loadedCfg)
@@ -1471,8 +1475,67 @@ class TaskAgentOrchestrator(
             RegexOption.IGNORE_CASE
         ).containsMatchIn(prompt)
 
+        // Smart Clarification Gate: if user sends a genuinely vague website request (e.g. "ek website banao"),
+        // trigger the 3-step Voice-to-Agy Popup Interview Card (also announced via Venom Live voice) before building.
+        if (cfg.primaryProvider == TaskAiProvider.ANTIGRAVITY_CLI &&
+            AgyWebsiteBuilderEngine.isVagueWebsitePrompt(prompt) &&
+            attachments.isEmpty()
+        ) {
+            val interview = AgyWebsiteBuilderEngine.buildClarificationInterview(prompt)
+            AgyInterviewBus.startInterview(interview) { _, allAnswers, done ->
+                if (done) {
+                    val specSummary = allAnswers.entries.joinToString("\n") { "- ${it.key}: ${it.value}" }
+                    val enriched = "Build a complete studio-grade website based on these answers:\n$specSummary"
+                    submitUserPrompt(enriched, emptyList())
+                }
+            }
+            val askMsg = "Website start karne se pehle 3 quick questions screen pe diye hain — tap karke ya voice se batao."
+            _uiState.update { st ->
+                val nextRunning = st.runningSessionIds - targetSessionId
+                val isActive = st.activeSessionId == targetSessionId
+                st.copy(
+                    runningSessionIds = nextRunning,
+                    runningSessionStartMs = st.runningSessionStartMs - targetSessionId,
+                    runningSessionStepLabels = st.runningSessionStepLabels - targetSessionId,
+                    isRunning = if (isActive) false else (st.activeSessionId in nextRunning),
+                    activeStepLabel = if (isActive) null else st.activeStepLabel
+                )
+            }
+            appendMessageToSession(
+                targetSessionId,
+                TaskChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    role = TaskMessageRole.ASSISTANT,
+                    text = askMsg,
+                    providerLabel = "Venom Code"
+                )
+            )
+            return askMsg
+        }
+
+        val isWebsiteBuild = AgyWebsiteBuilderEngine.isWebsiteBuildPrompt(prompt)
         val combinedUserPrompt = buildString {
-            append(prompt.ifBlank { "Analyze the attached media/file carefully." })
+            if (isWebsiteBuild && !wantsAgyImageGen) {
+                val projectsRoot = VenomProjectsManager(appContext).resolveWritableRootDir().absolutePath
+                val (targetDir, isEdit) = AgyWebsiteBuilderEngine.resolveWebsiteWorkspaceDir(
+                    prompt = prompt,
+                    activeWebsiteProjectDir = activeWebsiteProjectDir,
+                    projectsRootDir = projectsRoot
+                )
+                runCatching { File(targetDir).mkdirs() }
+                activeWebsiteProjectDir = targetDir
+                val techStack = AgyWebsiteBuilderEngine.selectTechStack(prompt)
+                append(
+                    AgyWebsiteBuilderEngine.buildWebsiteBuilderDirectives(
+                        userPrompt = prompt.ifBlank { "Build a responsive website." },
+                        targetProjectDir = targetDir,
+                        techStack = techStack,
+                        isInPlaceEdit = isEdit
+                    )
+                )
+            } else {
+                append(prompt.ifBlank { "Analyze the attached media/file carefully." })
+            }
             if (attachmentContext.isNotBlank()) {
                 append("\n\n--- ATTACHED MEDIA & FILES (STAGED IN WORKSPACE) ---\n")
                 append(attachmentContext)
@@ -1695,10 +1758,19 @@ class TaskAgentOrchestrator(
                 }
             }
 
-            val cleanFinal = sanitizeAssistantReply(streamRes.text)
+            val rawCleanFinal = sanitizeAssistantReply(streamRes.text)
+            val emittedInterview = AgyInterviewParser.parseInterviewPayload(rawCleanFinal)
+            val cleanFinal = if (emittedInterview != null) {
+                AgyInterviewParser.stripInterviewBlocks(rawCleanFinal).ifBlank { emittedInterview.question }
+            } else rawCleanFinal
             val detectedLocalUrl = streamRes.previewUrl.ifBlank {
                 Regex("https?://(?:localhost|127\\.0\\.0\\.1):\\d+(?:/[^\\s`\"'<>()\\]]*)?", RegexOption.IGNORE_CASE)
                     .find(cleanFinal)?.value.orEmpty()
+            }
+            if (emittedInterview != null) {
+                AgyInterviewBus.startInterview(emittedInterview) { answer, _, _ ->
+                    submitUserPrompt(answer, emptyList())
+                }
             }
             val batchMessages = buildList {
                 capturedSteps.takeLast(50).forEach { ls ->
@@ -1758,6 +1830,15 @@ class TaskAgentOrchestrator(
                     sessionId = targetSessionId,
                     summary = stripMarkdownForVoiceAndTranscript(cleanFinal).take(160)
                 )
+                // Automatic Quality Check + Self-Fix (max 2 retries)
+                val qReport = AgyWebsiteBuilderEngine.validateWebsiteProject(File(detectedProjectDir))
+                val retryCount = websiteAutoFixRetriesMap[targetSessionId] ?: 0
+                if (!qReport.passed && qReport.retryHint.isNotBlank() && retryCount < AgyWebsiteBuilderEngine.MAX_AUTO_FIX_RETRIES) {
+                    websiteAutoFixRetriesMap[targetSessionId] = retryCount + 1
+                    submitUserPrompt(qReport.retryHint, emptyList())
+                } else if (qReport.passed) {
+                    websiteAutoFixRetriesMap.remove(targetSessionId)
+                }
             }
             if (!fromGeminiLive && detectedLocalUrl.isNotBlank() && cfg.autoOpenLocalhostPreview) {
                 runCatching {
