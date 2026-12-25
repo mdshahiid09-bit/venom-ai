@@ -2383,12 +2383,21 @@ private fun TasksTabComposerSection(
         val activeProjectDir = taskState.sessions.firstOrNull { it.id == taskState.activeSessionId }?.workspaceDir.orEmpty()
         val projectLabel = com.venomai.free.taskagent.AgyReferencePreferences.extractProjectName(activeProjectDir)
         val showAttachedStepsTray = hasRealPlanTray || taskState.liveWorkSteps.size >= 2
-        if (!showAttachedStepsTray) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+        // [Shield Permission] — moved out of bottom scrollable row so it NEVER clips beside Mic on narrow screens
+        val shieldCtx = LocalContext.current
+        LaunchedEffect(shieldCtx) { com.venomai.free.taskagent.AgyPermissionStore.init(shieldCtx) }
+        val curPermMode by com.venomai.free.taskagent.AgyPermissionStore.modeFlow.collectAsStateWithLifecycle()
+        val shieldTint = when (curPermMode) {
+            com.venomai.free.taskagent.AgyPolicyMode.FULL_ACCESS -> VenomColors.AmberAccent
+            com.venomai.free.taskagent.AgyPolicyMode.AUTO_EDIT -> VenomColors.EmeraldAccent
+            com.venomai.free.taskagent.AgyPolicyMode.ASK -> VenomColors.CyanAccent
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (!showAttachedStepsTray) Arrangement.SpaceBetween else Arrangement.End
+        ) {
+            if (!showAttachedStepsTray) {
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)
@@ -2416,6 +2425,32 @@ private fun TasksTabComposerSection(
                             .graphicsLayer { rotationZ = 90f }
                     )
                 }
+            }
+            Row(
+                modifier = Modifier
+                    .height(30.dp)
+                    .clip(CircleShape)
+                    .background(ClayColors.SurfaceWhite)
+                    .border(1.dp, shieldTint.copy(alpha = 0.55f), CircleShape)
+                    .clickable { ui.showShieldPermissionPopup = true }
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_shield),
+                    contentDescription = "Tool Permissions: ${curPermMode.label}",
+                    tint = shieldTint,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = curPermMode.shortLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = shieldTint,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
 
@@ -2651,41 +2686,6 @@ private fun TasksTabComposerSection(
                     }
                 )
 
-                // [Shield Permission] — single source of truth (`Ask` / `Auto-Edit` / `Full Access`)
-                val shieldCtx = LocalContext.current
-                LaunchedEffect(shieldCtx) { com.venomai.free.taskagent.AgyPermissionStore.init(shieldCtx) }
-                val curPermMode by com.venomai.free.taskagent.AgyPermissionStore.modeFlow.collectAsStateWithLifecycle()
-                val shieldTint = when (curPermMode) {
-                    com.venomai.free.taskagent.AgyPolicyMode.FULL_ACCESS -> VenomColors.AmberAccent
-                    com.venomai.free.taskagent.AgyPolicyMode.AUTO_EDIT -> VenomColors.EmeraldAccent
-                    com.venomai.free.taskagent.AgyPolicyMode.ASK -> VenomColors.CyanAccent
-                }
-                Row(
-                    modifier = Modifier
-                        .height(34.dp)
-                        .clip(CircleShape)
-                        .background(ClayColors.SurfaceSoft)
-                        .border(1.dp, shieldTint.copy(alpha = 0.50f), CircleShape)
-                        .clickable { ui.showShieldPermissionPopup = true }
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_shield),
-                        contentDescription = "Tool Permissions: ${curPermMode.label}",
-                        tint = shieldTint,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = curPermMode.shortLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = shieldTint,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
                 } // end left scrollable controls (Modifier.weight(1f))
 
                 // Fixed right action group: crisp circular Mic + optional Stop + 44dp circular Send (8dp spacing)
