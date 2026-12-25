@@ -9,26 +9,26 @@ class AgyPermissionPolicyTest {
 
     @Test
     fun `fromAnyWire maps canonical and legacy modes accurately`() {
-        assertEquals(AgyPermissionMode.ASK, AgyPermissionMode.fromAnyWire("ask"))
-        assertEquals(AgyPermissionMode.ASK, AgyPermissionMode.fromAnyWire("strict"))
-        assertEquals(AgyPermissionMode.ASK, AgyPermissionMode.fromAnyWire("plan"))
-        assertEquals(AgyPermissionMode.ASK, AgyPermissionMode.fromAnyWire(null))
-        assertEquals(AgyPermissionMode.ASK, AgyPermissionMode.fromAnyWire("unknown"))
+        assertEquals(AgyPolicyMode.ASK, AgyPolicyMode.fromAnyWire("ask"))
+        assertEquals(AgyPolicyMode.ASK, AgyPolicyMode.fromAnyWire("strict"))
+        assertEquals(AgyPolicyMode.ASK, AgyPolicyMode.fromAnyWire("plan"))
+        assertEquals(AgyPolicyMode.ASK, AgyPolicyMode.fromAnyWire(null))
+        assertEquals(AgyPolicyMode.ASK, AgyPolicyMode.fromAnyWire("unknown"))
 
-        assertEquals(AgyPermissionMode.AUTO_EDIT, AgyPermissionMode.fromAnyWire("auto_edit"))
-        assertEquals(AgyPermissionMode.AUTO_EDIT, AgyPermissionMode.fromAnyWire("auto-edit"))
-        assertEquals(AgyPermissionMode.AUTO_EDIT, AgyPermissionMode.fromAnyWire("accept-edits"))
-        assertEquals(AgyPermissionMode.AUTO_EDIT, AgyPermissionMode.fromAnyWire("proceed-in-sandbox"))
+        assertEquals(AgyPolicyMode.AUTO_EDIT, AgyPolicyMode.fromAnyWire("auto_edit"))
+        assertEquals(AgyPolicyMode.AUTO_EDIT, AgyPolicyMode.fromAnyWire("auto-edit"))
+        assertEquals(AgyPolicyMode.AUTO_EDIT, AgyPolicyMode.fromAnyWire("accept-edits"))
+        assertEquals(AgyPolicyMode.AUTO_EDIT, AgyPolicyMode.fromAnyWire("proceed-in-sandbox"))
 
-        assertEquals(AgyPermissionMode.FULL_ACCESS, AgyPermissionMode.fromAnyWire("full_access"))
-        assertEquals(AgyPermissionMode.FULL_ACCESS, AgyPermissionMode.fromAnyWire("full-access"))
-        assertEquals(AgyPermissionMode.FULL_ACCESS, AgyPermissionMode.fromAnyWire("auto"))
-        assertEquals(AgyPermissionMode.FULL_ACCESS, AgyPermissionMode.fromAnyWire("full"))
+        assertEquals(AgyPolicyMode.FULL_ACCESS, AgyPolicyMode.fromAnyWire("full_access"))
+        assertEquals(AgyPolicyMode.FULL_ACCESS, AgyPolicyMode.fromAnyWire("full-access"))
+        assertEquals(AgyPolicyMode.FULL_ACCESS, AgyPolicyMode.fromAnyWire("auto"))
+        assertEquals(AgyPolicyMode.FULL_ACCESS, AgyPolicyMode.fromAnyWire("full"))
     }
 
     @Test
     fun `full_access allows read edit delete and shell commands with zero prompts`() {
-        val mode = AgyPermissionMode.FULL_ACCESS
+        val mode = AgyPolicyMode.FULL_ACCESS
         assertEquals(AgyPermissionDecision.ALLOW, AgyPermissionPolicy.evaluate(mode, "read_file", "/tmp/a.txt"))
         assertEquals(AgyPermissionDecision.ALLOW, AgyPermissionPolicy.evaluate(mode, "edit_file", "/tmp/a.txt"))
         assertEquals(AgyPermissionDecision.ALLOW, AgyPermissionPolicy.evaluate(mode, "write_file", "/tmp/b.txt"))
@@ -38,7 +38,7 @@ class AgyPermissionPolicyTest {
 
     @Test
     fun `auto_edit allows reads and non-destructive edits but asks for commands and deletes`() {
-        val mode = AgyPermissionMode.AUTO_EDIT
+        val mode = AgyPolicyMode.AUTO_EDIT
         assertEquals(AgyPermissionDecision.ALLOW, AgyPermissionPolicy.evaluate(mode, "read_file", "/tmp/a.txt"))
         assertEquals(AgyPermissionDecision.ALLOW, AgyPermissionPolicy.evaluate(mode, "grep_search", "foo"))
         assertEquals(AgyPermissionDecision.ALLOW, AgyPermissionPolicy.evaluate(mode, "write_file", "/tmp/a.txt"))
@@ -52,7 +52,7 @@ class AgyPermissionPolicyTest {
 
     @Test
     fun `ask allows read-only tools but asks for edits deletes and commands`() {
-        val mode = AgyPermissionMode.ASK
+        val mode = AgyPolicyMode.ASK
         assertEquals(AgyPermissionDecision.ALLOW, AgyPermissionPolicy.evaluate(mode, "read_file", "/tmp/a.txt"))
         assertEquals(AgyPermissionDecision.ALLOW, AgyPermissionPolicy.evaluate(mode, "list_dir", "/tmp"))
         assertEquals(AgyPermissionDecision.ALLOW, AgyPermissionPolicy.evaluate(mode, "search_web", "kotlin"))
@@ -92,7 +92,7 @@ class AgyPermissionPolicyTest {
         assertEquals(
             AgyPermissionDecision.ALLOW,
             AgyPermissionPolicy.evaluate(
-                mode = AgyPermissionMode.ASK,
+                mode = AgyPolicyMode.ASK,
                 toolName = "run_command",
                 commandOrPath = "git status -s",
                 cwd = "/repo",
@@ -102,7 +102,7 @@ class AgyPermissionPolicyTest {
         assertEquals(
             AgyPermissionDecision.ASK,
             AgyPermissionPolicy.evaluate(
-                mode = AgyPermissionMode.ASK,
+                mode = AgyPolicyMode.ASK,
                 toolName = "run_command",
                 commandOrPath = "npm test",
                 cwd = "/other/repo",
@@ -112,7 +112,7 @@ class AgyPermissionPolicyTest {
         assertEquals(
             AgyPermissionDecision.ALLOW,
             AgyPermissionPolicy.evaluate(
-                mode = AgyPermissionMode.ASK,
+                mode = AgyPolicyMode.ASK,
                 toolName = "edit_file",
                 commandOrPath = "/work/app/src/Main.kt",
                 cwd = "/work/app",
@@ -126,12 +126,12 @@ class AgyPermissionPolicyTest {
         val noRules = emptyList<AgyAlwaysAllowRule>()
         assertEquals(
             AgyPermissionDecision.ASK,
-            AgyPermissionPolicy.evaluate(AgyPermissionMode.ASK, "run_command", "echo test", "/repo", noRules)
+            AgyPermissionPolicy.evaluate(AgyPolicyMode.ASK, "run_command", "echo test", "/repo", noRules)
         )
         // After Allow once, rules list stays empty -> next invocation still asks
         assertEquals(
             AgyPermissionDecision.ASK,
-            AgyPermissionPolicy.evaluate(AgyPermissionMode.ASK, "run_command", "echo test", "/repo", noRules)
+            AgyPermissionPolicy.evaluate(AgyPolicyMode.ASK, "run_command", "echo test", "/repo", noRules)
         )
     }
 }

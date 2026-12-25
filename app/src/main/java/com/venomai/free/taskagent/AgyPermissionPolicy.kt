@@ -36,7 +36,7 @@ import java.util.concurrent.TimeUnit
  *   - `venom_agy_bridge.mjs` (`/v1/permissions/mode`, `/v1/permissions/rules`, `/v1/chat/stream`)
  *   - `.agents/hooks.json` `PreToolUse` hook gate
  */
-enum class AgyPermissionMode(
+enum class AgyPolicyMode(
     val id: String,
     val label: String,
     val shortLabel: String,
@@ -66,7 +66,7 @@ enum class AgyPermissionMode(
     );
 
     companion object {
-        fun fromAnyWire(raw: String?): AgyPermissionMode =
+        fun fromAnyWire(raw: String?): AgyPolicyMode =
             when (raw?.trim()?.lowercase(Locale.ROOT)) {
                 "full_access", "full-access", "auto", "full" -> FULL_ACCESS
                 "auto_edit", "auto-edit", "accept-edits", "accept_edits", "proceed-in-sandbox", "proceed_in_sandbox" -> AUTO_EDIT
@@ -173,14 +173,14 @@ object AgyPermissionPolicy {
      * Pure canonical evaluator mirroring `scripts/venom_agy_bridge.mjs` verbatim.
      */
     fun evaluate(
-        mode: AgyPermissionMode,
+        mode: AgyPolicyMode,
         toolName: String,
         commandOrPath: String? = null,
         cwd: String = "",
         rules: List<AgyAlwaysAllowRule> = emptyList()
     ): AgyPermissionDecision {
         // 1. Full Access ALWAYS allows immediately with zero prompts
-        if (mode == AgyPermissionMode.FULL_ACCESS) return AgyPermissionDecision.ALLOW
+        if (mode == AgyPolicyMode.FULL_ACCESS) return AgyPermissionDecision.ALLOW
 
         // 2. Read-only tools always run cleanly without nagging
         if (isReadOnlyTool(toolName)) return AgyPermissionDecision.ALLOW
@@ -191,7 +191,7 @@ object AgyPermissionPolicy {
         }
 
         // 4. Auto-Edit mode allows non-destructive file create/edit tools automatically
-        if (mode == AgyPermissionMode.AUTO_EDIT && isFileEditTool(toolName) && !isDestructiveDeleteTool(toolName)) {
+        if (mode == AgyPolicyMode.AUTO_EDIT && isFileEditTool(toolName) && !isDestructiveDeleteTool(toolName)) {
             return AgyPermissionDecision.ALLOW
         }
 
@@ -214,8 +214,8 @@ object AgyPermissionStore {
         .writeTimeout(5, TimeUnit.SECONDS)
         .build()
 
-    private val _modeFlow = MutableStateFlow(AgyPermissionMode.ASK)
-    val modeFlow: StateFlow<AgyPermissionMode> = _modeFlow.asStateFlow()
+    private val _modeFlow = MutableStateFlow(AgyPolicyMode.ASK)
+    val modeFlow: StateFlow<AgyPolicyMode> = _modeFlow.asStateFlow()
 
     private val _rulesFlow = MutableStateFlow<List<AgyAlwaysAllowRule>>(emptyList())
     val rulesFlow: StateFlow<List<AgyAlwaysAllowRule>> = _rulesFlow.asStateFlow()
@@ -237,13 +237,13 @@ object AgyPermissionStore {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val savedModeRaw = prefs.getString(KEY_MODE, null)
             val mode = if (savedModeRaw != null) {
-                AgyPermissionMode.fromAnyWire(savedModeRaw)
+                AgyPolicyMode.fromAnyWire(savedModeRaw)
             } else {
                 // Migrate cleanly from legacy AgyReferencePreferences once
                 val legacyRaw = context.applicationContext
                     .getSharedPreferences("venom_agy_reference_prefs", Context.MODE_PRIVATE)
                     .getString("tool_permission", null)
-                AgyPermissionMode.fromAnyWire(legacyRaw)
+                AgyPolicyMode.fromAnyWire(legacyRaw)
             }
             _modeFlow.value = mode
             val rawRules = prefs.getString(KEY_RULES_JSON, null)
@@ -257,7 +257,7 @@ object AgyPermissionStore {
 
     fun setMode(
         context: Context,
-        mode: AgyPermissionMode,
+        mode: AgyPolicyMode,
         syncToBridge: Boolean = true,
         onBridgeSynced: ((Boolean) -> Unit)? = null
     ) {
@@ -327,7 +327,7 @@ object AgyPermissionStore {
         syncLocalSettingsJson(context, _modeFlow.value, rules.size)
     }
 
-    private fun syncLocalSettingsJson(context: Context, mode: AgyPermissionMode, rulesCount: Int) {
+    private fun syncLocalSettingsJson(context: Context, mode: AgyPolicyMode, rulesCount: Int) {
         scope.launch {
             runCatching {
                 val home = System.getProperty("user.home")?.takeIf { it.isNotBlank() }
@@ -340,9 +340,9 @@ object AgyPermissionStore {
                     if (t.startsWith("{")) json.parseToJsonElement(t).jsonObject else buildJsonObject {}
                 }.getOrDefault(buildJsonObject {})
                 val legacyToolPerm = when (mode) {
-                    AgyPermissionMode.ASK -> "strict"
-                    AgyPermissionMode.AUTO_EDIT -> "proceed-in-sandbox"
-                    AgyPermissionMode.FULL_ACCESS -> "full-access"
+                    AgyPolicyMode.ASK -> "strict"
+                    AgyPolicyMode.AUTO_EDIT -> "proceed-in-sandbox"
+                    AgyPolicyMode.FULL_ACCESS -> "full-access"
                 }
                 val merged = buildJsonObject {
                     baseObj.forEach { (k, v) ->
@@ -361,7 +361,7 @@ object AgyPermissionStore {
     }
 
     fun pushStateToBridge(
-        mode: AgyPermissionMode = _modeFlow.value,
+        mode: AgyPolicyMode = _modeFlow.value,
         rules: List<AgyAlwaysAllowRule> = _rulesFlow.value,
         onDone: ((Boolean) -> Unit)? = null
     ) {

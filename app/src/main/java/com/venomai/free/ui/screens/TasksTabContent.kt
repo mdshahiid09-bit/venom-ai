@@ -2648,9 +2648,9 @@ private fun TasksTabComposerSection(
                 LaunchedEffect(shieldCtx) { com.venomai.free.taskagent.AgyPermissionStore.init(shieldCtx) }
                 val curPermMode by com.venomai.free.taskagent.AgyPermissionStore.modeFlow.collectAsStateWithLifecycle()
                 val shieldTint = when (curPermMode) {
-                    com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS -> VenomColors.AmberAccent
-                    com.venomai.free.taskagent.AgyPermissionMode.AUTO_EDIT -> VenomColors.EmeraldAccent
-                    com.venomai.free.taskagent.AgyPermissionMode.ASK -> VenomColors.CyanAccent
+                    com.venomai.free.taskagent.AgyPolicyMode.FULL_ACCESS -> VenomColors.AmberAccent
+                    com.venomai.free.taskagent.AgyPolicyMode.AUTO_EDIT -> VenomColors.EmeraldAccent
+                    com.venomai.free.taskagent.AgyPolicyMode.ASK -> VenomColors.CyanAccent
                 }
                 Row(
                     modifier = Modifier

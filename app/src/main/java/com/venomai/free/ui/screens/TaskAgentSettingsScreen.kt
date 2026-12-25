@@ -1372,7 +1372,7 @@ private fun SafetyRulesSection(
     val bridgeUrlNow = cfg.effectiveBaseUrl(com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI)
     var showFullAccessConfirm by remember { mutableStateOf(false) }
 
-    val applyMode: (com.venomai.free.taskagent.AgyPermissionMode) -> Unit = { mode ->
+    val applyMode: (com.venomai.free.taskagent.AgyPolicyMode) -> Unit = { mode ->
         com.venomai.free.taskagent.AgyPermissionStore.setBridgeUrl(bridgeUrlNow)
         com.venomai.free.taskagent.AgyPermissionStore.setMode(context, mode, syncToBridge = true)
         onUpdateConfig { it.copy(agyMode = mode.agyCliMode) }
@@ -1382,7 +1382,7 @@ private fun SafetyRulesSection(
         title = "Tool Permissions",
         subtitle = "Single source of truth synced live to bridge, hook & settings.json"
     ) {
-        if (currentMode == com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS) {
+        if (currentMode == com.venomai.free.taskagent.AgyPolicyMode.FULL_ACCESS) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1404,17 +1404,17 @@ private fun SafetyRulesSection(
                     style = MaterialTheme.typography.labelSmall,
                     color = VenomColors.CyanAccent,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { applyMode(com.venomai.free.taskagent.AgyPermissionMode.ASK) }
+                    modifier = Modifier.clickable { applyMode(com.venomai.free.taskagent.AgyPolicyMode.ASK) }
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
         }
-        com.venomai.free.taskagent.AgyPermissionMode.entries.forEach { mode ->
+        com.venomai.free.taskagent.AgyPolicyMode.entries.forEach { mode ->
             val selected = currentMode == mode
             val accent = when (mode) {
-                com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS -> VenomColors.AmberAccent
-                com.venomai.free.taskagent.AgyPermissionMode.AUTO_EDIT -> VenomColors.EmeraldAccent
-                com.venomai.free.taskagent.AgyPermissionMode.ASK -> VenomColors.CyanAccent
+                com.venomai.free.taskagent.AgyPolicyMode.FULL_ACCESS -> VenomColors.AmberAccent
+                com.venomai.free.taskagent.AgyPolicyMode.AUTO_EDIT -> VenomColors.EmeraldAccent
+                com.venomai.free.taskagent.AgyPolicyMode.ASK -> VenomColors.CyanAccent
             }
             Row(
                 modifier = Modifier
@@ -1427,7 +1427,7 @@ private fun SafetyRulesSection(
                         shape = RoundedCornerShape(14.dp)
                     )
                     .clickable {
-                        if (mode == com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS && !selected) {
+                        if (mode == com.venomai.free.taskagent.AgyPolicyMode.FULL_ACCESS && !selected) {
                             showFullAccessConfirm = true
                         } else {
                             applyMode(mode)
@@ -1547,7 +1547,7 @@ private fun SafetyRulesSection(
             confirmButton = {
                 androidx.compose.material3.TextButton(onClick = {
                     showFullAccessConfirm = false
-                    applyMode(com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS)
+                    applyMode(com.venomai.free.taskagent.AgyPolicyMode.FULL_ACCESS)
                 }) {
                     Text("Enable Full Access", color = VenomColors.AmberAccent, fontWeight = FontWeight.Bold)
                 }

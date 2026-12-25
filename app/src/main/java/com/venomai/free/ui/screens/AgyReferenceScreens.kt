@@ -922,8 +922,8 @@ private fun SheetActionPill(label: String, accent: Color, modifier: Modifier = M
  */
 @Composable
 fun AgyShieldPermissionDialog(
-    currentMode: com.venomai.free.taskagent.AgyPermissionMode,
-    onSelectMode: (com.venomai.free.taskagent.AgyPermissionMode) -> Unit,
+    currentMode: com.venomai.free.taskagent.AgyPolicyMode,
+    onSelectMode: (com.venomai.free.taskagent.AgyPolicyMode) -> Unit,
     onOpenAllPermissions: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -962,12 +962,12 @@ fun AgyShieldPermissionDialog(
                     fontWeight = FontWeight.Bold
                 )
             }
-            com.venomai.free.taskagent.AgyPermissionMode.entries.forEach { mode ->
+            com.venomai.free.taskagent.AgyPolicyMode.entries.forEach { mode ->
                 val selected = currentMode == mode
                 val accent = when (mode) {
-                    com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS -> VenomColors.AmberAccent
-                    com.venomai.free.taskagent.AgyPermissionMode.AUTO_EDIT -> VenomColors.EmeraldAccent
-                    com.venomai.free.taskagent.AgyPermissionMode.ASK -> VenomColors.CyanAccent
+                    com.venomai.free.taskagent.AgyPolicyMode.FULL_ACCESS -> VenomColors.AmberAccent
+                    com.venomai.free.taskagent.AgyPolicyMode.AUTO_EDIT -> VenomColors.EmeraldAccent
+                    com.venomai.free.taskagent.AgyPolicyMode.ASK -> VenomColors.CyanAccent
                 }
                 Row(
                     modifier = Modifier

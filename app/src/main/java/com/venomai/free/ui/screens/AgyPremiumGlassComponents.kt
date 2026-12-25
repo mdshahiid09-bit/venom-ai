@@ -53,7 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.venomai.free.R
 import com.venomai.free.taskagent.AgyColorScheme
-import com.venomai.free.taskagent.AgyPermissionMode
+import com.venomai.free.taskagent.AgyPolicyMode
 import com.venomai.free.taskagent.AgyPermissionStore
 import com.venomai.free.taskagent.AgyProfileInfo
 import com.venomai.free.taskagent.AgyReferencePreferences
@@ -829,23 +829,23 @@ fun AgyPremiumPermissionsScreen(
     val savedRules by AgyPermissionStore.rulesFlow.collectAsState()
     val bridgeUrlNow = cfg.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
     var showFullAccessConfirm by remember { mutableStateOf(false) }
-    val isFullAccessOn = currentMode == AgyPermissionMode.FULL_ACCESS
+    val isFullAccessOn = currentMode == AgyPolicyMode.FULL_ACCESS
 
-    val applyMode: (AgyPermissionMode) -> Unit = { mode ->
+    val applyMode: (AgyPolicyMode) -> Unit = { mode ->
         AgyPermissionStore.setBridgeUrl(bridgeUrlNow)
         AgyPermissionStore.setMode(context, mode, syncToBridge = true)
         onUpdateConfig { it.copy(agyMode = mode.agyCliMode) }
     }
 
     val statusColor = when (currentMode) {
-        AgyPermissionMode.FULL_ACCESS -> VenomColors.AmberAccent
-        AgyPermissionMode.AUTO_EDIT -> VenomColors.EmeraldAccent
-        AgyPermissionMode.ASK -> VenomColors.CyanAccent
+        AgyPolicyMode.FULL_ACCESS -> VenomColors.AmberAccent
+        AgyPolicyMode.AUTO_EDIT -> VenomColors.EmeraldAccent
+        AgyPolicyMode.ASK -> VenomColors.CyanAccent
     }
     val statusTitle = when (currentMode) {
-        AgyPermissionMode.FULL_ACCESS -> "Full Access ON (Zero Prompts)"
-        AgyPermissionMode.AUTO_EDIT -> "Auto-Edit Files"
-        AgyPermissionMode.ASK -> "Ask Every Time"
+        AgyPolicyMode.FULL_ACCESS -> "Full Access ON (Zero Prompts)"
+        AgyPolicyMode.AUTO_EDIT -> "Auto-Edit Files"
+        AgyPolicyMode.ASK -> "Ask Every Time"
     }
     val statusSubtitle = currentMode.subtitle
 
@@ -896,12 +896,12 @@ fun AgyPremiumPermissionsScreen(
         // Execution Mode Card (Single Source of Truth: AgyPermissionStore)
         AgyGlassSectionHeader(title = "Execution Mode")
         AgyGlassCard(cornerRadius = 22.dp, contentPadding = 12.dp) {
-            AgyPermissionMode.entries.forEach { mode ->
+            AgyPolicyMode.entries.forEach { mode ->
                 val selected = currentMode == mode
                 val accent = when (mode) {
-                    AgyPermissionMode.FULL_ACCESS -> VenomColors.AmberAccent
-                    AgyPermissionMode.AUTO_EDIT -> VenomColors.EmeraldAccent
-                    AgyPermissionMode.ASK -> VenomColors.CyanAccent
+                    AgyPolicyMode.FULL_ACCESS -> VenomColors.AmberAccent
+                    AgyPolicyMode.AUTO_EDIT -> VenomColors.EmeraldAccent
+                    AgyPolicyMode.ASK -> VenomColors.CyanAccent
                 }
                 PermissionModeOptionRow(
                     title = mode.label,
@@ -909,7 +909,7 @@ fun AgyPremiumPermissionsScreen(
                     selected = selected,
                     accent = accent,
                     onClick = {
-                        if (mode == AgyPermissionMode.FULL_ACCESS && !isFullAccessOn) {
+                        if (mode == AgyPolicyMode.FULL_ACCESS && !isFullAccessOn) {
                             showFullAccessConfirm = true
                         } else {
                             applyMode(mode)
@@ -1076,7 +1076,7 @@ fun AgyPremiumPermissionsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     showFullAccessConfirm = false
-                    applyMode(AgyPermissionMode.FULL_ACCESS)
+                    applyMode(AgyPolicyMode.FULL_ACCESS)
                 }) {
                     Text("Enable", color = VenomColors.AmberAccent, fontWeight = FontWeight.Bold)
                 }
