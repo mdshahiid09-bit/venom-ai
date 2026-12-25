@@ -396,6 +396,7 @@ fun TasksTabBody(
         onSubmitTask = onSubmitTask,
         onModifyFileWithAi = onModifyFileWithAi,
         onRegenerateMedia = onRegenerateMedia,
+        onOpenTaskSettings = onOpenTaskSettings,
         onFeedback = onFeedback
     )
 
@@ -791,6 +792,7 @@ private fun TasksTabDialogsHost(
     onSubmitTask: (String, List<ChatAttachment>) -> Unit,
     onModifyFileWithAi: (TaskMediaArtifact, String) -> Unit,
     onRegenerateMedia: (TaskMediaArtifact, String) -> Unit,
+    onOpenTaskSettings: () -> Unit = {},
     onFeedback: (String) -> Unit
 ) {
     TasksTabCodePreviewDialog(ui = ui, onFeedback = onFeedback)
@@ -935,6 +937,7 @@ private fun TasksTabDialogsHost(
         onSubmitTask = onSubmitTask,
         onModifyFileWithAi = onModifyFileWithAi,
         onRegenerateMedia = onRegenerateMedia,
+        onOpenTaskSettings = onOpenTaskSettings,
         onFeedback = onFeedback
     )
 }
@@ -1483,6 +1486,7 @@ private fun TasksTabArtifactDialogs(
     onSubmitTask: (String, List<ChatAttachment>) -> Unit,
     onModifyFileWithAi: (TaskMediaArtifact, String) -> Unit,
     onRegenerateMedia: (TaskMediaArtifact, String) -> Unit,
+    onOpenTaskSettings: () -> Unit = {},
     onFeedback: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
