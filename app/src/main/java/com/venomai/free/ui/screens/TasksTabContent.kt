@@ -1835,9 +1835,9 @@ private fun TasksTabMessagesSection(
                             val isActiveTail = taskState.isRunning && entry == displayEntries.lastOrNull()
                             val nextAssistantDuration = displayEntries
                                 .drop(displayEntries.indexOf(entry) + 1)
-                                .filterIsInstance<TaskDisplayEntry.Message>()
-                                .firstOrNull { it.msg.role == TaskMessageRole.ASSISTANT && it.msg.workedDurationSec > 0 }
-                                ?.msg?.workedDurationSec ?: 0
+                                .filterIsInstance<TaskDisplayEntry.SingleMessage>()
+                                .firstOrNull { it.message.role == TaskMessageRole.ASSISTANT && it.message.workedDurationSec > 0 }
+                                ?.message?.workedDurationSec ?: 0
                             val firstTs = entry.steps.firstOrNull()?.timestampMs ?: 0L
                             val lastTs = entry.steps.lastOrNull()?.timestampMs ?: firstTs
                             val computedSec = ((lastTs - firstTs) / 1000L).toInt().coerceAtLeast(1)
