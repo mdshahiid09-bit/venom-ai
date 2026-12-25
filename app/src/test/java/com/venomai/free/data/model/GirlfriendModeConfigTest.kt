@@ -157,8 +157,32 @@ class GirlfriendModeConfigTest {
         assertTrue(full.contains("10:30 PM+"))
 
         val pinned = GirlfriendVoiceEngine.buildCompactPinnedDirective(gf)
-        assertTrue(pinned.contains("REALISTIC VOCAL REACTION PALETTE"))
-        assertTrue(pinned.contains("REACT-FIRST -> TOOL -> HONEST CLAIM"))
+        assertTrue(
+            "Compact pinned directive must be <= 950 chars (was ${pinned.length})",
+            pinned.length <= 950
+        )
+        assertTrue(
+            "Compact pinned directive must fit cleanly inside gfBudget=1400 (was ${pinned.length})",
+            pinned.length <= 1350
+        )
+        val tightBudgetSlice = pinned.take(1400)
+        listOf("aww", "oh yeah", "oho", "oh no", "hmmm").forEach { reaction ->
+            assertTrue("Missing '$reaction' inside tight-TPM gfBudget slice", tightBudgetSlice.contains(reaction))
+        }
+        assertTrue(tightBudgetSlice.contains("React-First->run tool"))
+
+        // Verify ALL 5 tone families stay strictly <= 950 chars
+        GirlfriendVoiceEngine.TONE_FAMILIES.forEach { family ->
+            val maxPresetLen = family.tones.maxOf { tone ->
+                GirlfriendVoiceEngine.buildCompactPinnedDirective(
+                    gf.copy(activeToneFamily = family.id, activeTonePreset = tone)
+                ).length
+            }
+            assertTrue(
+                "Tone family '${family.id}' exceeded 950 chars (max=$maxPresetLen)",
+                maxPresetLen <= 950
+            )
+        }
 
         assertFalse(GirlfriendVoiceEngine.isLateNightSoftWindow(22, 15))
         assertTrue(GirlfriendVoiceEngine.isLateNightSoftWindow(22, 30))

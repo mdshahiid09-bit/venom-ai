@@ -569,6 +569,9 @@ internal fun VenomViewModel.sendStandaloneChatText(
                 val formatted = aiBrain.formatAndValidateAssistantText(outcome.replyText)
                     ?.takeIf { it.isNotBlank() }
                     ?: outcome.replyText.trim()
+                if (current.girlfriendMode.enabled) {
+                    textChatVocalReactionTracker.recordFromAssistantText(formatted)
+                }
                 if (turnAgentTracker.hasProgress()) {
                     finalizeAgentCardMessage(
                         tracker = turnAgentTracker,
@@ -681,12 +684,14 @@ internal fun VenomViewModel.sendStandaloneChatText(
 }
 
 
+private val textChatVocalReactionTracker = com.venomai.free.brain.VocalReactionTracker()
+
 internal fun VenomViewModel.buildTextChatSystemPrompt(historySnapshot: List<String>): String {
     val current = _uiState.value
 
     val allMemories = memoryStore.all()
     val digest = buildCrossSessionDigestIfEnabled()
-    val prompt = aiBrain.assembleSystemPrompt(
+    val basePrompt = aiBrain.assembleSystemPrompt(
         settings = current.settings,
         memories = allMemories,
         recentContext = historySnapshot,
@@ -705,6 +710,13 @@ internal fun VenomViewModel.buildTextChatSystemPrompt(historySnapshot: List<Stri
         verifiedEntitlement = entitlementManager.entitlement.value,
         pastSessionsDigest = digest
     )
+    val prompt = if (current.girlfriendMode.enabled && current.girlfriendMode.naturalReactionsEnabled) {
+        val antiRepeat = textChatVocalReactionTracker.buildAvoidRepeatDirective()
+        val gfTextAnchor = "\n\n[GF TEXT REACTION REMINDER]: Express 1-2 natural, mature vocal reactions matching mood (aww/oww/hayye/hmm-mm, oh yeah!/yayy!/wahh!/omg!, oho!/arre!/achha ji?, oh no/arre yaar/soft sigh, hmmm/accha/ruko na) in the selected language — never dry robotic text, never childish spam."
+        basePrompt + gfTextAnchor + (if (!antiRepeat.isNullOrBlank()) "\n$antiRepeat" else "")
+    } else {
+        basePrompt
+    }
     _promptTokenBudget.value = com.venomai.free.auth.PromptTokenBudgetSnapshot(
         systemPromptChars = prompt.length,
         estimatedTokens = (prompt.length / 4).coerceAtLeast(1),
