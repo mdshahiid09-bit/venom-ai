@@ -1745,16 +1745,10 @@ private fun TasksTabMessagesSection(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    val allLiveEventsMap by com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.eventsBySession.collectAsStateWithLifecycle()
     val allSummariesMap by com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.summariesBySession.collectAsStateWithLifecycle()
     val pendingApprovalsList by com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.pendingApprovals.collectAsStateWithLifecycle()
     LaunchedEffect(taskState.activeSessionId) {
         com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.loadSessionFromDb(taskState.activeSessionId)
-    }
-    val activePlanItems = remember(allLiveEventsMap, taskState.activeSessionId) {
-        allLiveEventsMap[taskState.activeSessionId].orEmpty()
-            .lastOrNull { it.kind == com.venomai.free.taskagent.liveactivity.AgyEventKind.PLAN }
-            ?.planItems.orEmpty()
     }
     val sessionApprovals = remember(pendingApprovalsList, taskState.activeSessionId) {
         pendingApprovalsList.filter { it.sessionId == taskState.activeSessionId }
@@ -1763,12 +1757,6 @@ private fun TasksTabMessagesSection(
         allSummariesMap[taskState.activeSessionId].orEmpty().firstOrNull()
     }
     Column(modifier = modifier.fillMaxWidth()) {
-        if (activePlanItems.isNotEmpty() && taskState.isRunning) {
-            com.venomai.free.taskagent.liveactivity.AgyRealPlanCard(
-                items = activePlanItems,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
-        }
         // Messages Area (Exact same Transcript-style bubble & chip UI)
         if (taskState.messages.isEmpty() && !taskState.isRunning) {
             TasksTabEmptyOrbHero(
@@ -2369,9 +2357,16 @@ private fun TasksTabComposerSection(
         }
 
         // Floating "+ No project ⌄" pill cleanly above composer box (hidden when attached N/N tray is active)
+        val allLiveEventsForTray by com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.eventsBySession.collectAsStateWithLifecycle()
+        val realPlanItemsForTray = remember(allLiveEventsForTray, taskState.activeSessionId) {
+            allLiveEventsForTray[taskState.activeSessionId].orEmpty()
+                .lastOrNull { it.kind == com.venomai.free.taskagent.liveactivity.AgyEventKind.PLAN }
+                ?.planItems.orEmpty()
+        }
+        val hasRealPlanTray = realPlanItemsForTray.size >= 2
         val activeProjectDir = taskState.sessions.firstOrNull { it.id == taskState.activeSessionId }?.workspaceDir.orEmpty()
         val projectLabel = com.venomai.free.taskagent.AgyReferencePreferences.extractProjectName(activeProjectDir)
-        val showAttachedStepsTray = taskState.liveWorkSteps.size >= 2
+        val showAttachedStepsTray = hasRealPlanTray || taskState.liveWorkSteps.size >= 2
         if (!showAttachedStepsTray) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
@@ -2467,10 +2462,14 @@ private fun TasksTabComposerSection(
             }
         )
 
-        // Attached N/N steps expandable tray (ref 1000009370.jpg) — flush above composer, ONLY for 2+ real steps!
+        // Attached N/N steps expandable tray (official Antigravity bottom tray) — flush above composer!
         Column(modifier = Modifier.fillMaxWidth()) {
-            if (showAttachedStepsTray) {
-                AgyAttachedStepsTray(
+            when {
+                hasRealPlanTray -> com.venomai.free.taskagent.liveactivity.AgyBottomPlanProgressTray(
+                    items = realPlanItemsForTray,
+                    sessionKey = taskState.activeSessionId
+                )
+                showAttachedStepsTray -> AgyAttachedStepsTray(
                     steps = taskState.liveWorkSteps,
                     isRunning = taskState.isRunning
                 )

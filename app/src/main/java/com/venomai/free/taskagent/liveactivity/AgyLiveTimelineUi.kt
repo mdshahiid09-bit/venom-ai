@@ -2,6 +2,19 @@ package com.venomai.free.taskagent.liveactivity
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +37,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,7 +60,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -65,81 +85,94 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Live pinned real Plan checklist — rendered ONLY when agy actually emitted `update_steps`.
+ * Official Antigravity Bottom Progress Tray (flush above composer):
+ * - 100% real `update_steps` data from transcript.jsonl ONLY (zero fake/demo/dummy steps).
+ * - Starts compact (1-line header) so chat stays completely open & readable.
+ * - Renders ONLY when 2+ real items exist.
+ * - Calm subtle surface + 1dp hairline border matching live System | Light | Dark theme.
  */
 @Composable
-fun AgyRealPlanCard(
+fun AgyBottomPlanProgressTray(
     items: List<AgyPlanItem>,
+    sessionKey: String = "",
     modifier: Modifier = Modifier
 ) {
-    if (items.isEmpty()) return
-    var expanded by remember { mutableStateOf(true) }
+    if (items.size < 2) return
+    var expanded by remember(sessionKey) { mutableStateOf(false) }
     val doneCount = items.count { it.status == "done" || it.status == "skipped" }
+    val totalCount = items.size
+    val allDone = doneCount == totalCount
+    val activeItem = remember(items) {
+        items.firstOrNull { it.status == "in_progress" }
+            ?: items.firstOrNull { it.status == "failed" }
+            ?: items.firstOrNull { it.status == "pending" }
+    }
+    val headerText = if (allDone) "$doneCount/$totalCount steps" else activeItem?.title.orEmpty().ifBlank { "$doneCount/$totalCount steps" }
+    val hasActive = items.any { it.status == "in_progress" }
+
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        label = "planTrayChevron"
+    )
+    val infTransition = if (hasActive) rememberInfiniteTransition(label = "planTrayArc") else null
+    val arcAngle by (infTransition?.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
+        label = "planArcAngle"
+    ) ?: remember { mutableStateOf(0f) })
+
+    val topShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    val calmSurface = ClayColors.SurfaceSoft
+    val hairline = VenomColors.GlassBorderSubtle
+    val ringTrack = VenomColors.GlassBorderSubtle
+    val ringAccent = VenomColors.TextSecondary
+    val doneOutline = VenomColors.EmeraldAccent
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(ClayColors.SurfaceWhite)
-            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(18.dp))
-            .animateContentSize()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .clip(topShape)
+            .background(calmSurface)
+            .border(1.dp, hairline, topShape)
+            .animateContentSize(animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing))
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { expanded = !expanded },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+        // Expanded checklist animates smoothly upward above the compact header row
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(tween(200, easing = FastOutSlowInEasing), expandFrom = Alignment.Bottom) + fadeIn(tween(150)),
+            exit = shrinkVertically(tween(180, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Bottom) + fadeOut(tween(120))
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 240.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_check),
-                    contentDescription = null,
-                    tint = if (doneCount == items.size) VenomColors.EmeraldAccent else VenomColors.CyanAccent,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = "Plan ($doneCount/${items.size})",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = VenomColors.TextPrimary,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            Text(
-                text = if (expanded) "Hide" else "Show",
-                style = MaterialTheme.typography.labelSmall,
-                color = VenomColors.CyanAccent,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-        AnimatedVisibility(visible = expanded) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items.forEach { item ->
-                    val isDone = item.status == "done"
+                    val isDone = item.status == "done" || item.status == "skipped"
                     val isActive = item.status == "in_progress"
                     val isFailed = item.status == "failed"
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         when {
                             isDone -> Box(
                                 modifier = Modifier
                                     .size(16.dp)
                                     .clip(CircleShape)
-                                    .background(VenomColors.EmeraldAccent),
+                                    .border(1.3.dp, doneOutline, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_check),
                                     contentDescription = "Done",
-                                    tint = Color.White,
+                                    tint = doneOutline,
                                     modifier = Modifier.size(10.dp)
                                 )
                             }
@@ -147,26 +180,26 @@ fun AgyRealPlanCard(
                                 modifier = Modifier
                                     .size(16.dp)
                                     .clip(CircleShape)
-                                    .background(VenomColors.CrimsonAccent),
+                                    .border(1.3.dp, VenomColors.CrimsonAccent, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_close),
                                     contentDescription = "Failed",
-                                    tint = Color.White,
+                                    tint = VenomColors.CrimsonAccent,
                                     modifier = Modifier.size(9.dp)
                                 )
                             }
                             isActive -> CircularProgressIndicator(
-                                color = VenomColors.CyanAccent,
-                                strokeWidth = 1.8.dp,
+                                color = ringAccent,
+                                strokeWidth = 1.6.dp,
                                 modifier = Modifier.size(15.dp)
                             )
                             else -> Box(
                                 modifier = Modifier
                                     .size(15.dp)
                                     .clip(CircleShape)
-                                    .border(1.5.dp, VenomColors.GlassBorder, CircleShape)
+                                    .border(1.2.dp, VenomColors.GlassBorderSubtle, CircleShape)
                             )
                         }
                         Text(
@@ -175,8 +208,10 @@ fun AgyRealPlanCard(
                             color = when {
                                 isDone -> VenomColors.TextSecondary
                                 isFailed -> VenomColors.CrimsonAccent
-                                else -> VenomColors.TextPrimary
+                                isActive -> VenomColors.TextPrimary
+                                else -> VenomColors.TextMuted
                             },
+                            fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -185,7 +220,107 @@ fun AgyRealPlanCard(
                 }
             }
         }
+
+        if (expanded) {
+            HorizontalDivider(color = hairline, modifier = Modifier.padding(horizontal = 14.dp))
+        }
+
+        // Compact 1-line Header Row (always visible)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            Box(modifier = Modifier.size(17.dp), contentAlignment = Alignment.Center) {
+                when {
+                    allDone -> Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .border(1.3.dp, doneOutline, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_check),
+                            contentDescription = "Completed",
+                            tint = doneOutline,
+                            modifier = Modifier.size(10.dp)
+                        )
+                    }
+                    hasActive -> Canvas(modifier = Modifier.size(15.dp)) {
+                        val sw = 1.7.dp.toPx()
+                        val sz = Size(size.width - sw, size.height - sw)
+                        val tl = Offset(sw / 2f, sw / 2f)
+                        drawArc(
+                            color = ringTrack,
+                            startAngle = 0f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = tl,
+                            size = sz,
+                            style = Stroke(width = sw, cap = StrokeCap.Round)
+                        )
+                        rotate(degrees = arcAngle) {
+                            drawArc(
+                                color = ringAccent,
+                                startAngle = -90f,
+                                sweepAngle = 110f,
+                                useCenter = false,
+                                topLeft = tl,
+                                size = sz,
+                                style = Stroke(width = sw, cap = StrokeCap.Round)
+                            )
+                        }
+                    }
+                    else -> Box(
+                        modifier = Modifier
+                            .size(15.dp)
+                            .clip(CircleShape)
+                            .border(1.3.dp, VenomColors.GlassBorder, CircleShape)
+                    )
+                }
+            }
+            Text(
+                text = headerText,
+                style = MaterialTheme.typography.labelMedium,
+                color = VenomColors.TextPrimary,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "$doneCount/$totalCount",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                color = VenomColors.TextMuted,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = "⌄",
+                style = MaterialTheme.typography.labelMedium,
+                color = VenomColors.TextMuted,
+                modifier = Modifier.rotate(chevronRotation)
+            )
+        }
     }
+}
+
+/**
+ * Calm inline plan checklist (used inside expanded timeline sheet).
+ */
+@Composable
+fun AgyRealPlanCard(
+    items: List<AgyPlanItem>,
+    modifier: Modifier = Modifier
+) {
+    if (items.isEmpty()) return
+    AgyBottomPlanProgressTray(
+        items = items,
+        modifier = modifier
+    )
 }
 
 /**
