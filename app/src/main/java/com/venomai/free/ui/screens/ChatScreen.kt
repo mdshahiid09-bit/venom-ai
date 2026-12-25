@@ -171,6 +171,8 @@ fun ChatScreen(
         }
     }
     var inputText by remember { mutableStateOf("") }
+    var fullscreenImageAttachment by remember { mutableStateOf<TranscriptAttachmentRef?>(null) }
+    val clipboard = LocalClipboardManager.current
     val assistantTitle = DeveloperIdentity.ASSISTANT_NAME.uppercase()
 
     val hasAnyContent = uiState.transcripts.isNotEmpty() ||

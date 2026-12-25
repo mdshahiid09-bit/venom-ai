@@ -457,10 +457,8 @@ fun PersonalInfoScreen(
                 dob = ""
                 religion = ""
                 occupation = ""
-                preferredLanguage = ""
                 preferredTone = ""
                 emergencyContact = ""
-                additionalInfo = ""
                 onClearAllProfile()
             },
             onDismiss = { showClearAllDialog = false }
