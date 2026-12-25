@@ -2317,6 +2317,68 @@ private fun TasksTabComposerSection(
             }
         }
 
+        // Floating Gemini-style Live Voice Transcribe Pill (keeps existing typed composer text visible underneath!)
+        val transcribeCtx = LocalContext.current
+        val transcribeController = remember(transcribeCtx) {
+            com.venomai.free.taskagent.AgyVoiceTranscribeController(transcribeCtx)
+        }
+        val transcribeState by transcribeController.stateFlow.collectAsStateWithLifecycle()
+        var showMicDeniedDialog by remember { mutableStateOf(false) }
+        val micPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            if (granted) transcribeController.startListening() else showMicDeniedDialog = true
+        }
+        DisposableEffect(transcribeController) {
+            onDispose { transcribeController.dispose() }
+        }
+        if (showMicDeniedDialog) {
+            AlertDialog(
+                onDismissRequest = { showMicDeniedDialog = false },
+                containerColor = ClayColors.SurfaceWhite,
+                title = { Text("Microphone Permission Needed", color = VenomColors.TextPrimary, fontWeight = FontWeight.SemiBold) },
+                text = { Text("Allow microphone access to dictate tasks directly inside the composer.", color = VenomColors.TextSecondary) },
+                confirmButton = {
+                    TextButton(onClick = { showMicDeniedDialog = false }) {
+                        Text("OK", color = VenomColors.CyanAccent, fontWeight = FontWeight.Bold)
+                    }
+                }
+            )
+        }
+        val activeBridgeUrl = taskState.config.effectiveBaseUrl(com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI)
+        val activePolishModel = taskState.sessions.firstOrNull { it.id == taskState.activeSessionId }?.modelId
+            ?.takeIf { it.isNotBlank() } ?: taskState.config.primaryModel
+        com.venomai.free.ui.components.AgyVoiceTranscribePill(
+            state = transcribeState,
+            onCancel = { transcribeController.cancel() },
+            onStopAndInsert = {
+                transcribeController.stopAndPolish(activeBridgeUrl, activePolishModel) { cleaned, usedRaw ->
+                    if (cleaned.isNotBlank()) {
+                        ui.inputText = com.venomai.free.taskagent.AgyVoiceTranscribeUtils.appendToComposer(ui.inputText, cleaned)
+                        if (usedRaw) onFeedback("Inserted raw transcript — polish unavailable")
+                    }
+                }
+            },
+            onSendDirect = {
+                transcribeController.stopAndPolish(activeBridgeUrl, activePolishModel) { cleaned, usedRaw ->
+                    val merged = com.venomai.free.taskagent.AgyVoiceTranscribeUtils.appendToComposer(ui.inputText, cleaned)
+                    if (merged.isNotBlank()) {
+                        val atts = ui.pendingAttachments
+                        ui.inputText = ""
+                        ui.pendingAttachments = emptyList()
+                        ui.showModeMenu = false
+                        if (usedRaw) onFeedback("Inserted raw transcript — polish unavailable")
+                        if (taskState.isRunning) {
+                            ui.queuedMessages = ui.queuedMessages + (merged to atts)
+                            onFeedback("Added to queue.")
+                        } else {
+                            onSubmitTask(merged, atts)
+                        }
+                    }
+                }
+            }
+        )
+
         // Attached N/N steps expandable tray (ref 1000009370.jpg) — flush above composer, ONLY for 2+ real steps!
         Column(modifier = Modifier.fillMaxWidth()) {
             if (showAttachedStepsTray) {
@@ -2435,21 +2497,39 @@ private fun TasksTabComposerSection(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                // [Mic] (hints speaking via Venom Live — zero local Android TTS)
+                // [Mic] Live silent background voice transcribe -> floating pill above composer
+                val micActive = transcribeState.phase != com.venomai.free.taskagent.TranscribePhase.IDLE
                 Box(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(ClayColors.SurfaceSoft)
+                        .background(if (micActive) VenomColors.CyanAccent.copy(alpha = 0.20f) else ClayColors.SurfaceSoft)
+                        .border(
+                            width = if (micActive) 1.dp else 0.dp,
+                            color = if (micActive) VenomColors.CyanAccent.copy(alpha = 0.5f) else Color.Transparent,
+                            shape = CircleShape
+                        )
                         .clickable {
-                            onFeedback("Speak via Venom Live mic button to dictate tasks hands-free.")
+                            if (micActive) {
+                                transcribeController.cancel()
+                            } else {
+                                val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                                    transcribeCtx,
+                                    android.Manifest.permission.RECORD_AUDIO
+                                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                if (granted) {
+                                    transcribeController.startListening()
+                                } else {
+                                    micPermLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
                         },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_mic),
-                        contentDescription = "Voice via Venom Live",
-                        tint = VenomColors.TextSecondary,
+                        contentDescription = if (micActive) "Cancel voice transcribe" else "Dictate prompt",
+                        tint = if (micActive) VenomColors.CyanAccent else VenomColors.TextSecondary,
                         modifier = Modifier.size(16.dp)
                     )
                 }
