@@ -73,7 +73,6 @@ import com.venomai.free.R
 import com.venomai.free.taskagent.AgyColorScheme
 import com.venomai.free.taskagent.AgyProfileInfo
 import com.venomai.free.taskagent.AgyReferencePreferences
-import com.venomai.free.taskagent.AgyToolPermission
 import com.venomai.free.taskagent.QuotaRingData
 import com.venomai.free.taskagent.TaskAgentUiState
 import com.venomai.free.ui.components.ClayColors
@@ -923,8 +922,8 @@ private fun SheetActionPill(label: String, accent: Color, modifier: Modifier = M
  */
 @Composable
 fun AgyShieldPermissionDialog(
-    currentPermission: AgyToolPermission,
-    onSelectPermission: (AgyToolPermission) -> Unit,
+    currentMode: com.venomai.free.taskagent.AgyPermissionMode,
+    onSelectMode: (com.venomai.free.taskagent.AgyPermissionMode) -> Unit,
     onOpenAllPermissions: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -963,25 +962,30 @@ fun AgyShieldPermissionDialog(
                     fontWeight = FontWeight.Bold
                 )
             }
-            AgyToolPermission.entries.forEach { perm ->
-                val selected = currentPermission == perm
+            com.venomai.free.taskagent.AgyPermissionMode.entries.forEach { mode ->
+                val selected = currentMode == mode
+                val accent = when (mode) {
+                    com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS -> VenomColors.AmberAccent
+                    com.venomai.free.taskagent.AgyPermissionMode.AUTO_EDIT -> VenomColors.EmeraldAccent
+                    com.venomai.free.taskagent.AgyPermissionMode.ASK -> VenomColors.CyanAccent
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(if (selected) VenomColors.CyanAccent.copy(alpha = 0.12f) else ClayColors.SurfaceSoft)
-                        .border(1.dp, if (selected) VenomColors.CyanAccent else VenomColors.GlassBorderSubtle, RoundedCornerShape(16.dp))
-                        .clickable { onSelectPermission(perm); onDismiss() }
+                        .background(if (selected) accent.copy(alpha = 0.12f) else ClayColors.SurfaceSoft)
+                        .border(1.dp, if (selected) accent else VenomColors.GlassBorderSubtle, RoundedCornerShape(16.dp))
+                        .clickable { onSelectMode(mode); onDismiss() }
                         .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(perm.label, style = MaterialTheme.typography.bodySmall, color = VenomColors.TextPrimary, fontWeight = FontWeight.SemiBold)
-                        Text(perm.subtitle, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = VenomColors.TextMuted)
+                        Text(mode.label, style = MaterialTheme.typography.bodySmall, color = VenomColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                        Text(mode.subtitle, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = VenomColors.TextMuted)
                     }
                     if (selected) {
-                        Icon(painter = painterResource(id = R.drawable.ic_check), contentDescription = null, tint = VenomColors.CyanAccent, modifier = Modifier.size(18.dp))
+                        Icon(painter = painterResource(id = R.drawable.ic_check), contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -994,7 +998,7 @@ fun AgyShieldPermissionDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("All Permissions", style = MaterialTheme.typography.labelLarge, color = VenomColors.CyanAccent, fontWeight = FontWeight.SemiBold)
+                Text("All Permissions & Saved Rules", style = MaterialTheme.typography.labelLarge, color = VenomColors.CyanAccent, fontWeight = FontWeight.SemiBold)
                 Icon(painter = painterResource(id = R.drawable.ic_arc_chevron_right), contentDescription = null, tint = VenomColors.CyanAccent, modifier = Modifier.size(16.dp))
             }
         }

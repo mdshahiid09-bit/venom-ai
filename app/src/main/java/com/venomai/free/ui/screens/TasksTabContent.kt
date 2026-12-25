@@ -861,18 +861,18 @@ private fun TasksTabDialogsHost(
     }
     if (ui.showShieldPermissionPopup) {
         val ctx = LocalContext.current
-        val scope = rememberCoroutineScope()
-        val curPerm by com.venomai.free.taskagent.AgyReferencePreferences.toolPermissionFlow.collectAsStateWithLifecycle()
+        LaunchedEffect(ctx) { com.venomai.free.taskagent.AgyPermissionStore.init(ctx) }
+        val curMode by com.venomai.free.taskagent.AgyPermissionStore.modeFlow.collectAsStateWithLifecycle()
+        val bridgeUrlNow = taskState.config.effectiveBaseUrl(com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI)
         AgyShieldPermissionDialog(
-            currentPermission = curPerm,
-            onSelectPermission = { perm ->
-                scope.launch(Dispatchers.IO) {
-                    com.venomai.free.taskagent.AgyReferencePreferences.setToolPermission(ctx, perm)
-                }
+            currentMode = curMode,
+            onSelectMode = { permMode ->
+                com.venomai.free.taskagent.AgyPermissionStore.setBridgeUrl(bridgeUrlNow)
+                com.venomai.free.taskagent.AgyPermissionStore.setMode(ctx, permMode, syncToBridge = true)
                 com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateConfig { cfg ->
-                    cfg.copy(agyMode = perm.agyMode)
+                    cfg.copy(agyMode = permMode.agyCliMode)
                 }
-                onFeedback("Permission: ${perm.label}")
+                onFeedback("Permission: ${permMode.label}")
             },
             onOpenAllPermissions = {
                 com.venomai.free.taskagent.AgyStudioNavBridge.requestPage("SAFETY")
@@ -2643,26 +2643,39 @@ private fun TasksTabComposerSection(
                     }
                 )
 
-                // [Shield Permission]
-                val curPerm by com.venomai.free.taskagent.AgyReferencePreferences.toolPermissionFlow.collectAsStateWithLifecycle()
-                Box(
+                // [Shield Permission] — single source of truth (`Ask` / `Auto-Edit` / `Full Access`)
+                val shieldCtx = LocalContext.current
+                LaunchedEffect(shieldCtx) { com.venomai.free.taskagent.AgyPermissionStore.init(shieldCtx) }
+                val curPermMode by com.venomai.free.taskagent.AgyPermissionStore.modeFlow.collectAsStateWithLifecycle()
+                val shieldTint = when (curPermMode) {
+                    com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS -> VenomColors.AmberAccent
+                    com.venomai.free.taskagent.AgyPermissionMode.AUTO_EDIT -> VenomColors.EmeraldAccent
+                    com.venomai.free.taskagent.AgyPermissionMode.ASK -> VenomColors.CyanAccent
+                }
+                Row(
                     modifier = Modifier
-                        .size(36.dp)
+                        .height(34.dp)
                         .clip(CircleShape)
                         .background(ClayColors.SurfaceSoft)
-                        .border(
-                            1.dp,
-                            if (curPerm == com.venomai.free.taskagent.AgyToolPermission.STRICT) VenomColors.AmberAccent.copy(alpha = 0.55f) else VenomColors.EmeraldAccent.copy(alpha = 0.45f),
-                            CircleShape
-                        )
-                        .clickable { ui.showShieldPermissionPopup = true },
-                    contentAlignment = Alignment.Center
+                        .border(1.dp, shieldTint.copy(alpha = 0.50f), CircleShape)
+                        .clickable { ui.showShieldPermissionPopup = true }
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_shield),
-                        contentDescription = "Tool Permissions",
-                        tint = if (curPerm == com.venomai.free.taskagent.AgyToolPermission.STRICT) VenomColors.AmberAccent else VenomColors.EmeraldAccent,
-                        modifier = Modifier.size(16.dp)
+                        contentDescription = "Tool Permissions: ${curPermMode.label}",
+                        tint = shieldTint,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = curPermMode.shortLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = shieldTint,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
 

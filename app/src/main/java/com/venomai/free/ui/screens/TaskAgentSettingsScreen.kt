@@ -36,6 +36,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -173,19 +174,16 @@ fun TaskAgentSettingsScreen(
                 TaskSettingsPage.HUB -> {
                     val cachedProfile by com.venomai.free.taskagent.AgyReferencePreferences.profileFlow.collectAsState()
                     val colorScheme by com.venomai.free.taskagent.AgyReferencePreferences.colorSchemeFlow.collectAsState()
-                    val toolPerm by com.venomai.free.taskagent.AgyReferencePreferences.toolPermissionFlow.collectAsState()
+                    val settingsCtx = LocalContext.current
+                    LaunchedEffect(settingsCtx) { com.venomai.free.taskagent.AgyPermissionStore.init(settingsCtx) }
+                    val permMode by com.venomai.free.taskagent.AgyPermissionStore.modeFlow.collectAsState()
                     val effectiveProfile = remember(agy.accountEmail, agy.accountName, agy.accountPictureUrl, agy.accountPlan, cachedProfile) {
                         resolveEffectiveAgyProfile(agy.accountEmail, agy.accountName, agy.accountPictureUrl, agy.accountPlan, cachedProfile)
                     }
                     val activeModelShort = remember(cfg.primaryModel) {
                         cfg.primaryModel.trim().takeIf { it.isNotBlank() }?.let { shortAgyModelName(it) }.orEmpty()
                     }
-                    val isFullAccess = cfg.agyMode.equals("full-access", ignoreCase = true) || cfg.agyMode.equals("auto", ignoreCase = true)
-                    val permLabel = when {
-                        isFullAccess -> "Full"
-                        toolPerm == com.venomai.free.taskagent.AgyToolPermission.STRICT -> "Ask"
-                        else -> "Sandbox"
-                    }
+                    val permLabel = permMode.shortLabel
                     AgyPremiumMenuHub(
                         profile = effectiveProfile,
                         authenticated = agy.authenticated,
@@ -1368,15 +1366,23 @@ private fun SafetyRulesSection(
     onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit
 ) {
     val context = LocalContext.current
-    val currentToolPerm by com.venomai.free.taskagent.AgyReferencePreferences.toolPermissionFlow.collectAsState()
+    LaunchedEffect(context) { com.venomai.free.taskagent.AgyPermissionStore.init(context) }
+    val currentMode by com.venomai.free.taskagent.AgyPermissionStore.modeFlow.collectAsState()
+    val savedRules by com.venomai.free.taskagent.AgyPermissionStore.rulesFlow.collectAsState()
+    val bridgeUrlNow = cfg.effectiveBaseUrl(com.venomai.free.taskagent.TaskAiProvider.ANTIGRAVITY_CLI)
     var showFullAccessConfirm by remember { mutableStateOf(false) }
-    val isFullAccessOn = cfg.agyMode.equals("full-access", ignoreCase = true) || cfg.agyMode.equals("auto", ignoreCase = true)
+
+    val applyMode: (com.venomai.free.taskagent.AgyPermissionMode) -> Unit = { mode ->
+        com.venomai.free.taskagent.AgyPermissionStore.setBridgeUrl(bridgeUrlNow)
+        com.venomai.free.taskagent.AgyPermissionStore.setMode(context, mode, syncToBridge = true)
+        onUpdateConfig { it.copy(agyMode = mode.agyCliMode) }
+    }
 
     SettingsCard(
-        title = "Terminal Access",
-        subtitle = "Synced live to ~/.gemini/antigravity-cli/settings.json"
+        title = "Tool Permissions",
+        subtitle = "Single source of truth synced live to bridge, hook & settings.json"
     ) {
-        if (isFullAccessOn) {
+        if (currentMode == com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1388,42 +1394,44 @@ private fun SafetyRulesSection(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Full Access ON",
+                    text = "Full Access ON (Zero Prompts)",
                     style = MaterialTheme.typography.labelMedium,
                     color = VenomColors.AmberAccent,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Turn OFF",
+                    text = "Switch to Ask",
                     style = MaterialTheme.typography.labelSmall,
                     color = VenomColors.CyanAccent,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable {
-                        com.venomai.free.taskagent.AgyReferencePreferences.setToolPermission(
-                            context,
-                            com.venomai.free.taskagent.AgyToolPermission.STRICT
-                        )
-                        onUpdateConfig { it.copy(agyMode = com.venomai.free.taskagent.AgyToolPermission.STRICT.wireValue) }
-                    }
+                    modifier = Modifier.clickable { applyMode(com.venomai.free.taskagent.AgyPermissionMode.ASK) }
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
         }
-        com.venomai.free.taskagent.AgyToolPermission.entries.forEach { perm ->
-            val selected = currentToolPerm == perm && !isFullAccessOn
+        com.venomai.free.taskagent.AgyPermissionMode.entries.forEach { mode ->
+            val selected = currentMode == mode
+            val accent = when (mode) {
+                com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS -> VenomColors.AmberAccent
+                com.venomai.free.taskagent.AgyPermissionMode.AUTO_EDIT -> VenomColors.EmeraldAccent
+                com.venomai.free.taskagent.AgyPermissionMode.ASK -> VenomColors.CyanAccent
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(if (selected) VenomColors.CyanAccent.copy(alpha = 0.12f) else ClayColors.SurfaceSoft)
+                    .background(if (selected) accent.copy(alpha = 0.12f) else ClayColors.SurfaceSoft)
                     .border(
                         width = 1.dp,
-                        color = if (selected) VenomColors.CyanAccent.copy(alpha = 0.5f) else VenomColors.GlassBorderSubtle,
+                        color = if (selected) accent.copy(alpha = 0.55f) else VenomColors.GlassBorderSubtle,
                         shape = RoundedCornerShape(14.dp)
                     )
                     .clickable {
-                        com.venomai.free.taskagent.AgyReferencePreferences.setToolPermission(context, perm)
-                        onUpdateConfig { it.copy(agyMode = perm.wireValue) }
+                        if (mode == com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS && !selected) {
+                            showFullAccessConfirm = true
+                        } else {
+                            applyMode(mode)
+                        }
                     }
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1431,15 +1439,13 @@ private fun SafetyRulesSection(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = perm.label,
+                        text = mode.label,
                         style = MaterialTheme.typography.bodyMedium,
                         color = VenomColors.TextPrimary,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = if (perm == com.venomai.free.taskagent.AgyToolPermission.PROCEED_IN_SANDBOX)
-                            "Auto-proceed safely inside the active project sandbox"
-                        else "Ask before edits or commands (default safe mode)",
+                        text = mode.subtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = VenomColors.TextMuted
                     )
@@ -1448,59 +1454,82 @@ private fun SafetyRulesSection(
                     Icon(
                         painter = painterResource(id = R.drawable.ic_check),
                         contentDescription = "Selected",
-                        tint = VenomColors.CyanAccent,
+                        tint = accent,
                         modifier = Modifier.size(16.dp)
                     )
                 }
             }
             Spacer(modifier = Modifier.height(6.dp))
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(if (isFullAccessOn) VenomColors.AmberAccent.copy(alpha = 0.12f) else ClayColors.SurfaceSoft)
-                .border(
-                    width = 1.dp,
-                    color = if (isFullAccessOn) VenomColors.AmberAccent.copy(alpha = 0.5f) else VenomColors.GlassBorderSubtle,
-                    shape = RoundedCornerShape(14.dp)
-                )
-                .clickable {
-                    if (!isFullAccessOn) showFullAccessConfirm = true
-                }
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Full Access (Auto)",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = VenomColors.TextPrimary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "Runs commands automatically; app-level catastrophic guards remain active",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VenomColors.TextMuted
-                )
-            }
-            if (isFullAccessOn) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_check),
-                    contentDescription = "Selected",
-                    tint = VenomColors.AmberAccent,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = "Runs in background mode cannot pause mid-task for individual command prompts.",
-            style = MaterialTheme.typography.labelSmall,
-            color = VenomColors.TextMuted
-        )
     }
+
+    // Real Persistent Always-Allow Rules Viewer & Revoke
+    SettingsCard(
+        title = "Always Allow Rules (${savedRules.size})",
+        subtitle = "Saved rules auto-approve matching tool calls in Ask & Auto-Edit modes"
+    ) {
+        if (savedRules.isEmpty()) {
+            Text(
+                text = "No saved Always Allow rules yet. Tap Always on a live approval prompt to save one.",
+                style = MaterialTheme.typography.labelSmall,
+                color = VenomColors.TextMuted
+            )
+        } else {
+            savedRules.forEach { rule ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ClayColors.SurfaceSoft)
+                        .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = rule.toolName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VenomColors.CyanAccent,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = rule.pattern,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
+                            color = VenomColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_trash),
+                        contentDescription = "Revoke rule",
+                        tint = VenomColors.CrimsonAccent,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clickable {
+                                com.venomai.free.taskagent.AgyPermissionStore.setBridgeUrl(bridgeUrlNow)
+                                com.venomai.free.taskagent.AgyPermissionStore.removeAlwaysAllowRule(context, rule.id)
+                            }
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+            Text(
+                text = "Clear all saved rules",
+                style = MaterialTheme.typography.labelSmall,
+                color = VenomColors.CrimsonAccent,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clickable {
+                        com.venomai.free.taskagent.AgyPermissionStore.setBridgeUrl(bridgeUrlNow)
+                        com.venomai.free.taskagent.AgyPermissionStore.clearAllRules(context)
+                    }
+                    .padding(vertical = 4.dp)
+            )
+        }
+    }
+
     if (showFullAccessConfirm) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showFullAccessConfirm = false },
@@ -1510,7 +1539,7 @@ private fun SafetyRulesSection(
             },
             text = {
                 Text(
-                    "Antigravity CLI will run edits and shell commands without prompting. App-level blocks for catastrophic commands (rm -rf /, mkfs, dd, force-push) stay ON.",
+                    "Antigravity CLI will run edits, deletes, and shell commands without prompting. You can switch back to Ask or Auto-Edit at any time.",
                     color = VenomColors.TextSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -1518,7 +1547,7 @@ private fun SafetyRulesSection(
             confirmButton = {
                 androidx.compose.material3.TextButton(onClick = {
                     showFullAccessConfirm = false
-                    onUpdateConfig { it.copy(agyMode = "auto") }
+                    applyMode(com.venomai.free.taskagent.AgyPermissionMode.FULL_ACCESS)
                 }) {
                     Text("Enable Full Access", color = VenomColors.AmberAccent, fontWeight = FontWeight.Bold)
                 }

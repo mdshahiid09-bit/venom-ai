@@ -365,7 +365,7 @@ fun AgyCommandApprovalCard(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Allow command?",
+                    text = "Allow ${request.toolName.ifBlank { "command" }}?",
                     style = MaterialTheme.typography.titleSmall,
                     color = VenomColors.TextPrimary,
                     fontWeight = FontWeight.SemiBold
@@ -397,7 +397,7 @@ fun AgyCommandApprovalCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ActionChoicePill("Allow once", VenomColors.EmeraldAccent, Modifier.weight(1f), onAllowOnce)
-            ActionChoicePill("Always", VenomColors.CyanAccent, Modifier.weight(1f), onAlwaysAllowProject)
+            ActionChoicePill("Always allow", VenomColors.CyanAccent, Modifier.weight(1f), onAlwaysAllowProject)
             ActionChoicePill("Deny", VenomColors.CrimsonAccent, Modifier.weight(1f), onDeny)
         }
     }

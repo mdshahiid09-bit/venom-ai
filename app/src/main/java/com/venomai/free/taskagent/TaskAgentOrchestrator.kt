@@ -1587,6 +1587,13 @@ class TaskAgentOrchestrator(
             val turnStartMs = System.currentTimeMillis()
             val turnId = UUID.randomUUID().toString()
             val bridgeUrl = cfg.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+            AgyPermissionStore.init(appContext)
+            AgyPermissionStore.setBridgeUrl(bridgeUrl)
+            val activePermMode = AgyPermissionStore.modeFlow.value
+            val approvalMode = activePermMode.id
+            val effectiveAgyCliMode = activePermMode.agyCliMode
+            // Push active policy + persistent Always Allow rules immediately before every turn
+            AgyPermissionStore.pushStateToBridge(activePermMode, AgyPermissionStore.rulesFlow.value)
             com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.setBridgeUrl(bridgeUrl)
             val shadowSnapshot = com.venomai.free.taskagent.liveactivity.AgyShadowGitUndo.captureBeforeTurn(appContext, workspaceDir)
             com.venomai.free.taskagent.liveactivity.AgyTaskForegroundService.updateProgress(
@@ -1595,7 +1602,6 @@ class TaskAgentOrchestrator(
                 if (!explicitImagePrompt.isNullOrBlank()) "Creating image..." else "Running task...",
                 turnStartMs
             )
-            val approvalMode = if (cfg.agyMode.equals("full-access", true) || cfg.agyMode.equals("auto", true)) "auto" else "ask"
             val prootRootfsDir = com.venomai.free.terminal.VenomLinuxEnvManager.getRootfsDir(appContext)
             val imgScanRoots = listOf(
                 File(workspaceDir),
@@ -1625,7 +1631,7 @@ class TaskAgentOrchestrator(
                 bridgeBaseUrl = cfg.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI),
                 modelId = effectiveModel,
                 effort = effectiveEffort,
-                mode = cfg.agyMode,
+                mode = effectiveAgyCliMode,
                 agentName = cfg.agyAgent,
                 sandboxMode = cfg.agySandbox,
                 continueSession = shouldContinueSession,

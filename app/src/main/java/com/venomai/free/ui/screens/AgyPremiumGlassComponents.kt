@@ -30,6 +30,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,10 +53,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.venomai.free.R
 import com.venomai.free.taskagent.AgyColorScheme
+import com.venomai.free.taskagent.AgyPermissionMode
+import com.venomai.free.taskagent.AgyPermissionStore
 import com.venomai.free.taskagent.AgyProfileInfo
 import com.venomai.free.taskagent.AgyReferencePreferences
-import com.venomai.free.taskagent.AgyToolPermission
 import com.venomai.free.taskagent.TaskAgentConfig
+import com.venomai.free.taskagent.TaskAiProvider
 import com.venomai.free.ui.components.ClayColors
 import com.venomai.free.ui.theme.VenomColors
 
@@ -821,25 +824,30 @@ fun AgyPremiumPermissionsScreen(
     onUpdateConfig: ((TaskAgentConfig) -> TaskAgentConfig) -> Unit
 ) {
     val context = LocalContext.current
-    val currentToolPerm by AgyReferencePreferences.toolPermissionFlow.collectAsState()
+    LaunchedEffect(context) { AgyPermissionStore.init(context) }
+    val currentMode by AgyPermissionStore.modeFlow.collectAsState()
+    val savedRules by AgyPermissionStore.rulesFlow.collectAsState()
+    val bridgeUrlNow = cfg.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
     var showFullAccessConfirm by remember { mutableStateOf(false) }
-    val isFullAccessOn = cfg.agyMode.equals("full-access", ignoreCase = true) || cfg.agyMode.equals("auto", ignoreCase = true)
+    val isFullAccessOn = currentMode == AgyPermissionMode.FULL_ACCESS
 
-    val statusColor = when {
-        isFullAccessOn -> VenomColors.AmberAccent
-        currentToolPerm == AgyToolPermission.STRICT -> VenomColors.EmeraldAccent
-        else -> VenomColors.CyanAccent
+    val applyMode: (AgyPermissionMode) -> Unit = { mode ->
+        AgyPermissionStore.setBridgeUrl(bridgeUrlNow)
+        AgyPermissionStore.setMode(context, mode, syncToBridge = true)
+        onUpdateConfig { it.copy(agyMode = mode.agyCliMode) }
     }
-    val statusTitle = when {
-        isFullAccessOn -> "Full Access Enabled"
-        currentToolPerm == AgyToolPermission.STRICT -> "Protected (Ask Mode)"
-        else -> "Sandbox Mode"
+
+    val statusColor = when (currentMode) {
+        AgyPermissionMode.FULL_ACCESS -> VenomColors.AmberAccent
+        AgyPermissionMode.AUTO_EDIT -> VenomColors.EmeraldAccent
+        AgyPermissionMode.ASK -> VenomColors.CyanAccent
     }
-    val statusSubtitle = when {
-        isFullAccessOn -> "Commands run automatically. Catastrophic command guards stay active."
-        currentToolPerm == AgyToolPermission.STRICT -> "Default safe mode — asks before edits or commands."
-        else -> "Auto-proceeds safely inside the active project sandbox."
+    val statusTitle = when (currentMode) {
+        AgyPermissionMode.FULL_ACCESS -> "Full Access ON (Zero Prompts)"
+        AgyPermissionMode.AUTO_EDIT -> "Auto-Edit Files"
+        AgyPermissionMode.ASK -> "Ask Every Time"
     }
+    val statusSubtitle = currentMode.subtitle
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // Security Status Header Card
@@ -885,81 +893,119 @@ fun AgyPremiumPermissionsScreen(
             }
         }
 
-        // Execution Mode Card
+        // Execution Mode Card (Single Source of Truth: AgyPermissionStore)
         AgyGlassSectionHeader(title = "Execution Mode")
         AgyGlassCard(cornerRadius = 22.dp, contentPadding = 12.dp) {
-            AgyToolPermission.entries.forEach { perm ->
-                val selected = currentToolPerm == perm && !isFullAccessOn
+            AgyPermissionMode.entries.forEach { mode ->
+                val selected = currentMode == mode
+                val accent = when (mode) {
+                    AgyPermissionMode.FULL_ACCESS -> VenomColors.AmberAccent
+                    AgyPermissionMode.AUTO_EDIT -> VenomColors.EmeraldAccent
+                    AgyPermissionMode.ASK -> VenomColors.CyanAccent
+                }
                 PermissionModeOptionRow(
-                    title = perm.label,
-                    subtitle = if (perm == AgyToolPermission.PROCEED_IN_SANDBOX) {
-                        "Auto-proceed safely inside the active project sandbox"
-                    } else {
-                        "Ask before edits or commands (recommended)"
-                    },
+                    title = mode.label,
+                    subtitle = mode.subtitle,
                     selected = selected,
-                    accent = if (perm == AgyToolPermission.STRICT) VenomColors.EmeraldAccent else VenomColors.CyanAccent,
+                    accent = accent,
                     onClick = {
-                        AgyReferencePreferences.setToolPermission(context, perm)
-                        onUpdateConfig { it.copy(agyMode = perm.wireValue) }
+                        if (mode == AgyPermissionMode.FULL_ACCESS && !isFullAccessOn) {
+                            showFullAccessConfirm = true
+                        } else {
+                            applyMode(mode)
+                        }
                     }
                 )
             }
 
-            HorizontalDivider(
-                color = VenomColors.GlassBorderSubtle,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-
-            // Full Access (Auto) Warning Toggle
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (isFullAccessOn) VenomColors.AmberAccent.copy(alpha = 0.12f) else Color.Transparent)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "Full Access (Auto)",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (isFullAccessOn) VenomColors.AmberAccent else VenomColors.TextPrimary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Runs edits & commands automatically. Safety guards below remain ON.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = VenomColors.TextSecondary
-                    )
-                }
-                Switch(
-                    checked = isFullAccessOn,
-                    onCheckedChange = { wantOn ->
-                        if (wantOn) {
-                            showFullAccessConfirm = true
-                        } else {
-                            AgyReferencePreferences.setToolPermission(context, AgyToolPermission.STRICT)
-                            onUpdateConfig { it.copy(agyMode = AgyToolPermission.STRICT.wireValue) }
-                        }
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = VenomColors.AmberAccent,
-                        uncheckedThumbColor = VenomColors.TextSecondary,
-                        uncheckedTrackColor = VenomColors.GlassFillStrong,
-                        uncheckedBorderColor = VenomColors.GlassBorder
-                    )
-                )
-            }
-
             Text(
-                text = "Background runs cannot pause mid-task for individual command prompts.",
+                text = "Synced live to Android storage, bridge (/v1/permissions/mode), PreToolUse hook & settings.json — no restart needed.",
                 style = MaterialTheme.typography.labelSmall,
                 color = VenomColors.TextMuted,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
             )
+        }
+
+        // Always Allow Rules Card (view & revoke persistent rules)
+        AgyGlassSectionHeader(title = "Always Allow Rules (${savedRules.size})")
+        AgyGlassCard(cornerRadius = 22.dp, contentPadding = 14.dp) {
+            if (savedRules.isEmpty()) {
+                Text(
+                    text = "No saved Always Allow rules yet. Tap \"Always allow\" on an approval card to save a rule here.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VenomColors.TextMuted
+                )
+            } else {
+                savedRules.forEach { rule ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ClayColors.SurfaceSoft)
+                            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = rule.toolName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VenomColors.CyanAccent,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = rule.pattern,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                color = VenomColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (rule.cwd.isNotBlank()) {
+                                Text(
+                                    text = rule.cwd,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VenomColors.TextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(VenomColors.CrimsonAccent.copy(alpha = 0.12f))
+                                .clickable {
+                                    AgyPermissionStore.setBridgeUrl(bridgeUrlNow)
+                                    AgyPermissionStore.removeAlwaysAllowRule(context, rule.id, syncToBridge = true)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_trash),
+                                contentDescription = "Revoke rule",
+                                tint = VenomColors.CrimsonAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+                TextButton(
+                    onClick = {
+                        AgyPermissionStore.setBridgeUrl(bridgeUrlNow)
+                        AgyPermissionStore.clearAllRules(context, syncToBridge = true)
+                    },
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text(
+                        text = "Clear all saved rules",
+                        color = VenomColors.CrimsonAccent,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
         }
 
         // Grouped Safety Guards Card
@@ -1030,7 +1076,7 @@ fun AgyPremiumPermissionsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     showFullAccessConfirm = false
-                    onUpdateConfig { it.copy(agyMode = "auto") }
+                    applyMode(AgyPermissionMode.FULL_ACCESS)
                 }) {
                     Text("Enable", color = VenomColors.AmberAccent, fontWeight = FontWeight.Bold)
                 }

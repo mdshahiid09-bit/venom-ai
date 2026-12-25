@@ -145,8 +145,21 @@ object AgyLiveActivityRuntime {
     }
 
     fun decideApproval(approvalId: String, decision: String, onDone: ((Boolean) -> Unit)? = null) {
+        val matchedReq = _pendingApprovals.value.firstOrNull { it.id == approvalId }
         _pendingApprovals.update { list -> list.filterNot { it.id == approvalId } }
         appContext?.let { AgyTaskForegroundService.dismissApproval(it) }
+        // Persist real Always-Allow rule locally so Settings -> Permissions displays & revokes it immediately
+        if ((decision == "always_allow_project" || decision == "always_allow") && matchedReq != null) {
+            appContext?.let { ctx ->
+                com.venomai.free.taskagent.AgyPermissionStore.addAlwaysAllowRule(
+                    context = ctx,
+                    toolName = matchedReq.toolName,
+                    commandOrPath = matchedReq.command,
+                    cwd = if (decision == "always_allow_project") matchedReq.cwd else "",
+                    syncToBridge = true
+                )
+            }
+        }
         val url = "${bridgeBaseUrl.trimEnd('/')}/v1/approvals/decide"
         scope.launch {
             val ok = runCatching {

@@ -275,6 +275,151 @@ function killProcessGroup(child) {
   }, 1200).unref?.();
 }
 
+const PERMISSION_STATE_PATH = path.join(os.homedir(), ".venom_agy_permission_state.json");
+const AGY_SETTINGS_PATH = path.join(os.homedir(), ".gemini", "antigravity-cli", "settings.json");
+
+const READ_ONLY_TOOLS = new Set([
+  "read_file", "view_file", "list_dir", "find_by_name", "grep_search",
+  "search_files", "glob", "ls", "stat", "search_web", "web_search",
+  "get_status", "sandbox_info",
+]);
+const FILE_EDIT_TOOLS = new Set([
+  "write_file", "edit_file", "replace_file_content", "multi_replace_file_content",
+  "create_file", "patch_file", "apply_diff", "mkdir", "create_folder",
+]);
+const DESTRUCTIVE_DELETE_TOOLS = new Set([
+  "delete_file", "remove_file", "delete_path", "rm", "unlink", "rmdir",
+]);
+const COMMAND_TOOLS = new Set([
+  "run_command", "bash", "sh", "shell", "exec", "terminal", "execute_command",
+]);
+
+function normalizePermissionMode(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  if (["full_access", "full-access", "auto", "full"].includes(s)) return "full_access";
+  if (["auto_edit", "auto-edit", "accept-edits", "accept_edits", "proceed-in-sandbox", "proceed_in_sandbox"].includes(s)) return "auto_edit";
+  if (["ask", "strict", "plan"].includes(s)) return "ask";
+  return "";
+}
+
+function normalizeRulePattern(toolName, rawCommandOrPath) {
+  const clean = String(rawCommandOrPath || "").trim().replace(/\s+/g, " ");
+  if (!clean) return "*";
+  const t = String(toolName || "").trim().toLowerCase();
+  return COMMAND_TOOLS.has(t) ? clean.slice(0, 180) : clean.replace(/\\/g, "/").slice(0, 240);
+}
+
+function ruleMatchesTool(rule, toolName, commandOrPath, cwd) {
+  const rTool = String(rule?.toolName || "").trim().toLowerCase();
+  const tName = String(toolName || "").trim().toLowerCase();
+  if (rTool !== "*" && rTool !== tName) return false;
+  const rCwd = String(rule?.cwd || "").trim().replace(/\/+$/, "");
+  const curCwd = String(cwd || "").trim().replace(/\/+$/, "");
+  if (rCwd && curCwd && rCwd !== curCwd) return false;
+  const rPat = String(rule?.pattern || "").trim();
+  if (!rPat || rPat === "*") return true;
+  const actual = normalizeRulePattern(tName, commandOrPath);
+  if (actual === rPat) return true;
+  if (COMMAND_TOOLS.has(tName)) {
+    const firstTok = actual.split(" ")[0] || "";
+    if (rPat === firstTok) return true;
+    if (actual.startsWith(`${rPat} `)) return true;
+  } else {
+    if (actual.startsWith(rPat) || actual.endsWith(`/${rPat}`)) return true;
+  }
+  return false;
+}
+
+function resolveRequestPermissionMode(body) {
+  const explicit = normalizePermissionMode(body?.approval_mode || body?.permission_mode);
+  if (explicit) return explicit;
+  const rawMode = String(body?.mode || "").trim().toLowerCase();
+  if (rawMode && rawMode !== "accept-edits" && rawMode !== "accept_edits") {
+    const modeMapped = normalizePermissionMode(rawMode);
+    if (modeMapped) return modeMapped;
+  }
+  return activePermissionState.mode || "ask";
+}
+
+function evaluatePreToolPermission(mode, toolName, commandOrPath, cwd, rules = []) {
+  const normMode = normalizePermissionMode(mode) || "ask";
+  const tName = String(toolName || "").trim().toLowerCase();
+  if (normMode === "full_access") {
+    return { decision: "allow", reason: "Full Access mode active." };
+  }
+  if (READ_ONLY_TOOLS.has(tName)) {
+    return { decision: "allow", reason: "Read-only tool allowed." };
+  }
+  const activeRules = Array.isArray(rules) ? rules : [];
+  if (activeRules.some((r) => ruleMatchesTool(r, tName, commandOrPath, cwd))) {
+    return { decision: "allow", reason: "Matched Always Allow rule." };
+  }
+  if (normMode === "auto_edit" && FILE_EDIT_TOOLS.has(tName) && !DESTRUCTIVE_DELETE_TOOLS.has(tName)) {
+    return { decision: "allow", reason: "Auto-Edit mode active." };
+  }
+  return { decision: "ask", reason: "User approval required." };
+}
+
+function loadPermissionState() {
+  try {
+    if (fs.existsSync(PERMISSION_STATE_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(PERMISSION_STATE_PATH, "utf8"));
+      return {
+        mode: normalizePermissionMode(parsed?.mode) || "ask",
+        rules: Array.isArray(parsed?.rules) ? parsed.rules : [],
+      };
+    }
+  } catch {}
+  return { mode: "ask", rules: [] };
+}
+
+function syncSettingsJsonPermission(mode, rules) {
+  try {
+    fs.mkdirSync(path.dirname(AGY_SETTINGS_PATH), { recursive: true });
+    let existing = {};
+    if (fs.existsSync(AGY_SETTINGS_PATH)) {
+      try { existing = JSON.parse(fs.readFileSync(AGY_SETTINGS_PATH, "utf8")) || {}; } catch {}
+    }
+    const normMode = normalizePermissionMode(mode) || "ask";
+    existing.venomPermissionMode = normMode;
+    existing.toolPermission = normMode === "ask" ? "strict" : normMode === "full_access" ? "full-access" : "proceed-in-sandbox";
+    existing.venomAlwaysAllowRulesCount = Array.isArray(rules) ? rules.length : 0;
+    fs.writeFileSync(AGY_SETTINGS_PATH, JSON.stringify(existing, null, 2), "utf8");
+  } catch {}
+}
+
+let activePermissionState = loadPermissionState();
+
+function savePermissionState(mode, rules) {
+  const normMode = normalizePermissionMode(mode) || activePermissionState.mode || "ask";
+  const nextRules = Array.isArray(rules) ? rules.slice(-120) : activePermissionState.rules;
+  activePermissionState = { mode: normMode, rules: nextRules };
+  try {
+    fs.mkdirSync(path.dirname(PERMISSION_STATE_PATH), { recursive: true });
+    fs.writeFileSync(PERMISSION_STATE_PATH, JSON.stringify(activePermissionState, null, 2), "utf8");
+  } catch {}
+  syncSettingsJsonPermission(normMode, nextRules);
+  resolvePendingApprovalsForPolicy();
+  return activePermissionState;
+}
+
+function resolvePendingApprovalsForPolicy() {
+  for (const [aid, entry] of pendingApprovals.entries()) {
+    const evalRes = evaluatePreToolPermission(
+      activePermissionState.mode,
+      entry.toolName,
+      entry.command,
+      entry.cwd,
+      activePermissionState.rules
+    );
+    if (evalRes.decision === "allow") {
+      clearTimeout(entry.timer);
+      pendingApprovals.delete(aid);
+      entry.resolve(evalRes);
+    }
+  }
+}
+
 function loadProjectAllowlist() {
   try {
     if (fs.existsSync(ALLOW_STORE_PATH)) {
@@ -316,8 +461,30 @@ function addProjectAllowedCommand(cwd, cmd) {
   }
 }
 
-function installVenomPreToolHook(workspaceDir, sessionId) {
+function removeVenomPreToolHook(workspaceDir) {
+  if (!workspaceDir) return;
+  const agentsDir = path.join(workspaceDir, ".agents");
+  const hooksPath = path.join(agentsDir, "hooks.json");
+  const scriptPath = path.join(agentsDir, "venom-pre-tool-gate.mjs");
+  try { if (fs.existsSync(scriptPath)) fs.unlinkSync(scriptPath); } catch {}
+  try {
+    if (fs.existsSync(hooksPath)) {
+      const cur = JSON.parse(fs.readFileSync(hooksPath, "utf8"));
+      delete cur["venom-command-approval"];
+      if (Object.keys(cur).length === 0) fs.unlinkSync(hooksPath);
+      else fs.writeFileSync(hooksPath, JSON.stringify(cur, null, 2), "utf8");
+    }
+  } catch {}
+}
+
+function installVenomPreToolHook(workspaceDir, sessionId, mode = activePermissionState.mode) {
   if (!workspaceDir || !fs.existsSync(workspaceDir)) return () => {};
+  const normMode = normalizePermissionMode(mode) || "ask";
+  // Full Access: NEVER install blocking approval hook; remove any leftover stale hook immediately!
+  if (normMode === "full_access") {
+    removeVenomPreToolHook(workspaceDir);
+    return () => {};
+  }
   const agentsDir = path.join(workspaceDir, ".agents");
   const hooksPath = path.join(agentsDir, "hooks.json");
   const scriptPath = path.join(agentsDir, "venom-pre-tool-gate.mjs");
@@ -371,7 +538,7 @@ process.stdin.on("end", () => {
       enabled: true,
       PreToolUse: [
         {
-          matcher: "run_command",
+          matcher: ".*",
           hooks: [
             {
               type: "command",
@@ -391,11 +558,8 @@ process.stdin.on("end", () => {
     try {
       if (prevHooksExists) {
         fs.writeFileSync(hooksPath, prevHooksRaw, "utf8");
-      } else if (fs.existsSync(hooksPath)) {
-        const cur = JSON.parse(fs.readFileSync(hooksPath, "utf8"));
-        delete cur["venom-command-approval"];
-        if (Object.keys(cur).length === 0) fs.unlinkSync(hooksPath);
-        else fs.writeFileSync(hooksPath, JSON.stringify(cur, null, 2), "utf8");
+      } else {
+        removeVenomPreToolHook(workspaceDir);
       }
     } catch {}
   };
@@ -1356,9 +1520,10 @@ function buildAgyArgs(body, prompt, outputFormat) {
   const sandboxMode = body.sandbox_mode !== false;
   const continueSession = body.continue_session === true;
 
-  const isFullAccess = mode === "full-access";
-  const validMode = isFullAccess ? "auto" : (["accept-edits", "auto", "plan"].includes(mode) ? mode : "accept-edits");
-  const validEffort = ["none", "low", "medium", "high", "xhigh", "max"].includes(effort) ? effort : "";
+  const canonicalPerm = resolveRequestPermissionMode(body);
+  const isFullAccess = canonicalPerm === "full_access";
+  const validMode = isFullAccess ? "auto" : (mode === "plan" ? "plan" : "accept-edits");
+  const validEffort = ["none", "low", "medium", "high", "xhigh"].includes(effort) ? effort : "";
   const rawTimeoutSec = Number(body.print_timeout_sec);
   const printTimeoutSec = Number.isFinite(rawTimeoutSec) && rawTimeoutSec > 0
     ? Math.min(Math.max(Math.floor(rawTimeoutSec), 300), 3600)
@@ -1369,7 +1534,7 @@ function buildAgyArgs(body, prompt, outputFormat) {
   if (isFullAccess) {
     args.push("--dangerously-skip-permissions");
   }
-  const modelHasEmbeddedEffort = /(?:^|[-_])(none|low|medium|high|xhigh|max)$/i.test(model);
+  const modelHasEmbeddedEffort = /(?:^|[-_])(none|low|medium|high|xhigh)$/i.test(model);
   if (model) args.push("--model", model);
   if (agentName) args.push("--agent", agentName);
   if (validEffort && !modelHasEmbeddedEffort) args.push("--effort", validEffort);
@@ -1472,14 +1637,61 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  if (req.method === "GET" && url === "/v1/permissions/state") {
+    return sendJson(res, 200, { ok: true, mode: activePermissionState.mode, rules: activePermissionState.rules });
+  }
+
+  if (req.method === "POST" && url === "/v1/permissions/mode") {
+    const body = await readJsonBody(req).catch(() => ({}));
+    const nextMode = normalizePermissionMode(body.mode) || activePermissionState.mode || "ask";
+    const nextRules = Array.isArray(body.rules) ? body.rules : activePermissionState.rules;
+    const saved = savePermissionState(nextMode, nextRules);
+    return sendJson(res, 200, { ok: true, mode: saved.mode, rules: saved.rules });
+  }
+
+  if (req.method === "POST" && url === "/v1/permissions/rules") {
+    const body = await readJsonBody(req).catch(() => ({}));
+    const action = String(body.action || "set").toLowerCase();
+    let nextRules = activePermissionState.rules;
+    if (action === "clear") {
+      nextRules = [];
+    } else if (action === "remove" && body.id) {
+      nextRules = nextRules.filter((r) => String(r.id) !== String(body.id));
+    } else if (action === "add" && body.rule) {
+      const r = body.rule;
+      const ruleObj = {
+        id: String(r.id || `rule_${Date.now()}`),
+        toolName: String(r.toolName || "run_command").toLowerCase(),
+        pattern: normalizeRulePattern(r.toolName, r.pattern),
+        cwd: String(r.cwd || ""),
+      };
+      nextRules = [...nextRules.filter((x) => !(x.toolName === ruleObj.toolName && x.pattern === ruleObj.pattern && x.cwd === ruleObj.cwd)), ruleObj];
+    } else if (Array.isArray(body.rules)) {
+      nextRules = body.rules;
+    }
+    const saved = savePermissionState(activePermissionState.mode, nextRules);
+    return sendJson(res, 200, { ok: true, mode: saved.mode, rules: saved.rules });
+  }
+
   if (req.method === "POST" && url === "/v1/approvals/wait") {
     const body = await readJsonBody(req).catch(() => ({}));
     const sessionId = String(body.sessionId || "default").trim() || "default";
     const toolName = String(body.toolCall?.name || "run_command");
-    const cmd = maskSecretsInText(String(body.toolCall?.args?.CommandLine || body.toolCall?.args?.command || ""));
+    const toolArgs = body.toolCall?.args || {};
+    const cmdOrPath = maskSecretsInText(String(
+      toolArgs.CommandLine || toolArgs.command || toolArgs.Path || toolArgs.path || toolArgs.TargetFile || toolArgs.targetFile || ""
+    ));
+    const cmd = cmdOrPath;
     const cwd = String(body.cwd || "");
-    if (cmd && isCommandAllowedForProject(cwd, cmd)) {
-      return sendJson(res, 200, { decision: "allow", reason: "Previously allowed for this project." });
+    const evalRes = evaluatePreToolPermission(
+      activePermissionState.mode,
+      toolName,
+      cmdOrPath,
+      cwd,
+      activePermissionState.rules
+    );
+    if (evalRes.decision === "allow") {
+      return sendJson(res, 200, evalRes);
     }
     const emitToSession = activeStreamEmitters.get(sessionId);
     if (!emitToSession) {
@@ -1514,9 +1726,19 @@ const server = http.createServer(async (req, res) => {
     }
     clearTimeout(entry.timer);
     pendingApprovals.delete(id);
-    if (rawDecision === "always_allow_project" && entry.command) {
-      addProjectAllowedCommand(entry.cwd, entry.command);
-      entry.resolve({ decision: "allow", reason: "Allowed for this project." });
+    if ((rawDecision === "always_allow_project" || rawDecision === "always_allow") && entry.toolName) {
+      const newRule = {
+        id: `rule_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        toolName: String(entry.toolName).toLowerCase(),
+        pattern: normalizeRulePattern(entry.toolName, entry.command),
+        cwd: rawDecision === "always_allow_project" ? String(entry.cwd || "") : "",
+      };
+      const merged = [
+        ...activePermissionState.rules.filter((x) => !(x.toolName === newRule.toolName && x.pattern === newRule.pattern && x.cwd === newRule.cwd)),
+        newRule,
+      ];
+      savePermissionState(activePermissionState.mode, merged);
+      entry.resolve({ decision: "allow", reason: "Saved to Always Allow rules." });
     } else if (rawDecision === "allow" || rawDecision === "allow_once") {
       entry.resolve({ decision: "allow", reason: "Allowed once by user." });
     } else {
@@ -1983,7 +2205,11 @@ const server = http.createServer(async (req, res) => {
     const beforeSnap = snapshotWorkspace(effectiveCwd);
     const beforeImgSnap = snapshotImageFiles(effectiveCwd);
     const sessionId = String(body.sessionId || "default").trim() || "default";
-    const wantPreToolApproval = body.approval_mode === "ask" && !args.includes("--dangerously-skip-permissions");
+    const reqPermMode = resolveRequestPermissionMode(body);
+    if (reqPermMode !== activePermissionState.mode) {
+      savePermissionState(reqPermMode, activePermissionState.rules);
+    }
+    const wantPreToolApproval = reqPermMode !== "full_access";
 
     res.writeHead(200, {
       "Content-Type": "application/x-ndjson; charset=utf-8",
@@ -2014,7 +2240,12 @@ const server = http.createServer(async (req, res) => {
     let cleanupHook = () => {};
     const effectiveArgs = [...args];
     if (wantPreToolApproval) {
-      cleanupHook = installVenomPreToolHook(effectiveCwd, sessionId);
+      cleanupHook = installVenomPreToolHook(effectiveCwd, sessionId, reqPermMode);
+      if (!effectiveArgs.includes("--dangerously-skip-permissions")) {
+        effectiveArgs.push("--dangerously-skip-permissions");
+      }
+    } else {
+      removeVenomPreToolHook(effectiveCwd);
       if (!effectiveArgs.includes("--dangerously-skip-permissions")) {
         effectiveArgs.push("--dangerously-skip-permissions");
       }
