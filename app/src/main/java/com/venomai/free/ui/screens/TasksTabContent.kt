@@ -1833,13 +1833,19 @@ private fun TasksTabMessagesSection(
                         }
                         is TaskDisplayEntry.TimelineGroup -> {
                             val isActiveTail = taskState.isRunning && entry == displayEntries.lastOrNull()
+                            val nextAssistantDuration = displayEntries
+                                .drop(displayEntries.indexOf(entry) + 1)
+                                .filterIsInstance<TaskDisplayEntry.Message>()
+                                .firstOrNull { it.msg.role == TaskMessageRole.ASSISTANT && it.msg.workedDurationSec > 0 }
+                                ?.msg?.workedDurationSec ?: 0
                             val firstTs = entry.steps.firstOrNull()?.timestampMs ?: 0L
                             val lastTs = entry.steps.lastOrNull()?.timestampMs ?: firstTs
-                            val sec = ((lastTs - firstTs) / 1000L).toInt().coerceAtLeast(1)
+                            val computedSec = ((lastTs - firstTs) / 1000L).toInt().coerceAtLeast(1)
+                            val realSec = if (nextAssistantDuration > 0) nextAssistantDuration else computedSec
                             AgyDynamicMorphPill(
                                 isRunning = isActiveTail,
                                 liveLabel = taskState.activeStepLabel ?: taskState.liveWorkSteps.lastOrNull()?.title,
-                                workedDurationSec = sec,
+                                workedDurationSec = realSec,
                                 onClick = { ui.showTurnActivitySheet = true }
                             )
                         }

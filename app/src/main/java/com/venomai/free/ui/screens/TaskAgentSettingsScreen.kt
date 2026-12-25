@@ -1426,19 +1426,55 @@ private fun SafetyRulesSection(
 ) {
     val context = LocalContext.current
     val currentToolPerm by com.venomai.free.taskagent.AgyReferencePreferences.toolPermissionFlow.collectAsState()
+    var showFullAccessConfirm by remember { mutableStateOf(false) }
+    val isFullAccessOn = cfg.agyMode.equals("full-access", ignoreCase = true) || cfg.agyMode.equals("auto", ignoreCase = true)
+
     SettingsCard(
-        title = "Tool Permission",
-        subtitle = "Synced live to ~/.gemini/antigravity-cli/settings.json (toolPermission)"
+        title = "Terminal Access",
+        subtitle = "Synced live to ~/.gemini/antigravity-cli/settings.json"
     ) {
+        if (isFullAccessOn) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(VenomColors.AmberAccent.copy(alpha = 0.14f))
+                    .border(1.dp, VenomColors.AmberAccent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Full Access ON",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = VenomColors.AmberAccent,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Turn OFF",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VenomColors.CyanAccent,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable {
+                        com.venomai.free.taskagent.AgyReferencePreferences.setToolPermission(
+                            context,
+                            com.venomai.free.taskagent.AgyToolPermission.STRICT
+                        )
+                        onUpdateConfig { it.copy(agyMode = com.venomai.free.taskagent.AgyToolPermission.STRICT.wireValue) }
+                    }
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+        }
         com.venomai.free.taskagent.AgyToolPermission.entries.forEach { perm ->
-            val selected = currentToolPerm == perm
+            val selected = currentToolPerm == perm && !isFullAccessOn
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .background(if (selected) VenomColors.CyanAccent.copy(alpha = 0.12f) else ClayColors.SurfaceSoft)
                     .border(
-                        width = if (selected) 1.dp else 1.dp,
+                        width = 1.dp,
                         color = if (selected) VenomColors.CyanAccent.copy(alpha = 0.5f) else VenomColors.GlassBorderSubtle,
                         shape = RoundedCornerShape(14.dp)
                     )
@@ -1460,7 +1496,7 @@ private fun SafetyRulesSection(
                     Text(
                         text = if (perm == com.venomai.free.taskagent.AgyToolPermission.PROCEED_IN_SANDBOX)
                             "Auto-proceed safely inside the active project sandbox"
-                        else "Ask for confirmation before every tool action",
+                        else "Ask before edits or commands (default safe mode)",
                         style = MaterialTheme.typography.labelSmall,
                         color = VenomColors.TextMuted
                     )
@@ -1476,6 +1512,80 @@ private fun SafetyRulesSection(
             }
             Spacer(modifier = Modifier.height(6.dp))
         }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (isFullAccessOn) VenomColors.AmberAccent.copy(alpha = 0.12f) else ClayColors.SurfaceSoft)
+                .border(
+                    width = 1.dp,
+                    color = if (isFullAccessOn) VenomColors.AmberAccent.copy(alpha = 0.5f) else VenomColors.GlassBorderSubtle,
+                    shape = RoundedCornerShape(14.dp)
+                )
+                .clickable {
+                    if (!isFullAccessOn) showFullAccessConfirm = true
+                }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Full Access (Auto)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = VenomColors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Runs commands automatically; app-level catastrophic guards remain active",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VenomColors.TextMuted
+                )
+            }
+            if (isFullAccessOn) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_check),
+                    contentDescription = "Selected",
+                    tint = VenomColors.AmberAccent,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Note: headless --print runs cannot pause mid-stream for per-command stdin Allow/Deny prompts.",
+            style = MaterialTheme.typography.labelSmall,
+            color = VenomColors.TextMuted
+        )
+    }
+    if (showFullAccessConfirm) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showFullAccessConfirm = false },
+            containerColor = ClayColors.SurfaceWhite,
+            title = {
+                Text("Enable Full Access?", color = VenomColors.TextPrimary, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Text(
+                    "Antigravity CLI will run edits and shell commands without prompting. App-level blocks for catastrophic commands (rm -rf /, mkfs, dd, force-push) stay ON.",
+                    color = VenomColors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    showFullAccessConfirm = false
+                    onUpdateConfig { it.copy(agyMode = "auto") }
+                }) {
+                    Text("Enable Full Access", color = VenomColors.AmberAccent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showFullAccessConfirm = false }) {
+                    Text("Cancel", color = VenomColors.TextSecondary)
+                }
+            }
+        )
     }
     SettingsCard(title = "Confirmation & Safety Guards", subtitle = "Prevents accidental file loss or destructive commands") {
         ToggleRow(

@@ -1706,7 +1706,14 @@ const server = http.createServer(async (req, res) => {
       stderrAll += txt + "\n";
       const firstLine = txt.split(/\r?\n/).find((l) => l.trim().length > 2);
       if (firstLine && !looksUnauthenticated(firstLine)) {
-        emit({ type: "step", icon: "cmd", title: firstLine.slice(0, 90), detail: "" });
+        // Keep raw stderr inside Turn activity log detail (icon="log"), NEVER leak raw stderr onto the main morph pill!
+        const isNoisyStderr = /no output produced|warning:|deprecated|debug|notice/i.test(firstLine);
+        emit({
+          type: "step",
+          icon: isNoisyStderr ? "log" : "cmd",
+          title: isNoisyStderr ? "CLI diagnostic" : firstLine.slice(0, 90),
+          detail: firstLine.slice(0, 240),
+        });
       }
     });
 

@@ -306,7 +306,13 @@ fun AgyDynamicMorphPill(
         when {
             raw.isBlank() ||
                 low.contains("starting antigravity cli") ||
-                low.contains("connecting to antigravity cli") -> "Thinking..."
+                low.contains("connecting to antigravity cli") ||
+                low.contains("no output produced") ||
+                low.contains("cli diagnostic") ||
+                low.startsWith("agy:") ||
+                low.startsWith("warning:") ||
+                low.startsWith("stderr:") -> "Thinking..."
+            low.contains("image-generator") || low.contains("generate_image") -> "Creating image..."
             else -> raw
         }
     }

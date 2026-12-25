@@ -1338,16 +1338,14 @@ class TaskAgentOrchestrator(
         val workspaceDir = _uiState.value.sessions.firstOrNull { it.id == targetSessionId }?.workspaceDir?.takeIf { it.isNotBlank() }
             ?: if (cfg.codingWorkspaceMode == "CUSTOM" && cfg.customCodingWorkspacePath.isNotBlank()) cfg.customCodingWorkspacePath.trim()
             else com.venomai.free.terminal.VenomLinuxSandbox.getBigWorkspaceRoot(appContext).absolutePath
-        val outDir = File(workspaceDir, "generated_images").apply { mkdirs() }
         // STRICTLY Antigravity CLI only — NEVER call the Gemini Live / Voice API key!
+        // Venom Android app copies the generated file from PRoot brain/ to host filesDir/agy_generated_images/.
         val agyPrompt = buildString {
             append("Generate an image strictly using Antigravity CLI's native image-generator / generate_image tool for this request:\n")
             append(prompt.trim())
             append("\n\nRULES:\n")
             append("- Wait until the image file is completely written to disk (do NOT reply early right after launching a background subagent).\n")
-            append("- Save or copy the final image (.png, .jpg, or .webp) inside: ")
-            append(outDir.absolutePath)
-            append("\n- Verify the file exists and is non-empty (> 10 KB), then reply concisely with the exact absolute file path and a 1-line description.\n")
+            append("- Do NOT waste tool calls copying the file to other folders; just reply with the exact saved image file path and a 1-line description.\n")
             append("- If image generation fails (e.g., server unavailable or 503 capacity error), state the exact error clearly without pretending the image is ready.")
         }
         return runMultiStepTaskAgent(
@@ -1570,14 +1568,22 @@ class TaskAgentOrchestrator(
                 _uiState.value.agyBridgeStatus.models.firstOrNull().orEmpty()
             }
             val effectiveEffort = sessionRec?.effort?.takeIf { it.isNotBlank() } ?: cfg.agyEffort
-            val startLabel = if (!explicitImagePrompt.isNullOrBlank()) "Generating image..." else "Thinking..."
+            val startLabel = if (!explicitImagePrompt.isNullOrBlank()) "Creating image..." else "Thinking..."
+            val turnStartMs = System.currentTimeMillis()
+            val prootRootfsDir = com.venomai.free.terminal.VenomLinuxEnvManager.getRootfsDir(appContext)
+            val imgScanRoots = listOf(
+                File(workspaceDir),
+                AgyProotImageBridge.getHostProotBrainDir(appContext),
+                AgyProotImageBridge.getHostProotMediaCasDir(appContext)
+            )
+            val beforeImgSnap = AgyProotImageBridge.snapshotImageDirs(imgScanRoots)
             sessionLiveStepsMap[targetSessionId] = emptyList()
-            multiSessionController.markStarted(targetSessionId, startLabel)
+            multiSessionController.markStarted(targetSessionId, startLabel, turnStartMs)
             _uiState.update { st ->
                 val isActive = st.activeSessionId == targetSessionId
                 st.copy(
                     runningSessionIds = st.runningSessionIds + targetSessionId,
-                    runningSessionStartMs = st.runningSessionStartMs + (targetSessionId to System.currentTimeMillis()),
+                    runningSessionStartMs = st.runningSessionStartMs + (targetSessionId to turnStartMs),
                     runningSessionStepLabels = st.runningSessionStepLabels + (targetSessionId to startLabel),
                     isRunning = if (isActive) true else st.isRunning,
                     liveWorkSteps = if (isActive) emptyList() else st.liveWorkSteps,
@@ -1711,37 +1717,61 @@ class TaskAgentOrchestrator(
             forceFreshNextAgySession = false
             poisonedAgySessionIds.remove(targetSessionId)
 
-            // Auto-attach all files created or modified by Antigravity CLI (plus explicit image paths in reply text)
-            val allCandidatePaths = (streamRes.touchedFiles + extractImagePathsFromText(streamRes.text)).distinct()
-            allCandidatePaths.forEach { rawPath ->
-                val f = File(rawPath)
-                if (f.exists() && f.isFile && f.length() > 0L) {
-                    val isImg = f.extension.lowercase() in setOf("png", "jpg", "jpeg", "webp")
-                    createdArtifacts.removeAll { it.localPath == f.absolutePath }
-                    createdArtifacts.add(
-                        TaskMediaArtifact(
-                            id = UUID.randomUUID().toString(),
-                            displayName = f.name,
-                            localPath = f.absolutePath,
-                            mimeType = guessMimeType(f.extension),
-                            mediaType = when {
-                                f.extension.equals("pdf", true) -> TaskMediaType.PDF
-                                isImg -> TaskMediaType.IMAGE
-                                else -> TaskMediaType.FILE
-                            },
-                            sizeBytes = f.length(),
-                            promptUsed = if (isImg && !explicitImagePrompt.isNullOrBlank()) explicitImagePrompt else null
-                        )
-                    )
+            val workedSec = ((System.currentTimeMillis() - turnStartMs) / 1000L).toInt().coerceAtLeast(1)
+
+            // Phase 1.1: Resolve virtual PRoot paths (/root/.gemini/antigravity-cli/brain/...) onto host rootfs,
+            // scan new per-turn images strictly by timestamp >= turnStartMs - 1000L, validate decodable image bytes,
+            // and auto-copy into context.filesDir/agy_generated_images/ (zero permission errors, strict isolation!).
+            val convIdFromOutput = Regex("([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", RegexOption.IGNORE_CASE)
+                .find(streamRes.text)?.groupValues?.get(1)
+            val newBrainImages = AgyProotImageBridge.findNewImagesSinceTurn(
+                before = beforeImgSnap,
+                roots = imgScanRoots,
+                turnStartMs = turnStartMs,
+                preferredConversationId = convIdFromOutput
+            )
+            val rawCandidatePaths = (streamRes.touchedFiles + extractImagePathsFromText(streamRes.text)).distinct()
+            val mappedHostFiles = rawCandidatePaths.map { AgyProotImageBridge.mapVirtualPathToHost(it, prootRootfsDir) } + newBrainImages
+            val seenCanonical = mutableSetOf<String>()
+            mappedHostFiles.forEach { rawFile ->
+                if (!rawFile.exists() || !rawFile.isFile || rawFile.length() <= 0L) return@forEach
+                val canon = runCatching { rawFile.canonicalPath }.getOrDefault(rawFile.absolutePath)
+                if (!seenCanonical.add(canon)) return@forEach
+                val isImg = rawFile.extension.lowercase() in setOf("png", "jpg", "jpeg", "webp")
+                val finalFile = if (isImg) {
+                    AgyProotImageBridge.copyValidImageToHostVault(appContext, rawFile, targetSessionId) ?: return@forEach
+                } else {
+                    rawFile
                 }
+                createdArtifacts.removeAll { it.localPath == finalFile.absolutePath }
+                createdArtifacts.add(
+                    TaskMediaArtifact(
+                        id = UUID.randomUUID().toString(),
+                        displayName = finalFile.name,
+                        localPath = finalFile.absolutePath,
+                        mimeType = guessMimeType(finalFile.extension),
+                        mediaType = when {
+                            finalFile.extension.equals("pdf", true) -> TaskMediaType.PDF
+                            isImg -> TaskMediaType.IMAGE
+                            else -> TaskMediaType.FILE
+                        },
+                        sizeBytes = finalFile.length(),
+                        promptUsed = if (isImg && !explicitImagePrompt.isNullOrBlank()) explicitImagePrompt else null
+                    )
+                )
             }
 
             val cleanFinal = sanitizeAssistantReply(streamRes.text)
             val hasGeneratedImage = createdArtifacts.any { it.mediaType == TaskMediaType.IMAGE }
             val imageFailedHonest = !explicitImagePrompt.isNullOrBlank() && !hasGeneratedImage
             val finalDisplayText = if (imageFailedHonest) {
-                val reason = cleanFinal.take(360).ifBlank { "No image file was saved to disk." }
-                "Antigravity CLI did not generate an image file.\n\n$reason"
+                val firstSentence = cleanFinal
+                    .replace(Regex("[*_`#]+"), "")
+                    .lineSequence()
+                    .map { it.trim() }
+                    .firstOrNull { it.length > 8 }
+                    ?: "No image file was saved to disk."
+                "Antigravity CLI did not generate an image file.\n\n$firstSentence"
             } else {
                 cleanFinal
             }
@@ -1769,7 +1799,8 @@ class TaskAgentOrchestrator(
                         text = finalDisplayText,
                         providerLabel = streamRes.usedProviderLabel,
                         isError = imageFailedHonest,
-                        rawErrorDetails = if (imageFailedHonest) cleanFinal.take(1000) else null,
+                        rawErrorDetails = if (imageFailedHonest) cleanFinal.take(1600) else null,
+                        workedDurationSec = workedSec,
                         artifacts = createdArtifacts,
                         previewUrl = detectedLocalUrl
                     )
