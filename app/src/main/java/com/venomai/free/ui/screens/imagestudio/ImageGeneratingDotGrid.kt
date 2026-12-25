@@ -1,7 +1,7 @@
 package com.venomai.free.ui.screens.imagestudio
 
 import android.provider.Settings
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,22 +34,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.venomai.free.R
+import com.venomai.free.ui.components.ClayColors
+import com.venomai.free.ui.theme.VenomColors
 import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Original Venom AI dot-grid wave animation for active image generation.
- * Uses ONE rememberInfiniteTransition phase value (<600 dots, zero per-dot state).
- * Shows real elapsed timer pill (NEVER fake percentages!).
+ * Gemini-style Aurora Shimmer Wave canvas card shown while Antigravity CLI generates an image.
+ * - Soft cyan -> blue -> lavender gradient sweep + pulsing sparkle glow (ZERO triangles).
+ * - Adapts live to System | Light | Dark theme tokens.
+ * - Shows honest real elapsed timer pill (never fake percentages).
  */
 @Composable
 fun ImageGeneratingDotGrid(
@@ -76,102 +85,151 @@ fun ImageGeneratingDotGrid(
     }
     val elapsedText = String.format(Locale.US, "%02d:%02d", elapsedSec / 60, elapsedSec % 60)
 
-    val phase by if (animationsEnabled) {
-        rememberInfiniteTransition(label = "dotGridWave").animateFloat(
-            initialValue = 0f,
-            targetValue = (Math.PI * 2.0).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "dotWavePhase"
-        )
-    } else {
-        remember { mutableStateOf(0f) }
-    }
+    val inf = if (animationsEnabled) rememberInfiniteTransition(label = "auroraImage") else null
+    val phase by (inf?.animateFloat(
+        initialValue = 0f,
+        targetValue = (Math.PI * 2.0).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "auroraPhase"
+    ) ?: remember { mutableStateOf(0f) })
+    val sweep by (inf?.animateFloat(
+        initialValue = -0.6f,
+        targetValue = 1.6f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "auroraSweep"
+    ) ?: remember { mutableStateOf(0.5f) })
+    val pulse by (inf?.animateFloat(
+        initialValue = 0.72f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "auroraPulse"
+    ) ?: remember { mutableStateOf(1f) })
 
-    val displayedStage = stageText?.trim()?.takeIf { it.isNotBlank() } ?: "Generating image..."
+    val isDark = VenomColors.isDarkMode
+    val cyan = Color(0xFF38BDF8)
+    val blue = Color(0xFF60A5FA)
+    val lavender = Color(0xFFA78BFA)
+    val baseBg = if (isDark) Color(0xFF0E1628) else Color(0xFFEEF3FF)
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .aspectRatio(aspectRatio.coerceIn(0.75f, 1.6f))
+            .clip(RoundedCornerShape(22.dp))
+            .background(baseBg)
+            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(22.dp))
     ) {
-        Crossfade(
-            targetState = displayedStage,
-            animationSpec = tween(durationMillis = if (animationsEnabled) 200 else 0),
-            label = "imgStageCrossfade"
-        ) { txt ->
-            Text(
-                text = txt,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val alphaScale = if (isDark) 0.34f else 0.28f
+
+            // Flowing aurora radial blooms (cyan -> blue -> lavender)
+            val c1 = Offset(w * (0.28f + 0.18f * cos(phase)), h * (0.32f + 0.16f * sin(phase)))
+            val c2 = Offset(w * (0.72f + 0.16f * sin(phase)), h * (0.65f + 0.18f * cos(phase)))
+            val c3 = Offset(w * (0.50f + 0.20f * cos(phase + 2.1f)), h * (0.48f + 0.20f * sin(phase + 1.4f)))
+
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(cyan.copy(alpha = alphaScale), Color.Transparent),
+                    center = c1,
+                    radius = w * 0.72f
                 ),
-                color = Color(0xA6FFFFFF),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                center = c1,
+                radius = w * 0.72f
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(lavender.copy(alpha = alphaScale), Color.Transparent),
+                    center = c2,
+                    radius = w * 0.76f
+                ),
+                center = c2,
+                radius = w * 0.76f
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(blue.copy(alpha = alphaScale * 0.9f), Color.Transparent),
+                    center = c3,
+                    radius = w * 0.65f
+                ),
+                center = c3,
+                radius = w * 0.65f
+            )
+
+            // Diagonal soft shimmer sweep band
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color.White.copy(alpha = if (isDark) 0.08f else 0.36f),
+                        cyan.copy(alpha = if (isDark) 0.10f else 0.16f),
+                        Color.Transparent
+                    ),
+                    start = Offset(w * (sweep - 0.35f), 0f),
+                    end = Offset(w * (sweep + 0.35f), h)
+                )
             )
         }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(aspectRatio.coerceIn(0.65f, 1.8f))
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color(0x0DFFFFFF))
-                .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(20.dp))
+        // Center pulsing sparkle glow + minimal label
+        Column(
+            modifier = Modifier.align(Alignment.Center),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val cols = 20
-                val rows = (cols / aspectRatio.coerceIn(0.65f, 1.8f)).toInt().coerceIn(12, 24)
-                val stepX = size.width / (cols + 1)
-                val stepY = size.height / (rows + 1)
-                val baseRadius = 1.7.dp.toPx()
-                val accent = Color(0xFF60A5FA)
-                val progressFrac = realPercent?.coerceIn(0, 100)?.div(100f)
-
-                for (r in 1..rows) {
-                    for (c in 1..cols) {
-                        val x = c * stepX
-                        val y = r * stepY
-                        val diag = (r + c) * 0.42f
-                        val wave = ((sin((phase - diag).toDouble()).toFloat()) + 1f) * 0.5f
-                        val alpha = if (progressFrac != null) {
-                            val cellPos = ((r - 1) * cols + (c - 1)).toFloat() / (rows * cols).toFloat()
-                            if (cellPos <= progressFrac) 0.55f + 0.35f * wave else 0.12f + 0.08f * wave
-                        } else {
-                            0.14f + 0.62f * wave
-                        }
-                        val rad = baseRadius * (0.85f + 0.55f * wave)
-                        drawCircle(
-                            color = accent.copy(alpha = alpha),
-                            radius = rad,
-                            center = Offset(x, y)
-                        )
-                    }
-                }
-            }
-
-            // Bottom-right pill: real percent if provided, else live elapsed timer (never fake!)
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(12.dp)
+                    .size(48.dp)
+                    .scale(0.92f + 0.12f * pulse)
                     .clip(CircleShape)
-                    .background(Color(0xB80B0F17))
-                    .border(1.dp, Color(0x24FFFFFF), CircleShape)
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .background(ClayColors.SurfaceWhite.copy(alpha = if (isDark) 0.42f else 0.75f))
+                    .border(1.dp, cyan.copy(alpha = 0.40f * pulse), CircleShape),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = if (realPercent != null) "${realPercent.coerceIn(0, 100)}%" else elapsedText,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp
-                    ),
-                    color = Color(0xEBFFFFFF),
-                    fontWeight = FontWeight.Medium
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_spark_dot),
+                    contentDescription = null,
+                    tint = cyan.copy(alpha = pulse),
+                    modifier = Modifier.size(22.dp)
                 )
             }
+            Text(
+                text = "Generating image...",
+                style = MaterialTheme.typography.labelLarge,
+                color = VenomColors.TextPrimary.copy(alpha = 0.78f + 0.22f * pulse),
+                fontWeight = FontWeight.Medium
+            )
+        }
+
+        // Bottom-right elapsed timer pill (real timer, never fake %)
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(12.dp)
+                .clip(CircleShape)
+                .background(ClayColors.SurfaceWhite.copy(alpha = if (isDark) 0.72f else 0.85f))
+                .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = if (realPercent != null) "${realPercent.coerceIn(0, 100)}%" else elapsedText,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp
+                ),
+                color = VenomColors.TextSecondary,
+                fontWeight = FontWeight.Medium
+            )
         }
     }
 }

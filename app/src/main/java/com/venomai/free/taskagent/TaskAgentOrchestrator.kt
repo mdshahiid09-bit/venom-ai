@@ -1315,10 +1315,11 @@ class TaskAgentOrchestrator(
             _uiState.update { it.copy(inputMode = TaskInputMode.ASK_OR_TASK) }
         }
 
-        return when (mode) {
-            TaskInputMode.GENERATE_IMAGE -> runAgyImageGeneration(cfg, prompt, fromGeminiLive, targetSessionId)
-            TaskInputMode.GENERATE_VIDEO -> runVideoGeneration(cfg, prompt, fromGeminiLive)
-            TaskInputMode.ASK_OR_TASK -> runMultiStepTaskAgent(cfg, prompt, attachments, fromGeminiLive, targetSessionId)
+        return when {
+            mode == TaskInputMode.GENERATE_IMAGE || (mode == TaskInputMode.ASK_OR_TASK && attachments.isEmpty() && isImageGenerationPrompt(prompt)) ->
+                runAgyImageGeneration(cfg, prompt, fromGeminiLive, targetSessionId)
+            mode == TaskInputMode.GENERATE_VIDEO -> runVideoGeneration(cfg, prompt, fromGeminiLive)
+            else -> runMultiStepTaskAgent(cfg, prompt, attachments, fromGeminiLive, targetSessionId)
         }
     }
 
@@ -1332,17 +1333,25 @@ class TaskAgentOrchestrator(
             ?: if (cfg.codingWorkspaceMode == "CUSTOM" && cfg.customCodingWorkspacePath.isNotBlank()) cfg.customCodingWorkspacePath.trim()
             else com.venomai.free.terminal.VenomLinuxSandbox.getBigWorkspaceRoot(appContext).absolutePath
         val outDir = File(workspaceDir, "generated_images").apply { mkdirs() }
+        // STRICTLY Antigravity CLI only — NEVER call the Gemini Live / Voice API key!
         val agyPrompt = buildString {
-            append("Generate a photorealistic, high-detail, clean composition image strictly using Antigravity (Agy) native image generation for this request:\n")
+            append("Generate an image strictly using Antigravity CLI's native image-generator / generate_image tool for this request:\n")
             append(prompt.trim())
-            append("\n\nQUALITY RULES:\n")
-            append("- Sharp focus, natural lighting, balanced framing, zero watermarks, zero distorted text.\n")
-            append("- Save the final image (.png, .jpg, or .webp) directly inside: ")
+            append("\n\nRULES:\n")
+            append("- Wait until the image file is completely written to disk (do NOT reply early right after launching a background subagent).\n")
+            append("- Save or copy the final image (.png, .jpg, or .webp) inside: ")
             append(outDir.absolutePath)
-            append("\n- Verify the saved file exists and is non-empty (> 10 KB).\n")
-            append("- Reply concisely in PLAIN TEXT ONLY (no markdown **bold**, no [link](file:///) syntax, no raw JSON or CLI dump): exact filename, dimensions/size if available, and a 1-line description.")
+            append("\n- Verify the file exists and is non-empty (> 10 KB), then reply concisely with the exact absolute file path and a 1-line description.\n")
+            append("- If image generation fails (e.g., server unavailable or 503 capacity error), state the exact error clearly without pretending the image is ready.")
         }
-        return runMultiStepTaskAgent(cfg, agyPrompt, emptyList(), fromGeminiLive, targetSessionId)
+        return runMultiStepTaskAgent(
+            cfg = cfg,
+            prompt = agyPrompt,
+            attachments = emptyList(),
+            fromGeminiLive = fromGeminiLive,
+            targetSessionId = targetSessionId,
+            explicitImagePrompt = prompt.trim()
+        )
     }
 
     private suspend fun runImageGeneration(
@@ -1432,7 +1441,8 @@ class TaskAgentOrchestrator(
         prompt: String,
         attachments: List<ChatAttachment>,
         fromGeminiLive: Boolean,
-        targetSessionId: String = _uiState.value.activeSessionId
+        targetSessionId: String = _uiState.value.activeSessionId,
+        explicitImagePrompt: String? = null
     ): String {
         _uiState.update { it.copy(isRunning = true, activeStepLabel = "Thinking with ${cfg.primaryProvider.displayName}...") }
 
@@ -1563,7 +1573,7 @@ class TaskAgentOrchestrator(
                 _uiState.value.agyBridgeStatus.models.firstOrNull().orEmpty()
             }
             val effectiveEffort = sessionRec?.effort?.takeIf { it.isNotBlank() } ?: cfg.agyEffort
-            val startLabel = "Thinking..."
+            val startLabel = if (!explicitImagePrompt.isNullOrBlank()) "Generating image..." else "Thinking..."
             sessionLiveStepsMap[targetSessionId] = emptyList()
             _uiState.update { st ->
                 val isActive = st.activeSessionId == targetSessionId
@@ -1692,10 +1702,12 @@ class TaskAgentOrchestrator(
             forceFreshNextAgySession = false
             poisonedAgySessionIds.remove(targetSessionId)
 
-            // Auto-attach all files created or modified by Antigravity CLI in the workspace!
-            streamRes.touchedFiles.forEach { rawPath ->
+            // Auto-attach all files created or modified by Antigravity CLI (plus explicit image paths in reply text)
+            val allCandidatePaths = (streamRes.touchedFiles + extractImagePathsFromText(streamRes.text)).distinct()
+            allCandidatePaths.forEach { rawPath ->
                 val f = File(rawPath)
                 if (f.exists() && f.isFile && f.length() > 0L) {
+                    val isImg = f.extension.lowercase() in setOf("png", "jpg", "jpeg", "webp")
                     createdArtifacts.removeAll { it.localPath == f.absolutePath }
                     createdArtifacts.add(
                         TaskMediaArtifact(
@@ -1705,16 +1717,25 @@ class TaskAgentOrchestrator(
                             mimeType = guessMimeType(f.extension),
                             mediaType = when {
                                 f.extension.equals("pdf", true) -> TaskMediaType.PDF
-                                f.extension.lowercase() in setOf("png", "jpg", "jpeg", "webp") -> TaskMediaType.IMAGE
+                                isImg -> TaskMediaType.IMAGE
                                 else -> TaskMediaType.FILE
                             },
-                            sizeBytes = f.length()
+                            sizeBytes = f.length(),
+                            promptUsed = if (isImg && !explicitImagePrompt.isNullOrBlank()) explicitImagePrompt else null
                         )
                     )
                 }
             }
 
             val cleanFinal = sanitizeAssistantReply(streamRes.text)
+            val hasGeneratedImage = createdArtifacts.any { it.mediaType == TaskMediaType.IMAGE }
+            val imageFailedHonest = !explicitImagePrompt.isNullOrBlank() && !hasGeneratedImage
+            val finalDisplayText = if (imageFailedHonest) {
+                val reason = cleanFinal.take(360).ifBlank { "No image file was saved to disk." }
+                "Antigravity CLI did not generate an image file.\n\n$reason"
+            } else {
+                cleanFinal
+            }
             val detectedLocalUrl = streamRes.previewUrl.ifBlank {
                 Regex("https?://(?:localhost|127\\.0\\.0\\.1):\\d+(?:/[^\\s`\"'<>()\\]]*)?", RegexOption.IGNORE_CASE)
                     .find(cleanFinal)?.value.orEmpty()
@@ -1736,8 +1757,10 @@ class TaskAgentOrchestrator(
                     TaskChatMessage(
                         id = UUID.randomUUID().toString(),
                         role = TaskMessageRole.ASSISTANT,
-                        text = cleanFinal,
+                        text = finalDisplayText,
                         providerLabel = streamRes.usedProviderLabel,
+                        isError = imageFailedHonest,
+                        rawErrorDetails = if (imageFailedHonest) cleanFinal.take(1000) else null,
                         artifacts = createdArtifacts,
                         previewUrl = detectedLocalUrl
                     )

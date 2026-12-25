@@ -101,6 +101,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -1783,7 +1784,8 @@ private fun TasksTabMessagesSection(
                 if (taskState.isRunning && !lastIsTimeline) {
                     item(key = "task_running_step") {
                         val isImageRun = taskState.inputMode == TaskInputMode.GENERATE_IMAGE ||
-                            (taskState.activeStepLabel?.contains("image", ignoreCase = true) == true)
+                            (taskState.activeStepLabel?.contains("image", ignoreCase = true) == true) ||
+                            (taskState.liveWorkSteps.any { it.title.contains("image-generator", true) || it.title.contains("generate_image", true) })
                         if (isImageRun) {
                             ImageGeneratingDotGrid(
                                 stageText = taskState.liveWorkSteps.lastOrNull()?.title ?: taskState.activeStepLabel,
@@ -2946,16 +2948,27 @@ private fun ArtifactInlineCard(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (artifact.mediaType == TaskMediaType.IMAGE) {
-            val dims = remember(artifact.localPath) {
-                runCatching {
-                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeFile(artifact.localPath, opts)
-                    if (opts.outWidth > 0 && opts.outHeight > 0) opts.outWidth to opts.outHeight else null
-                }.getOrNull()
+            val imagePayload by produceState<Pair<androidx.compose.ui.graphics.ImageBitmap, Pair<Int, Int>?>?>(
+                initialValue = null,
+                artifact.localPath
+            ) {
+                value = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeFile(artifact.localPath, opts)
+                        val dimsPair = if (opts.outWidth > 0 && opts.outHeight > 0) opts.outWidth to opts.outHeight else null
+                        val decoded = BitmapFactory.decodeFile(artifact.localPath)?.asImageBitmap()
+                        if (decoded != null) decoded to dimsPair else null
+                    }.getOrNull()
+                }
             }
-            val bmp = remember(artifact.localPath) {
-                runCatching { BitmapFactory.decodeFile(artifact.localPath)?.asImageBitmap() }.getOrNull()
-            }
+            val bmp = imagePayload?.first
+            val dims = imagePayload?.second
+            val imgAlpha by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (bmp != null) 1f else 0f,
+                animationSpec = androidx.compose.animation.core.tween(380),
+                label = "inlineImgFadeIn"
+            )
             if (bmp != null) {
                 val aspect = if (dims != null && dims.second > 0) {
                     (dims.first.toFloat() / dims.second.toFloat()).coerceIn(0.45f, 2.5f)
@@ -2964,6 +2977,7 @@ private fun ArtifactInlineCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = maxImgHeight)
+                        .graphicsLayer { alpha = imgAlpha }
                         .clip(RoundedCornerShape(14.dp))
                         .background(Color(0xFF070A0F))
                 ) {

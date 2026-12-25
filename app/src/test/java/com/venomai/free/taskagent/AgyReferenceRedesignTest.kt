@@ -81,4 +81,35 @@ class AgyReferenceRedesignTest {
         assertEquals("Ali", emailOnly.firstName)
         assertEquals("A", emailOnly.avatarInitial)
     }
+
+    @Test
+    fun groupAgyModelsByFamily_groupsHeliumAnd4HydrogenSortedByEffort() {
+        val grouped = groupAgyModelsByFamily(
+            listOf(
+                "gemini-helium-high",
+                "gemini-helium-low",
+                "gemini-4-hydrogen-xhigh",
+                "gemini-4-hydrogen-medium",
+                "gemini-helium-xhigh",
+                "gemini-4-hydrogen-low",
+                "gemini-helium-medium",
+                "gemini-4-hydrogen-high"
+            )
+        )
+        assertEquals(2, grouped.size)
+        assertEquals("Helium", grouped[0].first)
+        assertEquals(listOf("Low", "Medium", "High", "XHigh"), grouped[0].second.map { it.effortLabel })
+        assertEquals("4-Hydrogen", grouped[1].first)
+        assertEquals(listOf("Low", "Medium", "High", "XHigh"), grouped[1].second.map { it.effortLabel })
+    }
+
+    @Test
+    fun isImageGenerationPrompt_matchesRealRequestsAndSkipsCodeQuestions() {
+        assertTrue(isImageGenerationPrompt("create a car image"))
+        assertTrue(isImageGenerationPrompt("generate a photorealistic sunset wallpaper"))
+        assertTrue(isImageGenerationPrompt("ek car ki photo banao"))
+        assertEquals(false, isImageGenerationPrompt("add an html img tag for a car image"))
+        assertEquals(false, isImageGenerationPrompt("resize this image in kotlin"))
+        assertEquals(false, isImageGenerationPrompt("hello how are you"))
+    }
 }

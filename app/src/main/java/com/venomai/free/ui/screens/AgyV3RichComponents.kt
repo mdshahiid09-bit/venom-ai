@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,6 +37,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -468,6 +471,7 @@ fun AgyAssistantOrbBadge(modifier: Modifier = Modifier) {
 fun shortAgyModelName(raw: String?): String =
     com.venomai.free.ui.components.cleanShortAgyModelBadge(raw)
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun AgyModelSwitcherHeader(
     currentModel: String,
@@ -475,73 +479,178 @@ fun AgyModelSwitcherHeader(
     onSelectModel: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var showSheet by remember { mutableStateOf(false) }
     val allModels = remember(currentModel, availableModels) {
         buildList {
             availableModels.forEach { if (it.isNotBlank() && it !in this) add(it) }
             if (currentModel.isNotBlank() && currentModel !in this) add(0, currentModel)
         }
     }
-    Box(modifier = modifier) {
-        Row(
+    val grouped = remember(allModels) {
+        com.venomai.free.taskagent.groupAgyModelsByFamily(allModels)
+    }
+
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(ClayColors.SurfaceSoft)
+            .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
+            .clickable(enabled = allModels.isNotEmpty()) { showSheet = true }
+            .padding(horizontal = 9.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Text(
+            text = shortAgyModelName(currentModel),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            color = VenomColors.TextPrimary,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+        Box(
             modifier = Modifier
+                .size(5.dp)
                 .clip(CircleShape)
-                .background(ClayColors.SurfaceSoft)
-                .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
-                .clickable(enabled = allModels.isNotEmpty()) { expanded = true }
-                .padding(horizontal = 8.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = shortAgyModelName(currentModel),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = VenomColors.TextPrimary,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            Box(
-                modifier = Modifier
-                    .size(5.dp)
-                    .clip(CircleShape)
-                    .background(VenomColors.CyanAccent)
-            )
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            modifier = Modifier.background(ClayColors.SurfaceWhite)
-        ) {
-            allModels.forEach { modelId ->
-                val isCurrent = modelId.equals(currentModel, ignoreCase = true)
-                DropdownMenuItem(
-                    text = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isCurrent) VenomColors.EmeraldAccent else Color.Transparent)
-                            )
-                            Text(
-                                text = shortAgyModelName(modelId),
-                                color = if (isCurrent) VenomColors.CyanAccent else VenomColors.TextPrimary,
-                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    },
-                    onClick = {
-                        expanded = false
-                        onSelectModel(modelId)
-                    }
+                .background(VenomColors.CyanAccent)
+        )
+    }
+
+    if (showSheet) {
+        val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = { showSheet = false },
+            sheetState = sheetState,
+            containerColor = ClayColors.SurfaceWhite,
+            contentColor = VenomColors.TextPrimary,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 10.dp, bottom = 6.dp)
+                        .size(width = 38.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(VenomColors.GlassBorderSubtle)
                 )
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Select Model",
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+                        color = VenomColors.TextPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "${allModels.size} available",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.TextMuted
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    grouped.forEach { (family, items) ->
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = family.uppercase(),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.9.sp),
+                                color = VenomColors.TextMuted,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(start = 6.dp)
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(ClayColors.SurfaceSoft)
+                                    .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(20.dp))
+                            ) {
+                                items.forEachIndexed { idx, choice ->
+                                    val isCurrent = choice.id.equals(currentModel, ignoreCase = true)
+                                    val effortAccent = when (choice.effortLabel) {
+                                        "XHigh" -> VenomColors.VioletAccent
+                                        "High" -> VenomColors.CyanAccent
+                                        "Medium" -> VenomColors.EmeraldAccent
+                                        else -> VenomColors.TextSecondary
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(if (isCurrent) VenomColors.CyanAccent.copy(alpha = 0.10f) else Color.Transparent)
+                                            .clickable {
+                                                showSheet = false
+                                                onSelectModel(choice.id)
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Text(
+                                            text = choice.displayName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = VenomColors.TextPrimary,
+                                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (choice.effortLabel.isNotBlank()) {
+                                            Text(
+                                                text = choice.effortLabel,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                color = effortAccent,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(effortAccent.copy(alpha = 0.14f))
+                                                    .border(1.dp, effortAccent.copy(alpha = 0.30f), CircleShape)
+                                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                        if (isCurrent) {
+                                            Icon(
+                                                painter = painterResource(id = R.drawable.ic_check),
+                                                contentDescription = "Selected",
+                                                tint = VenomColors.CyanAccent,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        } else {
+                                            Spacer(modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                    if (idx < items.lastIndex) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp)
+                                                .height(1.dp)
+                                                .background(VenomColors.GlassBorderSubtle)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
             }
         }
     }

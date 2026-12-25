@@ -790,6 +790,61 @@ function snapshotWorkspace(dir, maxFiles = 500) {
   return map;
 }
 
+function snapshotImageFiles(extraDir) {
+  const map = new Map();
+  const homeCandidates = [...new Set([process.env.HOME || "", "/root", os.homedir()].filter(Boolean))];
+  const imgRoots = [
+    extraDir,
+    ...homeCandidates.map((h) => path.join(h, ".gemini", "antigravity-cli", "brain")),
+    ...homeCandidates.map((h) => path.join(h, ".gemini", "antigravity-cli", "media_cas")),
+  ].filter(Boolean);
+  const imgExt = /\.(png|jpe?g|webp)$/i;
+  const walk = (curr, depth) => {
+    if (depth > 5 || map.size >= 1500) return;
+    let items;
+    try { items = fs.readdirSync(curr, { withFileTypes: true }); } catch { return; }
+    for (const item of items) {
+      if (map.size >= 1500) break;
+      const full = path.join(curr, item.name);
+      try {
+        if (item.isDirectory()) walk(full, depth + 1);
+        else if (item.isFile() && imgExt.test(item.name)) {
+          const st = fs.statSync(full);
+          if (st.size > 0) map.set(full, `${st.mtimeMs}:${st.size}`);
+        }
+      } catch {}
+    }
+  };
+  for (const r of imgRoots) {
+    if (fs.existsSync(r)) walk(r, 0);
+  }
+  return map;
+}
+
+function diffImageFiles(beforeMap, extraDir) {
+  const afterMap = snapshotImageFiles(extraDir);
+  const out = [];
+  for (const [p, sig] of afterMap.entries()) {
+    if (!beforeMap.has(p) || beforeMap.get(p) !== sig) out.push(p);
+  }
+  return out;
+}
+
+function extractImagePathsFromString(text) {
+  const out = [];
+  const rx = /(\/[\w./@\-]+\.(?:png|jpe?g|webp))/gi;
+  let m;
+  while ((m = rx.exec(String(text || ""))) !== null) {
+    const p = m[1];
+    try {
+      if (fs.existsSync(p) && fs.statSync(p).isFile() && fs.statSync(p).size > 0 && !out.includes(p)) {
+        out.push(p);
+      }
+    } catch {}
+  }
+  return out;
+}
+
 function diffWorkspace(beforeMap, dir) {
   const afterMap = snapshotWorkspace(dir);
   const touched = [];
@@ -1558,6 +1613,7 @@ const server = http.createServer(async (req, res) => {
     const { args, workspaceDir, model, validMode, validEffort } = buildAgyArgs(body, prompt, "stream-json");
     const effectiveCwd = workspaceDir && fs.existsSync(workspaceDir) ? workspaceDir : process.cwd();
     const beforeSnap = snapshotWorkspace(effectiveCwd);
+    const beforeImgSnap = snapshotImageFiles(effectiveCwd);
 
     res.writeHead(200, {
       "Content-Type": "application/x-ndjson; charset=utf-8",
@@ -1662,9 +1718,31 @@ const server = http.createServer(async (req, res) => {
     child.on("close", async (code) => {
       clearTimeout(timeoutTimer);
       if (stdoutBuf.trim()) handleLine(stdoutBuf);
-      const touchedFiles = diffWorkspace(beforeSnap, effectiveCwd);
+      let touchedFiles = diffWorkspace(beforeSnap, effectiveCwd);
+      let newImages = diffImageFiles(beforeImgSnap, effectiveCwd);
       let finalText = (finalCandidate || accumulatedText).trim();
       const errCombined = stripAnsi(stderrAll).trim();
+      const isPrematureImageWait =
+        /\b(image-generator|generate_image|generate ho rahi|generating|launched the|waiting for it to finish|ek second)\b/i.test(
+          `${prompt}\n${finalText}`
+        ) &&
+        /\b(image|photo|picture|car|logo|wallpaper|poster|illustration|icon)\b/i.test(`${prompt}\n${finalText}`);
+
+      // Extract any explicit absolute image paths mentioned in CLI output
+      for (const p of extractImagePathsFromString(finalText + "\n" + stderrAll)) {
+        if (!newImages.includes(p)) newImages.push(p);
+      }
+
+      // If CLI exited early right after launching async image-generator, wait up to 25s for real file on disk
+      if (isPrematureImageWait && newImages.length === 0 && !/503|unavailable|no capacity|failed/i.test(finalText + " " + errCombined)) {
+        for (let attempt = 0; attempt < 16 && newImages.length === 0; attempt++) {
+          await new Promise((r) => setTimeout(r, 1500));
+          newImages = diffImageFiles(beforeImgSnap, effectiveCwd);
+        }
+      }
+      for (const p of newImages) {
+        if (!touchedFiles.includes(p)) touchedFiles.push(p);
+      }
       const isSafetyRejected = /blocked by content safety filters?|prohibited use policy|content safety|safety filter|\bSAFETY\b/i.test(
         errCombined + " " + finalText
       );
@@ -1733,6 +1811,7 @@ const server = http.createServer(async (req, res) => {
     const { args, workspaceDir, model } = buildAgyArgs(body, prompt, "text");
     const effectiveCwd = workspaceDir && fs.existsSync(workspaceDir) ? workspaceDir : process.cwd();
     const beforeSnap = snapshotWorkspace(effectiveCwd);
+    const beforeImgSnap = snapshotImageFiles(effectiveCwd);
 
     const result = await runCmd(args, { timeoutMs: 240000, cwd: effectiveCwd });
     const combined = stripAnsi(result.stdout || result.stderr);
