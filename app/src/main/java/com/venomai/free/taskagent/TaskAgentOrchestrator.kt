@@ -1563,7 +1563,7 @@ class TaskAgentOrchestrator(
                 _uiState.value.agyBridgeStatus.models.firstOrNull().orEmpty()
             }
             val effectiveEffort = sessionRec?.effort?.takeIf { it.isNotBlank() } ?: cfg.agyEffort
-            val startLabel = "Connecting to Antigravity CLI (${effectiveModel.ifBlank { "default" }})..."
+            val startLabel = "Thinking..."
             sessionLiveStepsMap[targetSessionId] = emptyList()
             _uiState.update { st ->
                 val isActive = st.activeSessionId == targetSessionId

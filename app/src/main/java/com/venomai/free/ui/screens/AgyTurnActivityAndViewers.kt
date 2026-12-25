@@ -286,6 +286,297 @@ fun AgyLiveStepsChecklistCard(
 }
 
 /**
+ * Inline Dynamic Morph Pill:
+ * - While running: sleek capsule (RoundedCornerShape(50)) with animated soft cyan/primary
+ *   light-sweep border, minimal context icon, real live CLI status/thought text, and `>` arc chevron.
+ * - When done: smoothly collapses inline to `● Worked for Xs >`.
+ * - Tapping opens the tall rounded "Turn activity" bottom sheet.
+ */
+@Composable
+fun AgyDynamicMorphPill(
+    isRunning: Boolean,
+    liveLabel: String?,
+    workedDurationSec: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cleanLabel = remember(liveLabel) {
+        val raw = liveLabel.orEmpty().trim()
+        val low = raw.lowercase()
+        when {
+            raw.isBlank() ||
+                low.contains("starting antigravity cli") ||
+                low.contains("connecting to antigravity cli") -> "Thinking..."
+            else -> raw
+        }
+    }
+
+    val contextIconRes = remember(cleanLabel) {
+        val low = cleanLabel.lowercase()
+        when {
+            low.contains("search") || low.contains("web") || low.contains("fetch") -> R.drawable.ic_globe_web
+            low.contains("edit") || low.contains("write") || low.contains("file") || low.contains("diff") -> R.drawable.ic_document
+            low.contains("run") || low.contains("cmd") || low.contains("shell") || low.contains("build") || low.contains("test") -> R.drawable.ic_bolt
+            else -> R.drawable.ic_spark_dot
+        }
+    }
+
+    if (!isRunning) {
+        // Collapsed completed state: ● Worked for Xs >
+        Row(
+            modifier = modifier
+                .animateContentSize()
+                .clip(RoundedCornerShape(50))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(VenomColors.EmeraldAccent)
+            )
+            Text(
+                text = "Worked for ${workedDurationSec.coerceAtLeast(1)}s",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                color = VenomColors.TextMuted,
+                fontWeight = FontWeight.Medium
+            )
+            Icon(
+                painter = painterResource(id = R.drawable.ic_arc_chevron_right),
+                contentDescription = "Open turn activity",
+                tint = VenomColors.TextMuted,
+                modifier = Modifier.size(12.dp)
+            )
+        }
+        return
+    }
+
+    val inf = rememberInfiniteTransition(label = "morphSweep")
+    val sweepShift by inf.animateFloat(
+        initialValue = -200f,
+        targetValue = 600f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "sweepShift"
+    )
+    val iconPulse by inf.animateFloat(
+        initialValue = 0.65f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 760, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "morphIconPulse"
+    )
+    val borderBrush = androidx.compose.ui.graphics.Brush.linearGradient(
+        colors = listOf(
+            VenomColors.GlassBorderSubtle,
+            VenomColors.CyanAccent,
+            VenomColors.VioletAccent,
+            VenomColors.GlassBorderSubtle
+        ),
+        start = androidx.compose.ui.geometry.Offset(sweepShift, 0f),
+        end = androidx.compose.ui.geometry.Offset(sweepShift + 220f, 80f)
+    )
+
+    Row(
+        modifier = modifier
+            .animateContentSize()
+            .clip(RoundedCornerShape(50))
+            .background(ClayColors.SurfaceWhite)
+            .border(1.25.dp, borderBrush, RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            painter = painterResource(id = contextIconRes),
+            contentDescription = null,
+            tint = VenomColors.CyanAccent.copy(alpha = iconPulse),
+            modifier = Modifier.size(14.dp).scale(0.92f + 0.12f * iconPulse)
+        )
+        Text(
+            text = cleanLabel,
+            style = MaterialTheme.typography.labelMedium,
+            color = VenomColors.TextPrimary,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        Icon(
+            painter = painterResource(id = R.drawable.ic_arc_chevron_right),
+            contentDescription = "Open turn activity",
+            tint = VenomColors.TextMuted,
+            modifier = Modifier.size(13.dp)
+        )
+    }
+}
+
+/**
+ * Attached N/N steps Expandable Tray (ref 1000009370.jpg):
+ * - Sits flush above the "Steer or ask" composer bar (top rounded corners only).
+ * - Strict rule: renders ONLY when Antigravity CLI emits 2+ real steps (hidden for simple 1-turn chats).
+ */
+@Composable
+fun AgyAttachedStepsTray(
+    steps: List<LiveWorkStep>,
+    isRunning: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val items = remember(steps, isRunning) { buildStepChecklist(steps, isRunning) }
+    if (items.size < 2) return
+    var expanded by remember { mutableStateOf(false) }
+    val doneCount = items.count { it.status == AgyStepStatus.DONE }
+    val totalCount = items.size
+    val progress = (doneCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f)
+    val allDone = doneCount == totalCount && !isRunning
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+            .background(ClayColors.SurfaceSoft)
+            .border(
+                width = 1.dp,
+                color = VenomColors.GlassBorderSubtle,
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+            )
+            .animateContentSize()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(modifier = Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                    if (allDone) {
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(VenomColors.EmeraldAccent),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_check),
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(10.dp)
+                            )
+                        }
+                    } else {
+                        val trackColor = VenomColors.GlassBorderSubtle
+                        val arcColor = VenomColors.CyanAccent
+                        androidx.compose.foundation.Canvas(modifier = Modifier.size(16.dp)) {
+                            val sw = 2.dp.toPx()
+                            val sz = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
+                            val tl = androidx.compose.ui.geometry.Offset(sw / 2f, sw / 2f)
+                            drawArc(
+                                color = trackColor,
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = tl,
+                                size = sz,
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = sw, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                            )
+                            drawArc(
+                                color = arcColor,
+                                startAngle = -90f,
+                                sweepAngle = (360f * progress).coerceAtLeast(28f),
+                                useCenter = false,
+                                topLeft = tl,
+                                size = sz,
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = sw, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "$doneCount/$totalCount steps",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = VenomColors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Text(
+                text = "$doneCount/$totalCount ${if (expanded) "⌃" else "⌄"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = VenomColors.TextMuted,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items.forEach { st ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        when (st.status) {
+                            AgyStepStatus.DONE -> Box(
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .border(1.3.dp, VenomColors.EmeraldAccent, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_check),
+                                    contentDescription = "Done",
+                                    tint = VenomColors.EmeraldAccent,
+                                    modifier = Modifier.size(10.dp)
+                                )
+                            }
+                            AgyStepStatus.ACTIVE -> CircularProgressIndicator(
+                                color = VenomColors.CyanAccent,
+                                strokeWidth = 1.8.dp,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            AgyStepStatus.PENDING -> Box(
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .clip(CircleShape)
+                                    .border(1.3.dp, VenomColors.GlassBorderSubtle, CircleShape)
+                            )
+                        }
+                        Text(
+                            text = st.title,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (st.status == AgyStepStatus.DONE) VenomColors.TextSecondary else VenomColors.TextPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
  * Full-height rounded "Turn activity" ModalBottomSheet (Done top-right):
  * Vertical connector timeline, dots, elapsed tags, live blue Running badges,
  * expandable Shell Command cards (sh + Copy), thinking blocks, and Edited file rows.
@@ -383,8 +674,14 @@ fun AgyTurnActivitySheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
+                                    val isEditedStep = step.icon == "edit" || step.icon == "file"
+                                    val rowTitle = if (isEditedStep && !step.title.startsWith("Edited", true)) {
+                                        "Edited ${step.title}"
+                                    } else {
+                                        step.title
+                                    }
                                     Text(
-                                        text = step.title,
+                                        text = rowTitle,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = VenomColors.TextPrimary,
                                         fontWeight = FontWeight.SemiBold,
@@ -411,7 +708,7 @@ fun AgyTurnActivitySheet(
                                         )
                                     }
                                 }
-                                if (expanded && shellCmd != null) {
+                                if ((expanded || isActive) && shellCmd != null) {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -443,15 +740,18 @@ fun AgyTurnActivitySheet(
                                             color = VenomColors.TextPrimary
                                         )
                                     }
-                                } else if (expanded && step.detail.isNotBlank()) {
+                                } else if ((expanded || isActive) && step.detail.isNotBlank()) {
                                     Text(
-                                        text = step.detail,
+                                        text = step.detail.take(600),
                                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
                                         color = VenomColors.TextSecondary,
+                                        maxLines = if (isActive) 6 else 18,
+                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(ClayColors.SurfaceSoft)
+                                            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(10.dp))
                                             .padding(8.dp)
                                     )
                                 }

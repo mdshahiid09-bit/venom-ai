@@ -297,6 +297,7 @@ fun ChatScreen(
     ) {
         // V3 Tasks drawer trigger (3-dot overflow removed — all actions live in Left Drawer)
         var tasksDrawerTrigger by remember { mutableIntStateOf(0) }
+        var tasksArtifactsTrigger by remember { mutableIntStateOf(0) }
 
         if (selectedChatTab == 1) {
             // Balanced V3 Tasks Header: Menu (left) • Live Model Switcher pill (center) • + & Settings gear (right)
@@ -314,6 +315,15 @@ fun ChatScreen(
                 agyHeaderStatus.bridgeOnline -> VenomColors.AmberAccent
                 else -> VenomColors.CrimsonAccent
             }
+            val activeThreadRec = taskState.sessions.firstOrNull { it.id == taskState.activeSessionId }
+            val hasThreadMessages = taskState.messages.isNotEmpty()
+            val threadArtifactCount = remember(taskState.messages) {
+                taskState.messages.sumOf { it.artifacts.size }
+            }
+            val threadProjectLabel = remember(activeThreadRec?.workspaceDir) {
+                val dir = activeThreadRec?.workspaceDir.orEmpty().trim()
+                if (dir.isBlank()) "" else com.venomai.free.taskagent.AgyReferencePreferences.extractProjectName(dir)
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -321,7 +331,7 @@ fun ChatScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Left: 40dp circular glass drawer button + live running dot badge
+                // Left: Circular `<` Back inside active thread (opens sessions drawer), or Menu icon on empty welcome
                 Box(
                     modifier = Modifier
                         .size(40.dp)
@@ -332,12 +342,14 @@ fun ChatScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_menu),
-                        contentDescription = "Open Sessions Drawer",
+                        painter = painterResource(
+                            id = if (hasThreadMessages) R.drawable.ic_arrow_back else R.drawable.ic_menu
+                        ),
+                        contentDescription = if (hasThreadMessages) "Back to chats" else "Open Sessions Drawer",
                         tint = VenomColors.TextPrimary,
                         modifier = Modifier.size(18.dp)
                     )
-                    if (taskState.runningSessionIds.isNotEmpty()) {
+                    if (!hasThreadMessages && taskState.runningSessionIds.isNotEmpty()) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
@@ -350,65 +362,117 @@ fun ChatScreen(
                     }
                 }
 
-                // Center: Live Model Switcher pill (short clean model name like helium-high, zero truncation)
-                Row(
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(statusDotColor)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    AgyModelSwitcherHeader(
-                        currentModel = activeSessionModel,
-                        availableModels = agyHeaderStatus.models,
-                        onSelectModel = { newModel ->
-                            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateConfig { cfg ->
-                                cfg.withSavedModelFor(cfg.primaryProvider, newModel, clearValidationFlag = true)
-                            }
-                            onTaskFeedback("Switched model to ${shortAgyModelName(newModel)}")
+                // Center: Thread title + active project subtitle when in a conversation, else model switcher
+                if (hasThreadMessages) {
+                    Column(
+                        modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = activeThreadRec?.title?.takeIf { it.isNotBlank() } ?: "New chat",
+                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                            color = VenomColors.TextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val sub = threadProjectLabel.ifBlank { shortAgyModelName(activeSessionModel) }
+                        if (sub.isNotBlank()) {
+                            Text(
+                                text = sub,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                color = VenomColors.TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                    )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(statusDotColor)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        AgyModelSwitcherHeader(
+                            currentModel = activeSessionModel,
+                            availableModels = agyHeaderStatus.models,
+                            onSelectModel = { newModel ->
+                                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateConfig { cfg ->
+                                    cfg.withSavedModelFor(cfg.primaryProvider, newModel, clearValidationFlag = true)
+                                }
+                                onTaskFeedback("Switched model to ${shortAgyModelName(newModel)}")
+                            }
+                        )
+                    }
                 }
 
-                // Right: New Task (+) + Settings gear (opens Antigravity Studio)
+                // Right: Trailing artifact count pill ([layers] N) when artifacts exist, else + / Settings
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    TooltipBox(
-                        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                        tooltip = {
-                            PlainTooltip(
-                                containerColor = VenomColors.MidnightSurface,
-                                contentColor = VenomColors.TextPrimary
-                            ) {
-                                Text("New Chat")
-                            }
-                        },
-                        state = rememberTooltipState()
-                    ) {
-                        Box(
+                    if (hasThreadMessages && threadArtifactCount > 0) {
+                        Row(
                             modifier = Modifier
-                                .size(40.dp)
                                 .clip(CircleShape)
                                 .background(VenomColors.GlassFill)
                                 .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
-                                .clickable {
-                                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.createNewSession()
-                                },
-                            contentAlignment = Alignment.Center
+                                .clickable { tasksArtifactsTrigger++ }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.ic_add),
-                                contentDescription = "New Chat",
+                                painter = painterResource(id = R.drawable.ic_layers),
+                                contentDescription = "Artifacts",
                                 tint = VenomColors.TextPrimary,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(15.dp)
                             )
+                            Text(
+                                text = "$threadArtifactCount",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = VenomColors.TextPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    } else {
+                        TooltipBox(
+                            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                            tooltip = {
+                                PlainTooltip(
+                                    containerColor = VenomColors.MidnightSurface,
+                                    contentColor = VenomColors.TextPrimary
+                                ) {
+                                    Text("New Chat")
+                                }
+                            },
+                            state = rememberTooltipState()
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(VenomColors.GlassFill)
+                                    .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
+                                    .clickable {
+                                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.createNewSession()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_add),
+                                    contentDescription = "New Chat",
+                                    tint = VenomColors.TextPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                     Box(
@@ -422,7 +486,7 @@ fun ChatScreen(
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_settings),
-                            contentDescription = "Open Antigravity Studio",
+                            contentDescription = "Open Menu",
                             tint = VenomColors.TextPrimary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -611,6 +675,7 @@ fun ChatScreen(
                 onOpenAdminCenter = onOpenAdminCenter,
                 onClearTaskChat = onClearTaskChat,
                 externalDrawerOpenRequest = tasksDrawerTrigger,
+                externalArtifactsOpenRequest = tasksArtifactsTrigger,
                 modifier = Modifier.weight(1f)
             )
             return

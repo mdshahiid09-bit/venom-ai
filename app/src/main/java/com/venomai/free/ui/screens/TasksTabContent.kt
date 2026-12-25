@@ -288,6 +288,7 @@ fun TasksTabBody(
     onClearTaskChat: () -> Unit = {},
     externalDrawerOpenRequest: Int = 0,
     externalOverflowOpenRequest: Int = 0,
+    externalArtifactsOpenRequest: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val ui = remember { TasksTabUiHolder() }
@@ -315,7 +316,8 @@ fun TasksTabBody(
         taskState = taskState,
         listState = listState,
         externalDrawerOpenRequest = externalDrawerOpenRequest,
-        externalOverflowOpenRequest = externalOverflowOpenRequest
+        externalOverflowOpenRequest = externalOverflowOpenRequest,
+        externalArtifactsOpenRequest = externalArtifactsOpenRequest
     )
 
     val bridgeSvcRoot by com.venomai.free.terminal.VenomBridgeService.state.collectAsStateWithLifecycle()
@@ -439,7 +441,8 @@ private fun TasksTabEffectsHost(
     taskState: TaskAgentUiState,
     listState: androidx.compose.foundation.lazy.LazyListState,
     externalDrawerOpenRequest: Int,
-    externalOverflowOpenRequest: Int
+    externalOverflowOpenRequest: Int,
+    externalArtifactsOpenRequest: Int = 0
 ) {
     val context = LocalContext.current
     LaunchedEffect(ui.saveToastArtifact) {
@@ -450,6 +453,12 @@ private fun TasksTabEffectsHost(
     }
     LaunchedEffect(externalDrawerOpenRequest) {
         if (externalDrawerOpenRequest > 0) ui.showHistoryDrawer = true
+    }
+    LaunchedEffect(externalArtifactsOpenRequest) {
+        if (externalArtifactsOpenRequest > 0) {
+            ui.workspaceRefreshTick++
+            ui.showBigWorkspaceModal = true
+        }
     }
     LaunchedEffect(externalOverflowOpenRequest) {
         if (externalOverflowOpenRequest > 0) ui.showOverflowMenu = true
@@ -1719,22 +1728,16 @@ private fun TasksTabMessagesSection(
                             )
                         }
                         is TaskDisplayEntry.TimelineGroup -> {
-                            // V3: Completely hide boxy Thought/Step cards — show only 3-dot progress while active,
-                            // or minimal 1-line "Worked for Ns" label after completion!
                             val isActiveTail = taskState.isRunning && entry == displayEntries.lastOrNull()
-                            val sessionStartMs = taskState.runningSessionStartMs[taskState.activeSessionId] ?: 0L
-                            if (isActiveTail) {
-                                val elapsedSec = if (sessionStartMs > 0L) ((System.currentTimeMillis() - sessionStartMs) / 1000L).toInt().coerceAtLeast(0) else 0
-                                AgyDynamicThreeDotProgress(
-                                    activeLabel = taskState.activeStepLabel ?: taskState.liveWorkSteps.lastOrNull()?.title,
-                                    elapsedSec = elapsedSec
-                                )
-                            } else {
-                                val firstTs = entry.steps.firstOrNull()?.timestampMs ?: 0L
-                                val lastTs = entry.steps.lastOrNull()?.timestampMs ?: firstTs
-                                val sec = ((lastTs - firstTs) / 1000L).toInt().coerceAtLeast(1)
-                                AgyWorkedDurationLabel(durationSec = sec, onTap = { ui.showTurnActivitySheet = true })
-                            }
+                            val firstTs = entry.steps.firstOrNull()?.timestampMs ?: 0L
+                            val lastTs = entry.steps.lastOrNull()?.timestampMs ?: firstTs
+                            val sec = ((lastTs - firstTs) / 1000L).toInt().coerceAtLeast(1)
+                            AgyDynamicMorphPill(
+                                isRunning = isActiveTail,
+                                liveLabel = taskState.activeStepLabel ?: taskState.liveWorkSteps.lastOrNull()?.title,
+                                workedDurationSec = sec,
+                                onClick = { ui.showTurnActivitySheet = true }
+                            )
                         }
                     }
                 }
@@ -1788,9 +1791,11 @@ private fun TasksTabMessagesSection(
                                 aspectRatio = 1f
                             )
                         } else {
-                            AgySparkleThinkingRow(
-                                label = taskState.activeStepLabel?.takeIf { it.isNotBlank() } ?: "Thinking...",
-                                onTap = { ui.showTurnActivitySheet = true }
+                            AgyDynamicMorphPill(
+                                isRunning = true,
+                                liveLabel = taskState.activeStepLabel ?: taskState.liveWorkSteps.lastOrNull()?.title,
+                                workedDurationSec = 1,
+                                onClick = { ui.showTurnActivitySheet = true }
                             )
                         }
                     }
@@ -2164,64 +2169,71 @@ private fun TasksTabComposerSection(
             }
         }
 
-        // Collapsible live 0/N -> N/N steps checklist card floating above composer
-        if (taskState.liveWorkSteps.isNotEmpty() && taskState.isRunning) {
-            AgyLiveStepsChecklistCard(
-                steps = taskState.liveWorkSteps,
-                isRunning = taskState.isRunning,
-                onOpenTurnActivity = { ui.showTurnActivitySheet = true }
-            )
-        }
-
-        // Ref 1000009361: Floating "+ No project ⌄" pill + Web toggle cleanly above composer box
+        // Floating "+ No project ⌄" pill cleanly above composer box (hidden when attached N/N tray is active)
         val activeProjectDir = taskState.sessions.firstOrNull { it.id == taskState.activeSessionId }?.workspaceDir.orEmpty()
         val projectLabel = com.venomai.free.taskagent.AgyReferencePreferences.extractProjectName(activeProjectDir)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        val showAttachedStepsTray = taskState.liveWorkSteps.size >= 2
+        if (!showAttachedStepsTray) {
             Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(ClayColors.SurfaceWhite)
-                    .border(1.dp, TasksUiTokens.BorderSubtle, CircleShape)
-                    .clickable { ui.showProjectPickerSheet = true }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = if (activeProjectDir.isBlank()) "+ No project" else projectLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (activeProjectDir.isBlank()) VenomColors.TextSecondary else VenomColors.CyanAccent,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "⌄",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VenomColors.TextMuted
-                )
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(ClayColors.SurfaceWhite)
+                        .border(1.dp, TasksUiTokens.BorderSubtle, CircleShape)
+                        .clickable { ui.showProjectPickerSheet = true }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = if (activeProjectDir.isBlank()) "+ No project" else projectLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (activeProjectDir.isBlank()) VenomColors.TextSecondary else VenomColors.CyanAccent,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "⌄",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.TextMuted
+                    )
+                }
             }
         }
 
-        // Ref 1000009361: Rounded minimal composer box with bottom control row
-        // [+] [✦ Model Pill] [Shield Permission] [Mic] [↑ Send / Stop square]
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp))
-                .background(ClayColors.SurfaceWhite)
-                .border(
-                    width = 1.dp,
-                    color = if (ui.isComposerFocused) TasksUiTokens.BorderFocus else TasksUiTokens.BorderSubtle,
-                    shape = RoundedCornerShape(26.dp)
+        // Attached N/N steps expandable tray (ref 1000009370.jpg) — flush above composer, ONLY for 2+ real steps!
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (showAttachedStepsTray) {
+                AgyAttachedStepsTray(
+                    steps = taskState.liveWorkSteps,
+                    isRunning = taskState.isRunning
                 )
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+            }
+
+            // Rounded minimal composer box with bottom control row
+            // [+] [✦ Model Pill] [Shield Permission] [Mic] [↑ Send / Stop square]
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(
+                        if (showAttachedStepsTray) RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)
+                        else RoundedCornerShape(26.dp)
+                    )
+                    .background(ClayColors.SurfaceWhite)
+                    .border(
+                        width = 1.dp,
+                        color = if (ui.isComposerFocused) TasksUiTokens.BorderFocus else TasksUiTokens.BorderSubtle,
+                        shape = if (showAttachedStepsTray) RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)
+                        else RoundedCornerShape(26.dp)
+                    )
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
             OutlinedTextField(
                 value = ui.inputText,
                 onValueChange = { ui.inputText = it },
@@ -2378,6 +2390,7 @@ private fun TasksTabComposerSection(
                     }
                 )
             }
+        }
         }
 
 }
@@ -2709,19 +2722,6 @@ private fun TaskMessageItem(
                     currentModel = msg.providerLabel?.takeIf { it.isNotBlank() } ?: activeModel,
                     availableModels = availableModels,
                     onSelectModel = onSelectModel
-                )
-                Text(
-                    text = timeStr,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    color = TasksUiTokens.TextMuted
-                )
-                if (msg.workedDurationSec > 0) {
-                    AgyWorkedDurationLabel(durationSec = msg.workedDurationSec, onTap = onOpenTurnActivity)
-                }
-                com.venomai.free.ui.components.VenomCodeMiniCopyButton(
-                    onCopy = onCopy,
-                    contentDescription = "Copy reply",
-                    iconSize = 14.dp
                 )
             }
         }
