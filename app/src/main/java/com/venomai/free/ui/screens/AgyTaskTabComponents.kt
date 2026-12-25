@@ -1153,16 +1153,19 @@ fun AgyDrawerOverlay(
             imeBottomDp = maxOf(composeImeBottom, with(density) { maxOf(listenerImeBottomPx, actImePx).toDp().value })
         ).dp
 
-        // Calm Soft Frosted Neutral Glass palette (zero loud purple/neon borders)
-        val drawerBg = if (isDark) Color(0xFF0E1117) else Color(0xFFF5F6F8)
-        val frostedFill = if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.84f)
-        val frostedHairline = if (isDark) Color.White.copy(alpha = 0.09f) else Color(0xFF0F172A).copy(alpha = 0.08f)
-        val activeRowFill = if (isDark) Color.White.copy(alpha = 0.11f) else Color(0xFF0F172A).copy(alpha = 0.07f)
-        val textPrimary = if (isDark) Color(0xFFF3F5F8) else Color(0xFF141821)
-        val textSecondary = if (isDark) Color(0xFFB4BDCB) else Color(0xFF4B5565)
-        val textMuted = if (isDark) Color(0xFF7F8A9C) else Color(0xFF7A8494)
-        val primaryPillBg = if (isDark) Color(0xFFF1F5F9) else Color(0xFF141821)
-        val primaryPillFg = if (isDark) Color(0xFF0E1117) else Color(0xFFF8FAFC)
+        // Soft Frosted Neutral Glass for DEFAULT / LIQUID_GLASS; full VenomDesignSystem tokens for active themes
+        val activeDs = com.venomai.free.ui.designsystem.LocalVenomDesignSystem.current
+        val useCustomDs = VenomColors.activeDesignTheme != com.venomai.free.data.model.UiDesignTheme.DEFAULT &&
+            VenomColors.activeDesignTheme != com.venomai.free.data.model.UiDesignTheme.LIQUID_GLASS
+        val drawerBg = if (useCustomDs) activeDs.colors.background else if (isDark) Color(0xFF0E1117) else Color(0xFFF5F6F8)
+        val frostedFill = if (useCustomDs) activeDs.colors.surface else if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.84f)
+        val frostedHairline = if (useCustomDs) activeDs.colors.outline else if (isDark) Color.White.copy(alpha = 0.09f) else Color(0xFF0F172A).copy(alpha = 0.08f)
+        val activeRowFill = if (useCustomDs) activeDs.colors.primary.copy(alpha = if (isDark) 0.22f else 0.14f) else if (isDark) Color.White.copy(alpha = 0.11f) else Color(0xFF0F172A).copy(alpha = 0.07f)
+        val textPrimary = if (useCustomDs) activeDs.colors.onSurface else if (isDark) Color(0xFFF3F5F8) else Color(0xFF141821)
+        val textSecondary = if (useCustomDs) activeDs.colors.onSurfaceMuted else if (isDark) Color(0xFFB4BDCB) else Color(0xFF4B5565)
+        val textMuted = if (useCustomDs) activeDs.colors.onSurfaceMuted else if (isDark) Color(0xFF7F8A9C) else Color(0xFF7A8494)
+        val primaryPillBg = if (useCustomDs) activeDs.colors.primary else if (isDark) Color(0xFFF1F5F9) else Color(0xFF141821)
+        val primaryPillFg = if (useCustomDs) activeDs.colors.onPrimary else if (isDark) Color(0xFF0E1117) else Color(0xFFF8FAFC)
 
         AnimatedVisibility(
             visible = animateContent,

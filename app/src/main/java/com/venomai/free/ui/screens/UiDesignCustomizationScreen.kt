@@ -41,6 +41,12 @@ import com.venomai.free.data.model.UiDesignTheme
 import com.venomai.free.data.model.VenomSettings
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.ui.components.GlassCard
+import com.venomai.free.ui.designsystem.DesignSystemPreviewScreen
+import com.venomai.free.ui.designsystem.LocalVenomDesignSystem
+import com.venomai.free.ui.designsystem.VenomButton
+import com.venomai.free.ui.designsystem.VenomDesignSystems
+import com.venomai.free.ui.designsystem.venomSurface
+import com.venomai.free.ui.designsystem.venomSurfaceShape
 import com.venomai.free.ui.theme.ThemeContrastAudit
 import com.venomai.free.ui.theme.VenomColors
 
@@ -58,7 +64,9 @@ fun UiDesignCustomizationScreen(
     val entitlements = uiState.currentEntitlements()
     val savedTheme = UiDesignTheme.fromId(uiState.settings.uiDesignThemeId)
     var selectedTheme by remember(savedTheme) { mutableStateOf(savedTheme) }
+    var previewingTheme by remember { mutableStateOf<UiDesignTheme?>(null) }
     var lockedPrompt by remember { mutableStateOf<UiDesignTheme?>(null) }
+    val activeDs = LocalVenomDesignSystem.current
 
     SectionScaffold(
         title = "UI/UX Design Studio",
@@ -163,53 +171,47 @@ fun UiDesignCustomizationScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 rowThemes.forEach { theme ->
-                    val s = theme.spec
+                    val cardDs = remember(theme) { VenomDesignSystems.forTheme(theme) }
                     val locked = !entitlements.isUiDesignAllowed(theme.id)
                     val isApplied = theme == savedTheme
                     val isSelected = theme == selectedTheme
-                    val cardShape = RoundedCornerShape(s.cornerRadiusDp.dp)
                     val cardBorderColor = when {
-                        isSelected -> s.accentPrimary
-                        isApplied -> VenomColors.EmeraldAccent
-                        else -> s.borderColor
+                        isSelected -> cardDs.colors.primary
+                        isApplied -> cardDs.colors.success
+                        else -> cardDs.colors.outline
                     }
                     val badgeLabel = when {
                         locked -> "PRO"
                         isApplied -> "ACTIVE"
-                        s.isDark -> "DARK"
+                        cardDs.isHeroTheme -> "HERO"
+                        cardDs.isDark -> "DARK"
                         else -> "LIGHT"
                     }
                     val badgeBg = when {
-                        locked -> s.accentPrimary.copy(alpha = 0.20f)
-                        isApplied -> VenomColors.EmeraldAccent.copy(alpha = 0.22f)
-                        else -> s.surfaceSoft
+                        locked -> cardDs.colors.primary.copy(alpha = 0.20f)
+                        isApplied -> cardDs.colors.success.copy(alpha = 0.22f)
+                        else -> cardDs.colors.surfaceVariant
                     }
                     val badgeFg = ThemeContrastAudit.ensureReadableForeground(
                         preferred = when {
-                            locked -> s.accentPrimary
-                            isApplied -> VenomColors.EmeraldAccent
-                            else -> s.textSecondary
+                            locked -> cardDs.colors.primary
+                            isApplied -> cardDs.colors.success
+                            else -> cardDs.colors.onSurface
                         },
-                        background = s.surface,
-                        minRatio = 3.2
+                        background = cardDs.colors.surface,
+                        minRatio = 3.5
                     )
 
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(cardShape)
-                            .background(s.surface.copy(alpha = s.cardSurfaceAlpha))
-                            .border(
-                                width = if (isSelected) (s.borderWidthDp + 0.6f).dp else s.borderWidthDp.dp,
-                                color = cardBorderColor,
-                                shape = cardShape
+                            .venomSurface(
+                                ds = cardDs,
+                                surfaceColor = cardDs.colors.surface,
+                                borderColor = cardBorderColor
                             )
                             .clickable {
-                                if (locked) {
-                                    lockedPrompt = theme
-                                } else {
-                                    selectedTheme = theme
-                                }
+                                previewingTheme = theme
                             }
                             .padding(14.dp)
                     ) {
@@ -220,38 +222,46 @@ fun UiDesignCustomizationScreen(
                         ) {
                             Text(
                                 text = badgeLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.5.sp,
+                                    fontFamily = cardDs.typography.fontFamily
+                                ),
                                 color = badgeFg,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(s.buttonCornerRadiusDp.dp))
+                                    .clip(venomSurfaceShape(cardDs.buttonStyle.cornerRadius, if (cardDs.buttonStyle.cutCornerSize > 0.dp) 6.dp else 0.dp))
                                     .background(badgeBg)
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                             ThemeSwatchPreview(theme = theme)
                         }
                         Spacer(modifier = Modifier.height(10.dp))
+                        // Full non-truncated title (no ugly ellipsis clipping!)
                         Text(
                             text = theme.displayName,
                             style = MaterialTheme.typography.titleSmall.copy(
-                                fontSize = 13.5.sp,
-                                lineHeight = 18.sp,
-                                fontWeight = FontWeight(s.titleFontWeight)
+                                fontSize = 13.sp,
+                                lineHeight = 17.sp,
+                                fontFamily = cardDs.typography.fontFamily,
+                                fontWeight = cardDs.typography.composeTitleWeight
                             ),
-                            color = ThemeContrastAudit.ensureReadableForeground(s.textPrimary, s.surface),
+                            color = cardDs.colors.onSurface,
                             maxLines = 2
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = theme.subtitle,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
-                            color = ThemeContrastAudit.ensureReadableForeground(s.textSecondary, s.surface, minRatio = 3.0),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                fontFamily = cardDs.typography.fontFamily
+                            ),
+                            color = cardDs.colors.onSurfaceMuted,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        // Mini semantic button-geometry token preview
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -260,24 +270,27 @@ fun UiDesignCustomizationScreen(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(22.dp)
-                                    .clip(RoundedCornerShape(s.buttonCornerRadiusDp.dp))
-                                    .background(s.accentPrimary),
+                                    .height(24.dp)
+                                    .clip(venomSurfaceShape(cardDs.buttonStyle.cornerRadius, if (cardDs.buttonStyle.cutCornerSize > 0.dp) 6.dp else 0.dp))
+                                    .background(cardDs.colors.primary),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "${s.cornerRadiusDp}dp · ${s.borderWidthDp}dp",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                    color = ThemeContrastAudit.bestOnColor(s.accentPrimary),
+                                    text = "Tap to Preview",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 9.sp,
+                                        fontFamily = cardDs.typography.fontFamily
+                                    ),
+                                    color = cardDs.colors.onPrimary,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1
                                 )
                             }
                             Box(
                                 modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(RoundedCornerShape(s.buttonCornerRadiusDp.dp))
-                                    .background(s.accentSecondary)
+                                    .size(24.dp)
+                                    .clip(venomSurfaceShape(cardDs.buttonStyle.cornerRadius, if (cardDs.buttonStyle.cutCornerSize > 0.dp) 6.dp else 0.dp))
+                                    .background(cardDs.colors.secondary)
                             )
                         }
                     }
@@ -285,6 +298,27 @@ fun UiDesignCustomizationScreen(
                 if (rowThemes.size == 1) Spacer(modifier = Modifier.weight(1f))
             }
         }
+    }
+
+    previewingTheme?.let { theme ->
+        val locked = !entitlements.isUiDesignAllowed(theme.id)
+        DesignSystemPreviewScreen(
+            theme = theme,
+            isLocked = locked,
+            isAlreadyApplied = theme == savedTheme,
+            onApply = {
+                selectedTheme = theme
+                previewingTheme = null
+                onUpdateSettings("UI Design set to ${theme.displayName}.") {
+                    it.copy(uiDesignThemeId = theme.id)
+                }
+            },
+            onUpgrade = {
+                previewingTheme = null
+                lockedPrompt = theme
+            },
+            onCancel = { previewingTheme = null }
+        )
     }
 
     lockedPrompt?.let { theme ->
