@@ -75,7 +75,7 @@ private val mdBulletLineRegex = Regex("^[-*•+]\\s+(.+)$")
 private val mdLinkRegex = Regex("\\[([^\\]]+)]\\((https?://[^\\s)]+)\\)")
 private val mdBareUrlRegex = Regex("https?://[^\\s)\\]<>\"']+")
 private val mdBareDomainRegex = Regex(
-    "(?<![/@A-Za-z0-9_-])\\b((?:www\\.)?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9-]+)*\\.(?:gov\\.in|gov|edu|org|com|in|io|ai|dev|net|co\\.uk|uk))\\b",
+    "(?<![/@A-Za-z0-9_-])((?:www\\.)?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9-]+)*\\.(?:gov\\.in|nic\\.in|co\\.in|org\\.in|gov|edu|org|com|in|io|ai|dev|net|co\\.uk|uk))(?![A-Za-z0-9_-])",
     RegexOption.IGNORE_CASE
 )
 private val codeFileExtensions = setOf(
@@ -314,10 +314,12 @@ fun buildRichInlineAnnotatedString(
     textColor: Color,
     codeBgColor: Color,
     codeTextColor: Color,
-    accentColor: Color
+    accentColor: Color,
+    boldColor: Color = textColor
 ): AnnotatedString = buildAnnotatedString {
     val tokenRegex = Regex(
-        "(\\*\\*\\*(.+?)\\*\\*\\*)|(\\*\\*(.+?)\\*\\*)|(\\*([^*\n]+?)\\*)|(`([^`\n]+?)`)|(\\[([^\\]]+)]\\((https?://[^\\s)]+)\\))|(\\[(\\d+)])"
+        "(\\*\\*\\*(.+?)\\*\\*\\*)|(\\*\\*(.+?)\\*\\*)|(\\*([^*\n]+?)\\*)|(`([^`\n]+?)`)|(\\[([^\\]]+)]\\((https?://[^\\s)]+)\\))|(\\[(\\d+)])",
+        setOf(RegexOption.DOT_MATCHES_ALL)
     )
     var cursor = 0
     tokenRegex.findAll(text).forEach { m ->
@@ -326,12 +328,12 @@ fun buildRichInlineAnnotatedString(
         }
         when {
             m.groups[1] != null -> {
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, color = textColor)) {
+                withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold, fontStyle = FontStyle.Italic, color = boldColor)) {
                     append(m.groupValues[2])
                 }
             }
             m.groups[3] != null -> {
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = textColor)) {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = boldColor)) {
                     append(m.groupValues[4])
                 }
             }
@@ -626,8 +628,8 @@ fun RichAgyMarkdownRenderer(
                                 block.bodyLines.forEach { bLine ->
                                     val isSubBullet = mdBulletLineRegex.matches(bLine)
                                     val cleanLine = if (isSubBullet) mdBulletLineRegex.matchEntire(bLine)!!.groupValues[1].trim() else bLine
-                                    val lineAnn = remember(cleanLine, resolvedCitations, primaryText) {
-                                        buildRichInlineAnnotatedString(cleanLine, resolvedCitations, VenomColors.TextSecondary, codeBg, codeText, accent)
+                                val lineAnn = remember(cleanLine, resolvedCitations, primaryText) {
+                                        buildRichInlineAnnotatedString(cleanLine, resolvedCitations, VenomColors.TextSecondary, codeBg, codeText, accent, boldColor = primaryText)
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.Top) {
                                         if (isSubBullet) {

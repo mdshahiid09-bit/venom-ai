@@ -25,6 +25,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -32,8 +33,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -1029,9 +1032,11 @@ fun AgyDrawerOverlay(
                 .width(drawerWidth)
                 .background(ClayColors.SurfaceWhite)
                 .border(1.dp, VenomColors.GlassBorderSubtle)
+                .statusBarsPadding()
+                .navigationBarsPadding()
                 .clickable(enabled = false) {}
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Drawer Header
             Row(
@@ -1067,6 +1072,7 @@ fun AgyDrawerOverlay(
                         .size(32.dp)
                         .clip(CircleShape)
                         .background(ClayColors.SurfaceSoft)
+                        .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1078,11 +1084,13 @@ fun AgyDrawerOverlay(
                     )
                 }
             }
+            HorizontalDivider(color = VenomColors.GlassBorderSubtle)
 
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 // 1. Workspace & Chat
@@ -1233,7 +1241,8 @@ fun AgyDrawerOverlay(
                 item(key = "git_tests") {
                     DrawerActionItem(
                         iconRes = R.drawable.ic_bolt,
-                        label = "Test & Build Runner"
+                        label = "Live Terminal",
+                        subtitle = "Agy logs & ARM64 interactive shell"
                     ) {
                         onOpenTestRunner()
                         onDismiss()
@@ -1380,26 +1389,33 @@ private fun DrawerActionItem(
     tintIcon: Boolean = true,
     onClick: () -> Unit
 ) {
+    val badgeAccent = if (accent == VenomColors.TextPrimary) VenomColors.CyanAccent else accent
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(ClayColors.SurfaceSoft.copy(alpha = 0.65f))
+            .background(ClayColors.SurfaceSoft.copy(alpha = 0.85f))
+            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(
-            painter = painterResource(id = iconRes),
-            contentDescription = null,
-            tint = if (tintIcon) {
-                if (accent == VenomColors.TextPrimary) VenomColors.CyanAccent else accent
-            } else {
-                Color.Unspecified
-            },
-            modifier = Modifier.size(18.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(badgeAccent.copy(alpha = 0.14f))
+                .border(1.dp, badgeAccent.copy(alpha = 0.34f), RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = null,
+                tint = if (tintIcon) badgeAccent else Color.Unspecified,
+                modifier = Modifier.size(16.dp)
+            )
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = label,

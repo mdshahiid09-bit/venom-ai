@@ -295,7 +295,10 @@ function parseQuotaMetrics(raw) {
     const t = line.trim();
     if (!t || /^[-=_]{3,}$/.test(t)) continue;
     const pctMatch = t.match(/(\d{1,3})\s*%/);
-    const percent = pctMatch ? Math.max(0, Math.min(100, parseInt(pctMatch[1], 10))) : null;
+    const rawPct = pctMatch ? Math.max(0, Math.min(100, parseInt(pctMatch[1], 10))) : null;
+    // Detect "remaining / left / available" so 100% remaining is NEVER inverted into 100% used!
+    const isRemainingPct = rawPct !== null && /remaining|left|available|free/i.test(t) && !/\bused\b/i.test(t);
+    const percent = rawPct !== null ? (isRemainingPct ? (100 - rawPct) : rawPct) : null;
     if (t.includes(":")) {
       const idx = t.indexOf(":");
       const label = t.slice(0, idx).replace(/^[\*\-•>]\s*/, "").trim();

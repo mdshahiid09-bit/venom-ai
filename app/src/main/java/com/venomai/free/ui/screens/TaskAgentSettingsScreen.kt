@@ -216,7 +216,9 @@ fun TaskAgentSettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         val permMode = com.venomai.free.taskagent.AgyPermissionMode.fromWire(cfg.agyMode)
-                        val quotaPct = agy.quotaMetrics.firstOrNull { it.percent != null }?.percent
+                        val quotaInfo = remember(agy.quotaMetrics, agy.quotaText, agy.authenticated) {
+                            resolveStudioQuotaDisplay(agy)
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -277,7 +279,7 @@ fun TaskAgentSettingsScreen(
                             fontWeight = FontWeight.Medium
                         )
 
-                        // Live Quota bar
+                        // Honest live Quota bar (never misreports "100% remaining" as "100% used"!)
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(
@@ -286,22 +288,18 @@ fun TaskAgentSettingsScreen(
                                     color = VenomColors.TextMuted
                                 )
                                 Text(
-                                    text = quotaPct?.let { "$it% used" } ?: agy.quotaText.take(28).ifBlank { if (agy.authenticated) "Active" else "Sign in required" },
+                                    text = quotaInfo.labelText,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = VenomColors.TextSecondary,
+                                    color = quotaInfo.accentColor,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                             LinearProgressIndicator(
-                                progress = { ((quotaPct ?: 0) / 100f).coerceIn(0f, 1f) },
+                                progress = { quotaInfo.barFraction.coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
-                                color = when {
-                                    (quotaPct ?: 0) >= 85 -> VenomColors.CrimsonAccent
-                                    (quotaPct ?: 0) >= 65 -> VenomColors.AmberAccent
-                                    else -> VenomColors.EmeraldAccent
-                                },
+                                color = quotaInfo.accentColor,
                                 trackColor = ClayColors.SurfaceSoft
                             )
                         }
@@ -387,10 +385,26 @@ fun TaskAgentSettingsScreen(
                                             }
                                             activePage = page
                                         }
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
+                                    val (iconRes, iconAccent, tintIcon) = studioPageVisual(page)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(iconAccent.copy(alpha = 0.14f))
+                                            .border(1.dp, iconAccent.copy(alpha = 0.34f), RoundedCornerShape(12.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(id = iconRes),
+                                            contentDescription = null,
+                                            tint = if (tintIcon) iconAccent else Color.Unspecified,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                     Column(
                                         modifier = Modifier.weight(1f),
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -404,18 +418,21 @@ fun TaskAgentSettingsScreen(
                                         Text(
                                             text = page.subtitle,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = VenomColors.TextSecondary
+                                            color = VenomColors.TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     if (page.badge.isNotBlank()) {
                                         Text(
                                             text = page.badge,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = VenomColors.CyanAccent,
-                                            fontWeight = FontWeight.Medium,
+                                            color = iconAccent,
+                                            fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(10.dp))
-                                                .background(VenomColors.GlassFillStrong)
+                                                .background(iconAccent.copy(alpha = 0.12f))
+                                                .border(1.dp, iconAccent.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
                                                 .padding(horizontal = 9.dp, vertical = 4.dp)
                                         )
                                     }
@@ -2586,3 +2603,68 @@ private fun clayTextFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = VenomColors.CyanAccent,
     unfocusedBorderColor = Color(0xFF243044)
 )
+
+private data class StudioQuotaDisplay(
+    val labelText: String,
+    val barFraction: Float,
+    val accentColor: Color
+)
+
+/**
+ * Honest quota display resolver: prevents "100% remaining" from being shown as "100% used" (red bar).
+ * Shows real live status without fake 100% red bars when exact usage percentage is unavailable.
+ */
+private fun resolveStudioQuotaDisplay(agy: com.venomai.free.taskagent.AgyBridgeStatus): StudioQuotaDisplay {
+    val metric = agy.quotaMetrics.firstOrNull { it.percent != null }
+    if (metric != null) {
+        val rawText = "${metric.label} ${metric.valueText}".lowercase()
+        val isRemaining = (rawText.contains("remaining") || rawText.contains("left") || rawText.contains("available") || rawText.contains("free")) &&
+            !rawText.contains("used")
+        val pct = metric.percent!!.coerceIn(0, 100)
+        // Extract explicit printed number in valueText when available so remaining displays faithfully
+        val printedNum = Regex("(\\d{1,3})\\s*%").find(metric.valueText)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(0, 100)
+        return if (isRemaining) {
+            val rem = printedNum ?: (100 - pct)
+            val color = when {
+                rem <= 15 -> VenomColors.CrimsonAccent
+                rem <= 35 -> VenomColors.AmberAccent
+                else -> VenomColors.EmeraldAccent
+            }
+            StudioQuotaDisplay(labelText = "$rem% remaining", barFraction = rem / 100f, accentColor = color)
+        } else {
+            val used = printedNum ?: pct
+            val color = when {
+                used >= 85 -> VenomColors.CrimsonAccent
+                used >= 65 -> VenomColors.AmberAccent
+                else -> VenomColors.EmeraldAccent
+            }
+            StudioQuotaDisplay(labelText = "$used% used", barFraction = used / 100f, accentColor = color)
+        }
+    }
+    val fallbackText = agy.quotaText.trim().take(32)
+    return when {
+        !agy.authenticated -> StudioQuotaDisplay("Sign in required", 0f, VenomColors.AmberAccent)
+        fallbackText.isNotBlank() -> StudioQuotaDisplay(fallbackText, 0.25f, VenomColors.EmeraldAccent)
+        else -> StudioQuotaDisplay("Active • Live", 0.25f, VenomColors.EmeraldAccent)
+    }
+}
+
+private fun studioPageVisual(page: TaskSettingsPage): Triple<Int, Color, Boolean> = when (page) {
+    TaskSettingsPage.HUB -> Triple(R.drawable.ic_spark, VenomColors.CyanAccent, true)
+    TaskSettingsPage.AGY_ENGINE -> Triple(R.drawable.ic_google_logo, VenomColors.CyanAccent, false)
+    TaskSettingsPage.AGY_MODELS -> Triple(R.drawable.ic_spark_dot, VenomColors.VioletAccent, true)
+    TaskSettingsPage.AGY_QUOTA -> Triple(R.drawable.ic_bolt, VenomColors.EmeraldAccent, true)
+    TaskSettingsPage.LINUX_ENGINE -> Triple(R.drawable.ic_layers, VenomColors.CyanAccent, true)
+    TaskSettingsPage.RULES_MANAGER -> Triple(R.drawable.ic_shield, VenomColors.VioletAccent, true)
+    TaskSettingsPage.AGY_EXTENSIONS -> Triple(R.drawable.ic_shortcuts_grid, VenomColors.CyanAccent, true)
+    TaskSettingsPage.CODING_MEMORY -> Triple(R.drawable.ic_history, VenomColors.EmeraldAccent, true)
+    TaskSettingsPage.TERMINAL -> Triple(R.drawable.ic_bolt, VenomColors.AmberAccent, true)
+    TaskSettingsPage.WORKSPACE -> Triple(R.drawable.ic_document, VenomColors.CyanAccent, true)
+    TaskSettingsPage.MEDIA_GEN -> Triple(R.drawable.ic_image, VenomColors.VioletAccent, true)
+    TaskSettingsPage.INSPECTOR -> Triple(R.drawable.ic_mic, VenomColors.EmeraldAccent, true)
+    TaskSettingsPage.MACROS -> Triple(R.drawable.ic_spark, VenomColors.AmberAccent, true)
+    TaskSettingsPage.PROMPT_STYLE -> Triple(R.drawable.ic_chat, VenomColors.CyanAccent, true)
+    TaskSettingsPage.SAFETY -> Triple(R.drawable.ic_shield, VenomColors.EmeraldAccent, true)
+    TaskSettingsPage.LIMITS -> Triple(R.drawable.ic_alarm_clock, VenomColors.AmberAccent, true)
+    TaskSettingsPage.SAFE_TRASH -> Triple(R.drawable.ic_trash, VenomColors.CrimsonAccent, true)
+}

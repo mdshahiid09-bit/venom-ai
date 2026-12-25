@@ -64,4 +64,22 @@ class RichMarkdownAndAuthMirrorTest {
         assertTrue(withoutWeb.any { it.url.contains("pmindia.gov.in") })
         assertTrue(withoutWeb.none { it.siteName.contains("britannica.com") })
     }
+
+    @Test
+    fun buildRichInlineAnnotatedString_appliesRealBoldWeight() {
+        val out = com.venomai.free.ui.components.buildRichInlineAnnotatedString(
+            text = "This is **very bold** text",
+            citations = emptyList(),
+            textColor = androidx.compose.ui.graphics.Color.Gray,
+            codeBgColor = androidx.compose.ui.graphics.Color.DarkGray,
+            codeTextColor = androidx.compose.ui.graphics.Color.Cyan,
+            accentColor = androidx.compose.ui.graphics.Color.Cyan,
+            boldColor = androidx.compose.ui.graphics.Color.White
+        )
+        assertEquals("This is very bold text", out.text)
+        assertTrue(out.spanStyles.any {
+            it.item.fontWeight == androidx.compose.ui.text.font.FontWeight.Bold &&
+                it.item.color == androidx.compose.ui.graphics.Color.White
+        })
+    }
 }
