@@ -99,6 +99,10 @@ class TaskAgentOrchestrator(
             if (didFixModel) {
                 configStore.saveConfig(cfg)
             }
+            com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.init(
+                appContext,
+                cfg.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+            )
             // Thermal guard: only auto-start Built-In Linux Engine on app launch when user explicitly enabled 24/7 Keep-Alive.
             // Otherwise it starts automatically on-demand when Coding Studio / terminal / hidden tools run.
             if (cfg.agyKeepAlive24x7) {
@@ -1570,6 +1574,17 @@ class TaskAgentOrchestrator(
             val effectiveEffort = sessionRec?.effort?.takeIf { it.isNotBlank() } ?: cfg.agyEffort
             val startLabel = if (!explicitImagePrompt.isNullOrBlank()) "Creating image..." else "Thinking..."
             val turnStartMs = System.currentTimeMillis()
+            val turnId = UUID.randomUUID().toString()
+            val bridgeUrl = cfg.effectiveBaseUrl(TaskAiProvider.ANTIGRAVITY_CLI)
+            com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.setBridgeUrl(bridgeUrl)
+            val shadowSnapshot = com.venomai.free.taskagent.liveactivity.AgyShadowGitUndo.captureBeforeTurn(appContext, workspaceDir)
+            com.venomai.free.taskagent.liveactivity.AgyTaskForegroundService.updateProgress(
+                appContext,
+                targetSessionId,
+                if (!explicitImagePrompt.isNullOrBlank()) "Creating image..." else "Running task...",
+                turnStartMs
+            )
+            val approvalMode = if (cfg.agyMode.equals("full-access", true) || cfg.agyMode.equals("auto", true)) "auto" else "ask"
             val prootRootfsDir = com.venomai.free.terminal.VenomLinuxEnvManager.getRootfsDir(appContext)
             val imgScanRoots = listOf(
                 File(workspaceDir),
@@ -1607,6 +1622,28 @@ class TaskAgentOrchestrator(
                 systemPrompt = buildAntigravitySystemPrompt(cfg, workspaceDir),
                 turns = conversation,
                 sessionId = targetSessionId,
+                approvalMode = approvalMode,
+                onActivityLine = { rawActivityJson ->
+                    val ev = com.venomai.free.taskagent.liveactivity.AgyActivityMerger.parseNdjsonToEvent(
+                        rawLine = rawActivityJson,
+                        sessionId = targetSessionId,
+                        turnId = turnId
+                    )
+                    if (ev != null) {
+                        com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.recordEvent(ev)
+                        if (ev.title.isNotBlank() && ev.kind != com.venomai.free.taskagent.liveactivity.AgyEventKind.THOUGHT) {
+                            com.venomai.free.taskagent.liveactivity.AgyTaskForegroundService.updateProgress(
+                                appContext,
+                                targetSessionId,
+                                ev.title,
+                                turnStartMs
+                            )
+                        }
+                    }
+                },
+                onApprovalRequest = { req ->
+                    com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.postApprovalRequest(req)
+                },
                 onLiveStep = { liveStep ->
                     val updatedSteps = multiSessionController.recordLiveStep(targetSessionId, liveStep)
                     sessionLiveStepsMap[targetSessionId] = updatedSteps
@@ -1656,7 +1693,40 @@ class TaskAgentOrchestrator(
             val capturedSteps = sessionLiveStepsMap.remove(targetSessionId).orEmpty()
             multiSessionController.finishAndRemove(targetSessionId)
             sessionJobsMap.remove(targetSessionId)
+            com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.clearApprovalsForSession(targetSessionId)
+            val realChangedFiles = com.venomai.free.taskagent.liveactivity.AgyShadowGitUndo.diffSinceSnapshot(shadowSnapshot)
+            val turnEventsNow = com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.eventsForTurn(targetSessionId, turnId)
+            val turnCmdCount = turnEventsNow.count { it.kind == com.venomai.free.taskagent.liveactivity.AgyEventKind.COMMAND }
+            val turnStepCount = turnEventsNow.count {
+                it.kind != com.venomai.free.taskagent.liveactivity.AgyEventKind.PLAN &&
+                    it.kind != com.venomai.free.taskagent.liveactivity.AgyEventKind.RESULT &&
+                    it.kind != com.venomai.free.taskagent.liveactivity.AgyEventKind.MESSAGE
+            }
             if (!streamRes.success) {
+                val endStatus = if (streamRes.cancelled) "CANCELLED" else "FAILED"
+                val totalDurMs = (System.currentTimeMillis() - turnStartMs).coerceAtLeast(1L)
+                com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.saveTurnSummary(
+                    com.venomai.free.taskagent.liveactivity.AgyTurnSummary(
+                        turnId = turnId,
+                        sessionId = targetSessionId,
+                        status = endStatus,
+                        durationMs = totalDurMs,
+                        stepCount = turnStepCount,
+                        commandCount = turnCmdCount,
+                        changedFiles = realChangedFiles,
+                        totalAdded = realChangedFiles.sumOf { it.addedLines },
+                        totalRemoved = realChangedFiles.sumOf { it.removedLines },
+                        snapshotAvailable = shadowSnapshot.available,
+                        snapshotCommitSha = shadowSnapshot.baseCommitSha,
+                        snapshotNote = shadowSnapshot.reason,
+                        workspaceDir = workspaceDir
+                    )
+                )
+                com.venomai.free.taskagent.liveactivity.AgyTaskForegroundService.finishTask(
+                    appContext,
+                    targetSessionId,
+                    if (streamRes.cancelled) "Task cancelled" else "Task failed"
+                )
                 _uiState.update { st ->
                     val nextRunning = st.runningSessionIds - targetSessionId
                     val isActive = st.activeSessionId == targetSessionId
@@ -1825,6 +1895,30 @@ class TaskAgentOrchestrator(
                 activeSessionId = _uiState.value.activeSessionId,
                 sessionTitle = sessionRec?.title.orEmpty(),
                 isError = imageFailedHonest
+            )
+            val okDurMs = (System.currentTimeMillis() - turnStartMs).coerceAtLeast(1L)
+            com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.saveTurnSummary(
+                com.venomai.free.taskagent.liveactivity.AgyTurnSummary(
+                    turnId = turnId,
+                    sessionId = targetSessionId,
+                    status = if (imageFailedHonest) "FAILED" else "COMPLETED",
+                    durationMs = okDurMs,
+                    stepCount = turnStepCount,
+                    commandCount = turnCmdCount,
+                    changedFiles = realChangedFiles,
+                    totalAdded = realChangedFiles.sumOf { it.addedLines },
+                    totalRemoved = realChangedFiles.sumOf { it.removedLines },
+                    snapshotAvailable = shadowSnapshot.available,
+                    snapshotCommitSha = shadowSnapshot.baseCommitSha,
+                    snapshotNote = shadowSnapshot.reason,
+                    workspaceDir = workspaceDir,
+                    previewUrl = detectedLocalUrl
+                )
+            )
+            com.venomai.free.taskagent.liveactivity.AgyTaskForegroundService.finishTask(
+                appContext,
+                targetSessionId,
+                if (imageFailedHonest) "Task failed" else "Task completed (${realChangedFiles.size} files changed)"
             )
             if (bgAlertOk != null) {
                 multiSessionController.postBackgroundCompletionNotification(appContext, bgAlertOk)

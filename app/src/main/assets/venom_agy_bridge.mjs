@@ -224,9 +224,315 @@ async function autoLaunchWebsitePreview(touchedFiles, workspaceDir, replyText) {
 
 let activeLoginChild = null;
 const activeStreamChildren = new Map();
+const activeStreamEmitters = new Map();
+const activeStreamCancelled = new Set();
+const pendingApprovals = new Map(); // id -> { resolve, sessionId, command, cwd, toolName, timer }
+const ALLOW_STORE_PATH = path.join(os.homedir(), ".gemini", "venom_project_allowlist.json");
 const MAX_PARALLEL_SESSIONS = 3;
 let cachedExtensions = { agents: [], mcpServers: [], plugins: [], conversations: [], updatedAt: 0 };
 let activeLoginOutput = "";
+
+function maskSecretsInText(input) {
+  if (input == null) return "";
+  let s = String(input);
+  s = s.replace(/\b(AIza[0-9A-Za-z\-_]{20,})\b/g, "[REDACTED_KEY]");
+  s = s.replace(/\b(sk-[0-9A-Za-z\-_]{16,})\b/g, "[REDACTED_KEY]");
+  s = s.replace(/\b(gh[pousr]_[0-9A-Za-z]{20,})\b/g, "[REDACTED_TOKEN]");
+  s = s.replace(/\b(Bearer\s+)[0-9A-Za-z.\-_]{12,}/gi, "$1[REDACTED]");
+  s = s.replace(/([?&](?:key|token|access_token|api_key|apikey)=)[^&\s"'`]+/gi, "$1[REDACTED]");
+  s = s.replace(/((?:API_KEY|TOKEN|SECRET|PASSWORD|OAUTH_TOKEN|GEMINI_API_KEY)\s*[=:]\s*["']?)[^\s"'`,;]+/gi, "$1[REDACTED]");
+  return s;
+}
+
+function maskSecretsInValue(val, depth = 0) {
+  if (val == null || depth > 5) return val;
+  if (typeof val === "string") return maskSecretsInText(val);
+  if (Array.isArray(val)) return val.map((x) => maskSecretsInValue(x, depth + 1));
+  if (typeof val === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (/(api.?key|secret|password|token|authorization|credential)/i.test(k)) {
+        out[k] = "[REDACTED]";
+      } else {
+        out[k] = maskSecretsInValue(v, depth + 1);
+      }
+    }
+    return out;
+  }
+  return val;
+}
+
+function killProcessGroup(child) {
+  if (!child || !child.pid) return;
+  try {
+    process.kill(-child.pid, "SIGTERM");
+  } catch {
+    try { child.kill("SIGTERM"); } catch {}
+  }
+  setTimeout(() => {
+    try { process.kill(-child.pid, "SIGKILL"); } catch {}
+    try { child.kill("SIGKILL"); } catch {}
+  }, 1200).unref?.();
+}
+
+function loadProjectAllowlist() {
+  try {
+    if (fs.existsSync(ALLOW_STORE_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(ALLOW_STORE_PATH, "utf8"));
+      if (parsed && typeof parsed === "object") return parsed;
+    }
+  } catch {}
+  return {};
+}
+
+function saveProjectAllowlist(data) {
+  try {
+    fs.mkdirSync(path.dirname(ALLOW_STORE_PATH), { recursive: true });
+    fs.writeFileSync(ALLOW_STORE_PATH, JSON.stringify(data, null, 2), "utf8");
+  } catch {}
+}
+
+function commandSignature(cmd) {
+  const clean = String(cmd || "").trim().replace(/\s+/g, " ");
+  return clean.slice(0, 180);
+}
+
+function isCommandAllowedForProject(cwd, cmd) {
+  const allowMap = loadProjectAllowlist();
+  const list = Array.isArray(allowMap[cwd]) ? allowMap[cwd] : [];
+  const sig = commandSignature(cmd);
+  const firstTok = sig.split(/\s+/)[0] || "";
+  return list.includes(sig) || list.includes(firstTok);
+}
+
+function addProjectAllowedCommand(cwd, cmd) {
+  const allowMap = loadProjectAllowlist();
+  const key = cwd || "default";
+  const prev = Array.isArray(allowMap[key]) ? allowMap[key] : [];
+  const sig = commandSignature(cmd);
+  if (sig && !prev.includes(sig)) {
+    allowMap[key] = [...prev, sig].slice(-100);
+    saveProjectAllowlist(allowMap);
+  }
+}
+
+function installVenomPreToolHook(workspaceDir, sessionId) {
+  if (!workspaceDir || !fs.existsSync(workspaceDir)) return () => {};
+  const agentsDir = path.join(workspaceDir, ".agents");
+  const hooksPath = path.join(agentsDir, "hooks.json");
+  const scriptPath = path.join(agentsDir, "venom-pre-tool-gate.mjs");
+  const prevHooksExists = fs.existsSync(hooksPath);
+  const prevHooksRaw = prevHooksExists ? fs.readFileSync(hooksPath, "utf8") : "";
+  try {
+    fs.mkdirSync(agentsDir, { recursive: true });
+    const hookScript = `#!/usr/bin/env node
+import http from "node:http";
+let raw = "";
+process.stdin.on("data", (c) => (raw += c));
+process.stdin.on("end", () => {
+  let payload = {};
+  try { payload = JSON.parse(raw || "{}"); } catch {}
+  const body = JSON.stringify({
+    sessionId: ${JSON.stringify(sessionId)},
+    conversationId: payload.conversationId || "",
+    stepIdx: payload.stepIdx ?? -1,
+    toolCall: payload.toolCall || {},
+    cwd: payload.cwd || ${JSON.stringify(workspaceDir)},
+  });
+  const req = http.request(
+    { hostname: "127.0.0.1", port: ${PORT}, path: "/v1/approvals/wait", method: "POST",
+      headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) }, timeout: 118000 },
+    (res) => {
+      let out = "";
+      res.on("data", (c) => (out += c));
+      res.on("end", () => {
+        try {
+          const parsed = JSON.parse(out || "{}");
+          const dec = parsed.decision === "allow" ? "allow" : "deny";
+          process.stdout.write(JSON.stringify({ decision: dec, reason: String(parsed.reason || "") }));
+        } catch {
+          process.stdout.write(JSON.stringify({ decision: "deny", reason: "Invalid approval response" }));
+        }
+      });
+    }
+  );
+  req.on("timeout", () => { req.destroy(); process.stdout.write(JSON.stringify({ decision: "deny", reason: "Approval timed out" })); });
+  req.on("error", () => { process.stdout.write(JSON.stringify({ decision: "deny", reason: "Venom approval bridge unreachable" })); });
+  req.write(body);
+  req.end();
+});
+`;
+    fs.writeFileSync(scriptPath, hookScript, { mode: 0o755 });
+    let merged = {};
+    if (prevHooksRaw.trim()) {
+      try { merged = JSON.parse(prevHooksRaw); } catch { merged = {}; }
+    }
+    merged["venom-command-approval"] = {
+      enabled: true,
+      PreToolUse: [
+        {
+          matcher: "run_command",
+          hooks: [
+            {
+              type: "command",
+              command: `node "${scriptPath.replace(/"/g, '\\"')}"`,
+              timeout: 120,
+            },
+          ],
+        },
+      ],
+    };
+    fs.writeFileSync(hooksPath, JSON.stringify(merged, null, 2), "utf8");
+  } catch {
+    return () => {};
+  }
+  return () => {
+    try { if (fs.existsSync(scriptPath)) fs.unlinkSync(scriptPath); } catch {}
+    try {
+      if (prevHooksExists) {
+        fs.writeFileSync(hooksPath, prevHooksRaw, "utf8");
+      } else if (fs.existsSync(hooksPath)) {
+        const cur = JSON.parse(fs.readFileSync(hooksPath, "utf8"));
+        delete cur["venom-command-approval"];
+        if (Object.keys(cur).length === 0) fs.unlinkSync(hooksPath);
+        else fs.writeFileSync(hooksPath, JSON.stringify(cur, null, 2), "utf8");
+      }
+    } catch {}
+  };
+}
+
+function unquoteTranscriptArg(val) {
+  if (val == null) return "";
+  if (typeof val === "string") {
+    const t = val.trim();
+    if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith('[') && t.endsWith(']')) || (t.startsWith('{') && t.endsWith('}'))) {
+      try { return JSON.parse(t); } catch {}
+    }
+    return t;
+  }
+  return val;
+}
+
+function startTranscriptTailer(conversationId, emitActivity) {
+  if (!conversationId) return () => {};
+  const transcriptPath = path.join(os.homedir(), ".gemini", "antigravity-cli", "brain", conversationId, ".system_generated", "logs", "transcript.jsonl");
+  let offset = 0;
+  let remainder = "";
+  let stopped = false;
+
+  const parseLine = (line) => {
+    const trimmed = line.trim();
+    if (!trimmed || !trimmed.startsWith("{")) return;
+    let row = null;
+    try { row = JSON.parse(trimmed); } catch { return; }
+    const stepIndex = Number.isFinite(Number(row.step_index)) ? Number(row.step_index) : -1;
+    const type = String(row.type || "").toUpperCase();
+    const status = String(row.status || "DONE").toUpperCase();
+    const createdAt = row.created_at || "";
+
+    if (typeof row.thinking === "string" && row.thinking.trim()) {
+      emitActivity({
+        type: "activity",
+        source: "transcript",
+        eventKind: "thought",
+        conversationId,
+        stepIndex,
+        state: status,
+        thinking: maskSecretsInText(row.thinking.trim()),
+        createdAt,
+      });
+    }
+
+    if (Array.isArray(row.tool_calls)) {
+      for (const tc of row.tool_calls) {
+        if (!tc || typeof tc !== "object") continue;
+        const name = String(tc.name || "");
+        const rawArgs = tc.args && typeof tc.args === "object" ? tc.args : {};
+        const cleanArgs = {};
+        for (const [k, v] of Object.entries(rawArgs)) {
+          cleanArgs[k] = maskSecretsInValue(unquoteTranscriptArg(v));
+        }
+        if (name === "update_steps" && cleanArgs.steps) {
+          let stepsArr = cleanArgs.steps;
+          if (typeof stepsArr === "string") {
+            try { stepsArr = JSON.parse(stepsArr); } catch { stepsArr = []; }
+          }
+          if (Array.isArray(stepsArr)) {
+            emitActivity({
+              type: "activity",
+              source: "transcript",
+              eventKind: "plan",
+              conversationId,
+              stepIndex,
+              state: "DONE",
+              planSteps: stepsArr.map((st) => ({
+                title: String(st?.title || "").slice(0, 140),
+                status: String(st?.status || "pending").toLowerCase(),
+              })),
+              createdAt,
+            });
+          }
+        } else if (name) {
+          emitActivity({
+            type: "activity",
+            source: "transcript",
+            eventKind: "tool_call",
+            conversationId,
+            stepIndex,
+            state: "ACTIVE",
+            toolName: name,
+            parameters: cleanArgs,
+            createdAt,
+          });
+        }
+      }
+    }
+
+    if (type === "GENERIC" && (row.exit_code !== undefined || row.error)) {
+      emitActivity({
+        type: "activity",
+        source: "transcript",
+        eventKind: "tool_result",
+        conversationId,
+        stepIndex,
+        state: status,
+        exitCode: Number.isFinite(Number(row.exit_code)) ? Number(row.exit_code) : null,
+        error: row.error ? maskSecretsInText(row.error) : "",
+        output: typeof row.content === "string" ? maskSecretsInText(row.content.slice(0, 12000)) : "",
+        createdAt,
+      });
+    }
+  };
+
+  const poll = () => {
+    if (stopped) return;
+    try {
+      if (!fs.existsSync(transcriptPath)) return;
+      const st = fs.statSync(transcriptPath);
+      if (st.size <= offset) return;
+      const fd = fs.openSync(transcriptPath, "r");
+      const len = st.size - offset;
+      const buf = Buffer.alloc(len);
+      fs.readSync(fd, buf, 0, len, offset);
+      fs.closeSync(fd);
+      offset = st.size;
+      const chunk = remainder + buf.toString("utf8");
+      const lines = chunk.split(/\r?\n/);
+      remainder = lines.pop() || "";
+      for (const l of lines) parseLine(l);
+    } catch {}
+  };
+
+  const timer = setInterval(poll, 250);
+  timer.unref?.();
+  return () => {
+    poll();
+    if (remainder.trim()) parseLine(remainder);
+    remainder = "";
+    stopped = true;
+    clearInterval(timer);
+  };
+}
 
 function runCmd(args, opts = {}) {
   return new Promise((resolve) => {
@@ -1166,25 +1472,87 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  if (req.method === "POST" && url === "/v1/approvals/wait") {
+    const body = await readJsonBody(req).catch(() => ({}));
+    const sessionId = String(body.sessionId || "default").trim() || "default";
+    const toolName = String(body.toolCall?.name || "run_command");
+    const cmd = maskSecretsInText(String(body.toolCall?.args?.CommandLine || body.toolCall?.args?.command || ""));
+    const cwd = String(body.cwd || "");
+    if (cmd && isCommandAllowedForProject(cwd, cmd)) {
+      return sendJson(res, 200, { decision: "allow", reason: "Previously allowed for this project." });
+    }
+    const emitToSession = activeStreamEmitters.get(sessionId);
+    if (!emitToSession) {
+      return sendJson(res, 200, { decision: "deny", reason: "No active session stream for approval." });
+    }
+    const approvalId = `appr_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const decisionObj = await new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        pendingApprovals.delete(approvalId);
+        resolve({ decision: "deny", reason: "Approval request timed out." });
+      }, 115000);
+      pendingApprovals.set(approvalId, { resolve, sessionId, command: cmd, cwd, toolName, timer });
+      emitToSession({
+        type: "approval_request",
+        id: approvalId,
+        sessionId,
+        toolName,
+        command: cmd,
+        cwd,
+      });
+    });
+    return sendJson(res, 200, decisionObj);
+  }
+
+  if (req.method === "POST" && url === "/v1/approvals/decide") {
+    const body = await readJsonBody(req).catch(() => ({}));
+    const id = String(body.id || "").trim();
+    const rawDecision = String(body.decision || "deny").trim().toLowerCase();
+    const entry = pendingApprovals.get(id);
+    if (!entry) {
+      return sendJson(res, 404, { ok: false, message: "Approval request expired or not found." });
+    }
+    clearTimeout(entry.timer);
+    pendingApprovals.delete(id);
+    if (rawDecision === "always_allow_project" && entry.command) {
+      addProjectAllowedCommand(entry.cwd, entry.command);
+      entry.resolve({ decision: "allow", reason: "Allowed for this project." });
+    } else if (rawDecision === "allow" || rawDecision === "allow_once") {
+      entry.resolve({ decision: "allow", reason: "Allowed once by user." });
+    } else {
+      entry.resolve({ decision: "deny", reason: "Denied by user." });
+    }
+    return sendJson(res, 200, { ok: true, id, decision: rawDecision });
+  }
+
   if (req.method === "POST" && url === "/v1/chat/stop") {
     const stopBody = await readJsonBody(req).catch(() => ({}));
     const targetSid = String(stopBody.sessionId || "").trim();
     let stopped = false;
+    const cancelApprovalsFor = (sid) => {
+      for (const [aid, entry] of pendingApprovals.entries()) {
+        if (!sid || entry.sessionId === sid) {
+          clearTimeout(entry.timer);
+          pendingApprovals.delete(aid);
+          entry.resolve({ decision: "deny", reason: "Task cancelled by user." });
+        }
+      }
+    };
     if (targetSid) {
+      activeStreamCancelled.add(targetSid);
+      cancelApprovalsFor(targetSid);
       const targetChild = activeStreamChildren.get(targetSid);
       if (targetChild) {
-        try {
-          targetChild.kill("SIGTERM");
-          stopped = true;
-        } catch {}
+        killProcessGroup(targetChild);
+        stopped = true;
         activeStreamChildren.delete(targetSid);
       }
     } else {
+      cancelApprovalsFor("");
       for (const [sid, ch] of activeStreamChildren.entries()) {
-        try {
-          ch.kill("SIGTERM");
-          stopped = true;
-        } catch {}
+        activeStreamCancelled.add(sid);
+        killProcessGroup(ch);
+        stopped = true;
         activeStreamChildren.delete(sid);
       }
     }
@@ -1614,6 +1982,8 @@ const server = http.createServer(async (req, res) => {
     const effectiveCwd = workspaceDir && fs.existsSync(workspaceDir) ? workspaceDir : process.cwd();
     const beforeSnap = snapshotWorkspace(effectiveCwd);
     const beforeImgSnap = snapshotImageFiles(effectiveCwd);
+    const sessionId = String(body.sessionId || "default").trim() || "default";
+    const wantPreToolApproval = body.approval_mode === "ask" && !args.includes("--dangerously-skip-permissions");
 
     res.writeHead(200, {
       "Content-Type": "application/x-ndjson; charset=utf-8",
@@ -1624,44 +1994,56 @@ const server = http.createServer(async (req, res) => {
 
     const emit = (payload) => {
       if (!res.writableEnded) {
-        res.write(JSON.stringify(payload) + "\n");
+        res.write(JSON.stringify(maskSecretsInValue(payload)) + "\n");
       }
     };
 
-    emit({
-      type: "step",
-      icon: "think",
-      title: `Starting Antigravity CLI (${model || "default"})`,
-      detail: `mode=${validMode}${validEffort && !/(?:^|[-_])(none|low|medium|high|xhigh|max)$/i.test(model) ? ` • effort=${validEffort}` : ""}`,
-    });
-
-    const sessionId = String(body.sessionId || "default").trim() || "default";
     if (!activeStreamChildren.has(sessionId) && activeStreamChildren.size >= MAX_PARALLEL_SESSIONS) {
       emit({ type: "error", message: `Max ${MAX_PARALLEL_SESSIONS} parallel Agy sessions are already running. Stop one or wait.` });
       res.end();
       return;
     }
     if (activeStreamChildren.has(sessionId)) {
-      try { activeStreamChildren.get(sessionId).kill("SIGTERM"); } catch {}
+      killProcessGroup(activeStreamChildren.get(sessionId));
       activeStreamChildren.delete(sessionId);
     }
-    const child = spawn(AGY_BIN, args, {
+    activeStreamCancelled.delete(sessionId);
+    activeStreamEmitters.set(sessionId, emit);
+
+    // Real PreToolUse hook approval gate in headless mode (verified in Step 0 Test 2)
+    let cleanupHook = () => {};
+    const effectiveArgs = [...args];
+    if (wantPreToolApproval) {
+      cleanupHook = installVenomPreToolHook(effectiveCwd, sessionId);
+      if (!effectiveArgs.includes("--dangerously-skip-permissions")) {
+        effectiveArgs.push("--dangerously-skip-permissions");
+      }
+    }
+
+    const child = spawn(AGY_BIN, effectiveArgs, {
       cwd: effectiveCwd,
       env: AGY_ENV,
       stdio: ["ignore", "pipe", "pipe"],
+      detached: true,
     });
     activeStreamChildren.set(sessionId, child);
+    let stopTranscriptTail = () => {};
+    let activeConversationId = "";
+
     child.once("exit", () => {
       if (activeStreamChildren.get(sessionId) === child) activeStreamChildren.delete(sessionId);
+      if (activeStreamEmitters.get(sessionId) === emit) activeStreamEmitters.delete(sessionId);
     });
 
     let stdoutBuf = "";
     let stderrAll = "";
     let accumulatedText = "";
     let finalCandidate = "";
+    let deniedActions = [];
+    let finalUsage = null;
 
     const timeoutTimer = setTimeout(() => {
-      try { child.kill("SIGTERM"); } catch {}
+      killProcessGroup(child);
     }, 240000);
 
     const handleLine = (rawLine) => {
@@ -1670,6 +2052,76 @@ const server = http.createServer(async (req, res) => {
       if (line.startsWith("{") && line.endsWith("}")) {
         try {
           const obj = JSON.parse(line);
+          const evType = String(obj.event || obj.type || "").toLowerCase();
+
+          // Real agy v1.6.4 init event -> capture conversation_id and start live transcript.jsonl tailer
+          if (evType === "init") {
+            const cid = String(obj.conversation_id || obj.init?.conversation_id || "").trim();
+            if (cid && cid !== activeConversationId) {
+              activeConversationId = cid;
+              emit({ type: "init", conversationId: cid, cwd: obj.init?.cwd || effectiveCwd });
+              stopTranscriptTail();
+              stopTranscriptTail = startTranscriptTailer(cid, emit);
+            }
+            return;
+          }
+
+          // Real agy v1.6.4 step_update event
+          if (evType === "step_update" && obj.step_update && typeof obj.step_update === "object") {
+            const su = obj.step_update;
+            const cid = String(su.conversation_id || activeConversationId || "");
+            const stepIndex = Number.isFinite(Number(su.step_index)) ? Number(su.step_index) : -1;
+            const state = String(su.state || "ACTIVE").toUpperCase();
+            const stepType = String(su.step_type || "").toLowerCase();
+            const toolName = String(su.tool_name || su.tool_info?.name || "");
+            const params = maskSecretsInValue(su.tool_info?.parameters || {});
+            const output = typeof su.tool_info?.output === "string" ? maskSecretsInText(su.tool_info.output.slice(0, 12000)) : "";
+            const errMsg = su.tool_info?.error?.message ? maskSecretsInText(su.tool_info.error.message) : "";
+            const durSec = Number.isFinite(Number(su.duration_seconds)) ? Number(su.duration_seconds) : null;
+            const textDelta = typeof su.text_delta === "string" ? su.text_delta : "";
+            const usage = su.usage && typeof su.usage === "object" ? su.usage : null;
+
+            emit({
+              type: "activity",
+              source: "stream",
+              conversationId: cid,
+              stepIndex,
+              state,
+              stepType,
+              toolName,
+              parameters: params,
+              output,
+              error: errMsg,
+              durationSeconds: durSec,
+              textDelta,
+              usage,
+            });
+            if (textDelta) {
+              accumulatedText += textDelta;
+              emit({ type: "delta", text: textDelta });
+            }
+            return;
+          }
+
+          // Real agy v1.6.4 result event
+          if (evType === "result" && obj.result && typeof obj.result === "object") {
+            const r = obj.result;
+            if (typeof r.response === "string" && r.response.trim()) finalCandidate = r.response;
+            if (Array.isArray(r.denied_actions)) deniedActions = r.denied_actions;
+            if (r.usage && typeof r.usage === "object") finalUsage = r.usage;
+            emit({
+              type: "activity",
+              source: "stream",
+              eventKind: "result",
+              conversationId: String(r.conversation_id || activeConversationId || ""),
+              state: String(r.status || "SUCCESS").toUpperCase(),
+              durationSeconds: Number.isFinite(Number(r.duration_seconds)) ? Number(r.duration_seconds) : null,
+              usage: finalUsage,
+              deniedActions,
+            });
+            return;
+          }
+
           const parsedEvents = parseAgyStreamObject(obj);
           for (const ev of parsedEvents) {
             if (ev.type === "final_candidate") {
@@ -1684,13 +2136,10 @@ const server = http.createServer(async (req, res) => {
           return;
         } catch {}
       }
-      // Fallback: plain text line (if CLI outputs non-JSON progress or plain text)
-      if (/^(writing|creating|editing|reading|running|executing|searching|installing|building)/i.test(line)) {
-        emit({ type: "step", icon: "tool", title: line.slice(0, 90), detail: "" });
-      } else {
-        accumulatedText += (accumulatedText ? "\n" : "") + line;
-        emit({ type: "delta", text: line + "\n" });
-      }
+      // Fallback: plain text line (ignore noisy timezone/logging lines)
+      if (/^ERROR: logging before google\.Init:/i.test(line)) return;
+      accumulatedText += (accumulatedText ? "\n" : "") + line;
+      emit({ type: "delta", text: line + "\n" });
     };
 
     child.stdout.on("data", (chunk) => {
@@ -1704,31 +2153,38 @@ const server = http.createServer(async (req, res) => {
       const txt = stripAnsi(chunk.toString("utf8"));
       if (!txt) return;
       stderrAll += txt + "\n";
-      const firstLine = txt.split(/\r?\n/).find((l) => l.trim().length > 2);
-      if (firstLine && !looksUnauthenticated(firstLine)) {
-        // Keep raw stderr inside Turn activity log detail (icon="log"), NEVER leak raw stderr onto the main morph pill!
-        const isNoisyStderr = /no output produced|warning:|deprecated|debug|notice/i.test(firstLine);
-        emit({
-          type: "step",
-          icon: isNoisyStderr ? "log" : "cmd",
-          title: isNoisyStderr ? "CLI diagnostic" : firstLine.slice(0, 90),
-          detail: firstLine.slice(0, 240),
-        });
-      }
     });
 
-    req.on("close", () => {
+    res.on("close", () => {
+      if (res.writableEnded) return;
       clearTimeout(timeoutTimer);
-      try { child.kill("SIGTERM"); } catch {}
+      stopTranscriptTail();
+      cleanupHook();
+      if (activeStreamEmitters.get(sessionId) === emit) activeStreamEmitters.delete(sessionId);
+      killProcessGroup(child);
     });
 
     child.on("close", async (code) => {
       clearTimeout(timeoutTimer);
       if (stdoutBuf.trim()) handleLine(stdoutBuf);
+      stopTranscriptTail();
+      cleanupHook();
+      const wasCancelled = activeStreamCancelled.has(sessionId);
+      activeStreamCancelled.delete(sessionId);
+      if (activeStreamEmitters.get(sessionId) === emit) activeStreamEmitters.delete(sessionId);
       let touchedFiles = diffWorkspace(beforeSnap, effectiveCwd);
       let newImages = diffImageFiles(beforeImgSnap, effectiveCwd);
       let finalText = (finalCandidate || accumulatedText).trim();
-      const errCombined = stripAnsi(stderrAll).trim();
+      const errCombined = maskSecretsInText(stripAnsi(stderrAll).trim());
+      if (wasCancelled) {
+        emit({
+          type: "cancelled",
+          text: finalText,
+          touchedFiles,
+        });
+        if (!res.writableEnded) res.end();
+        return;
+      }
       const isPrematureImageWait =
         /\b(image-generator|generate_image|generate ho rahi|generating|launched the|waiting for it to finish|ek second)\b/i.test(
           `${prompt}\n${finalText}`

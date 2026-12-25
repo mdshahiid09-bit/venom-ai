@@ -882,12 +882,27 @@ private fun TasksTabDialogsHost(
         )
     }
     if (ui.showTurnActivitySheet) {
-        AgyTurnActivitySheet(
-            steps = taskState.liveWorkSteps,
-            isRunning = taskState.isRunning,
-            onDismiss = { ui.showTurnActivitySheet = false },
-            onFeedback = onFeedback
-        )
+        val liveEventsMap by com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.eventsBySession.collectAsStateWithLifecycle()
+        val sessionEvents = liveEventsMap[taskState.activeSessionId].orEmpty()
+        if (sessionEvents.isNotEmpty()) {
+            com.venomai.free.taskagent.liveactivity.AgyLiveActivityTimelineSheet(
+                events = sessionEvents,
+                isRunning = taskState.isRunning,
+                onRetry = {
+                    val lastUser = taskState.messages.lastOrNull { it.role == TaskMessageRole.USER }?.text.orEmpty()
+                    if (lastUser.isNotBlank()) onSubmitTask(lastUser, emptyList())
+                },
+                onDismiss = { ui.showTurnActivitySheet = false },
+                onFeedback = onFeedback
+            )
+        } else {
+            AgyTurnActivitySheet(
+                steps = taskState.liveWorkSteps,
+                isRunning = taskState.isRunning,
+                onDismiss = { ui.showTurnActivitySheet = false },
+                onFeedback = onFeedback
+            )
+        }
     }
     ui.activeHtmlArtifact?.let { htmlArt ->
         AgyHtmlArtifactViewerDialog(
@@ -1730,7 +1745,30 @@ private fun TasksTabMessagesSection(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    val allLiveEventsMap by com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.eventsBySession.collectAsStateWithLifecycle()
+    val allSummariesMap by com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.summariesBySession.collectAsStateWithLifecycle()
+    val pendingApprovalsList by com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.pendingApprovals.collectAsStateWithLifecycle()
+    LaunchedEffect(taskState.activeSessionId) {
+        com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.loadSessionFromDb(taskState.activeSessionId)
+    }
+    val activePlanItems = remember(allLiveEventsMap, taskState.activeSessionId) {
+        allLiveEventsMap[taskState.activeSessionId].orEmpty()
+            .lastOrNull { it.kind == com.venomai.free.taskagent.liveactivity.AgyEventKind.PLAN }
+            ?.planItems.orEmpty()
+    }
+    val sessionApprovals = remember(pendingApprovalsList, taskState.activeSessionId) {
+        pendingApprovalsList.filter { it.sessionId == taskState.activeSessionId }
+    }
+    val latestTurnSummary = remember(allSummariesMap, taskState.activeSessionId) {
+        allSummariesMap[taskState.activeSessionId].orEmpty().firstOrNull()
+    }
     Column(modifier = modifier.fillMaxWidth()) {
+        if (activePlanItems.isNotEmpty() && taskState.isRunning) {
+            com.venomai.free.taskagent.liveactivity.AgyRealPlanCard(
+                items = activePlanItems,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+        }
         // Messages Area (Exact same Transcript-style bubble & chip UI)
         if (taskState.messages.isEmpty() && !taskState.isRunning) {
             TasksTabEmptyOrbHero(
@@ -1891,7 +1929,47 @@ private fun TasksTabMessagesSection(
                     }
                 }
 
-                if (ui.changedFilesDiffs.isNotEmpty() && !taskState.isRunning) {
+                if (sessionApprovals.isNotEmpty()) {
+                    items(sessionApprovals, key = { "appr_${it.id}" }) { apprReq ->
+                        com.venomai.free.taskagent.liveactivity.AgyCommandApprovalCard(
+                            request = apprReq,
+                            onAllowOnce = {
+                                com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.decideApproval(apprReq.id, "allow_once")
+                            },
+                            onAlwaysAllowProject = {
+                                com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.decideApproval(apprReq.id, "always_allow_project")
+                            },
+                            onDeny = {
+                                com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.decideApproval(apprReq.id, "deny")
+                            }
+                        )
+                    }
+                }
+
+                if (latestTurnSummary != null && !taskState.isRunning) {
+                    item(key = "turn_summary_${latestTurnSummary.turnId}") {
+                        com.venomai.free.taskagent.liveactivity.AgyChangedFilesSummaryCard(
+                            summary = latestTurnSummary,
+                            onViewDiff = { rec ->
+                                ui.codePreviewPath = rec.absolutePath
+                                ui.codePreviewTab = "DIFF"
+                            },
+                            onOpenFile = { rec ->
+                                ui.codePreviewPath = rec.absolutePath
+                                ui.codePreviewTab = "CODE"
+                            },
+                            onOpenPreview = { url ->
+                                runCatching {
+                                    val i = android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))
+                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    context.startActivity(i)
+                                }.onFailure { onFeedback("Could not open preview URL.") }
+                            },
+                            onOpenTimeline = { ui.showTurnActivitySheet = true },
+                            onFeedback = onFeedback
+                        )
+                    }
+                } else if (ui.changedFilesDiffs.isNotEmpty() && !taskState.isRunning) {
                     item(key = "diff_summary_card") {
                         AgyDiffSummaryCard(
                             diffs = ui.changedFilesDiffs,

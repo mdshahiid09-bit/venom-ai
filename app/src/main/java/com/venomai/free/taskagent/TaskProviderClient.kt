@@ -1080,7 +1080,8 @@ class TaskProviderClient(context: Context) {
         val previewUrl: String = "",
         val usedProviderLabel: String = "Antigravity CLI",
         val errorMessage: String? = null,
-        val httpCode: Int = 200
+        val httpCode: Int = 200,
+        val cancelled: Boolean = false
     )
 
     private fun parseAgyBridgeStatusJson(root: JsonObject): AgyBridgeStatus {
@@ -1514,8 +1515,11 @@ class TaskProviderClient(context: Context) {
         systemPrompt: String,
         turns: List<AgentConversationTurn>,
         sessionId: String = "default",
+        approvalMode: String = "ask",
         onLiveStep: (LiveWorkStep) -> Unit,
-        onTextDelta: (String) -> Unit
+        onTextDelta: (String) -> Unit,
+        onActivityLine: (String) -> Unit = {},
+        onApprovalRequest: (com.venomai.free.taskagent.liveactivity.AgyApprovalRequest) -> Unit = {}
     ): AgyStreamResult = withContext(Dispatchers.IO) {
         val base = normalizeBridgeBaseUrl(bridgeBaseUrl)
         val label = "Antigravity CLI • ${modelId.ifBlank { "default" }}"
@@ -1537,6 +1541,8 @@ class TaskProviderClient(context: Context) {
             }
         }
         val body = buildJsonObject {
+            put("sessionId", sessionId)
+            put("approval_mode", approvalMode)
             put("model", modelId)
             if (!Regex("(?:^|[-_])(none|low|medium|high|xhigh|max)$", RegexOption.IGNORE_CASE).containsMatchIn(modelId)) put("effort", effort)
             put("mode", mode)
@@ -1624,6 +1630,7 @@ class TaskProviderClient(context: Context) {
                 var previewUrl = ""
                 var streamErr: String? = null
                 var streamErrCode = 200
+                var streamCancelled = false
 
                 reader.use { br ->
                     while (true) {
@@ -1632,6 +1639,35 @@ class TaskProviderClient(context: Context) {
                         if (trimmed.isEmpty()) continue
                         val obj = runCatching { json.parseToJsonElement(trimmed).jsonObject }.getOrNull() ?: continue
                         when (obj["type"]?.jsonPrimitive?.contentOrNull.orEmpty()) {
+                            "activity" -> {
+                                onActivityLine(trimmed)
+                            }
+                            "approval_request" -> {
+                                val aid = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                val sid = obj["sessionId"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { sessionId }
+                                val tName = obj["toolName"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "run_command" }
+                                val cmd = obj["command"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                val cwd = obj["cwd"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                if (aid.isNotBlank()) {
+                                    onApprovalRequest(
+                                        com.venomai.free.taskagent.liveactivity.AgyApprovalRequest(
+                                            id = aid,
+                                            sessionId = sid,
+                                            toolName = tName,
+                                            command = com.venomai.free.taskagent.liveactivity.AgySecretMasker.mask(cmd),
+                                            cwd = cwd
+                                        )
+                                    )
+                                }
+                            }
+                            "cancelled" -> {
+                                streamCancelled = true
+                                finalText = obj["text"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                                touchedFiles = obj["touchedFiles"]?.jsonArray
+                                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                                    ?.filter { it.isNotBlank() }
+                                    .orEmpty()
+                            }
                             "step" -> {
                                 val icon = obj["icon"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "tool" }
                                 val title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
@@ -1661,6 +1697,17 @@ class TaskProviderClient(context: Context) {
                             }
                         }
                     }
+                }
+
+                if (streamCancelled) {
+                    return@withContext AgyStreamResult(
+                        success = false,
+                        text = finalText.ifBlank { deltaAccum.toString().trim() },
+                        touchedFiles = touchedFiles,
+                        usedProviderLabel = label,
+                        errorMessage = "Cancelled",
+                        cancelled = true
+                    )
                 }
 
                 if (streamErr != null) {
