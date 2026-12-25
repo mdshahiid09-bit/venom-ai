@@ -777,6 +777,16 @@ class TaskAgentOrchestrator(
         updateConfig { it.copy(webSearchMode = mode) }
     }
 
+    /**
+     * Reads a prompt question aloud via Venom Live (shared Gemini Live bridge, ZERO local Android TTS).
+     */
+    fun speakViaVenomLiveIfActive(text: String) {
+        val clean = text.trim()
+        if (clean.isNotEmpty()) {
+            onLiveInspectorMessage(clean)
+        }
+    }
+
     fun forkSessionFromMessage(messageId: String): String {
         val cur = _uiState.value
         val cutIdx = cur.messages.indexOfFirst { it.id == messageId }

@@ -3,6 +3,7 @@ package com.venomai.free.ui.screens
 import com.venomai.free.ui.theme.VenomColors
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -259,6 +260,10 @@ private class TasksTabUiHolder(
     var cliUpdateRolledBack by mutableStateOf(false)
     var hasMirroredAuthHint by mutableStateOf(false)
     var authCheckBootDone by mutableStateOf(false)
+    var showMasterPromptBuilder by mutableStateOf(false)
+    var generatedMasterPrompt by mutableStateOf<com.venomai.free.taskagent.MasterPromptResult?>(null)
+    var showMasterPromptPreview by mutableStateOf(false)
+    var masterPromptEditMode by mutableStateOf(false)
 
     fun appendTerminalOutput(block: String) {
         logRingBuffer.appendBlock(block)
@@ -522,6 +527,8 @@ private fun TasksTabBackHandler(
 ) {
     BackHandler(enabled = true) {
         when {
+            ui.showMasterPromptPreview -> { ui.showMasterPromptPreview = false; ui.masterPromptEditMode = false }
+            ui.showMasterPromptBuilder -> ui.showMasterPromptBuilder = false
             ui.previewArtifact != null -> ui.previewArtifact = null
             ui.codePreviewPath != null -> { ui.codePreviewPath = null; ui.codePreviewResult = null }
             ui.showTerminalDrawer -> ui.showTerminalDrawer = false
@@ -774,6 +781,60 @@ private fun TasksTabDialogsHost(
     TasksTabModelDialog(ui = ui, taskState = taskState, onFeedback = onFeedback)
     TasksTabDeleteAndSessionsDialogs(ui = ui, taskState = taskState, onFeedback = onFeedback)
     TasksTabBigWorkspaceDialog(ui = ui, onFeedback = onFeedback)
+    if (ui.showMasterPromptBuilder) {
+        val ctx = LocalContext.current
+        val scope = rememberCoroutineScope()
+        com.venomai.free.ui.components.MasterPromptBuilderDialog(
+            initialIdea = ui.inputText.trim(),
+            onDismiss = { ui.showMasterPromptBuilder = false },
+            onCompleted = { fileName, markdown, answeredCount, includesBackend ->
+                ui.showMasterPromptBuilder = false
+                scope.launch {
+                    val savedFile = withContext(Dispatchers.IO) {
+                        com.venomai.free.taskagent.MasterPromptBuilderEngine.savePromptToStorage(ctx, fileName, markdown)
+                    }
+                    val result = com.venomai.free.taskagent.MasterPromptResult(
+                        fileName = fileName,
+                        savedPath = savedFile.absolutePath,
+                        markdown = markdown,
+                        includesBackendSection = includesBackend,
+                        questionCountAnswered = answeredCount
+                    )
+                    ui.generatedMasterPrompt = result
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.addCodingMemoryNote(
+                        scopeName = "prompt",
+                        category = "master_prompt",
+                        content = "Master Prompt: $fileName -> ${savedFile.absolutePath}"
+                    )
+                    onFeedback("Saved $fileName to ${savedFile.parent}")
+                }
+            }
+        )
+    }
+    ui.generatedMasterPrompt?.takeIf { ui.showMasterPromptPreview }?.let { promptRes ->
+        val ctx = LocalContext.current
+        val scope = rememberCoroutineScope()
+        com.venomai.free.ui.components.MasterPromptPreviewDialog(
+            result = promptRes,
+            startInEditMode = ui.masterPromptEditMode,
+            onSaveEdit = { updatedMd ->
+                scope.launch {
+                    val savedFile = withContext(Dispatchers.IO) {
+                        com.venomai.free.taskagent.MasterPromptBuilderEngine.savePromptToStorage(ctx, promptRes.fileName, updatedMd)
+                    }
+                    ui.generatedMasterPrompt = promptRes.copy(markdown = updatedMd, savedPath = savedFile.absolutePath)
+                    onFeedback("Updated ${promptRes.fileName}")
+                }
+            },
+            onRunWithAgy = { md ->
+                onSubmitTask("Execute this Master Prompt carefully step-by-step:\n\n$md", emptyList())
+            },
+            onDismiss = {
+                ui.showMasterPromptPreview = false
+                ui.masterPromptEditMode = false
+            }
+        )
+    }
     if (ui.showAgentMonitor) {
         AgyAgentMonitorDialog(
             taskState = taskState,
@@ -1714,6 +1775,61 @@ private fun TasksTabMessagesSection(
                     }
                 }
 
+                ui.generatedMasterPrompt?.let { promptRes ->
+                    item(key = "master_prompt_result_card_${promptRes.createdAtMs}") {
+                        val ctx = LocalContext.current
+                        val scopeLocal = rememberCoroutineScope()
+                        com.venomai.free.ui.components.MasterPromptResultCard(
+                            result = promptRes,
+                            onPreview = {
+                                ui.masterPromptEditMode = false
+                                ui.showMasterPromptPreview = true
+                            },
+                            onExport = {
+                                scopeLocal.launch {
+                                    val savedFile = withContext(Dispatchers.IO) {
+                                        com.venomai.free.taskagent.MasterPromptBuilderEngine.savePromptToStorage(ctx, promptRes.fileName, promptRes.markdown)
+                                    }
+                                    ui.generatedMasterPrompt = promptRes.copy(savedPath = savedFile.absolutePath)
+                                    onFeedback("Exported to ${savedFile.absolutePath}")
+                                }
+                            },
+                            onCopy = {
+                                clipboard.setText(AnnotatedString(promptRes.markdown))
+                                onFeedback("Master prompt copied.")
+                            },
+                            onShare = {
+                                runCatching {
+                                    val f = File(promptRes.savedPath)
+                                    val shareIntent = if (f.exists()) {
+                                        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+                                        Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/markdown"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            putExtra(Intent.EXTRA_TEXT, promptRes.markdown)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                    } else {
+                                        Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, promptRes.markdown)
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                    }
+                                    ctx.startActivity(Intent.createChooser(shareIntent, "Share ${promptRes.fileName}").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                }.onFailure { onFeedback("Share failed: ${it.message}") }
+                            },
+                            onEdit = {
+                                ui.masterPromptEditMode = true
+                                ui.showMasterPromptPreview = true
+                            },
+                            onRunWithAgy = {
+                                onSubmitTask("Execute this Master Prompt carefully step-by-step:\n\n${promptRes.markdown}", emptyList())
+                            }
+                        )
+                    }
+                }
+
                 if (taskState.isRunning && !lastIsTimeline) {
                     item(key = "task_running_step") {
                         val isImageRun = taskState.inputMode == TaskInputMode.GENERATE_IMAGE ||
@@ -1927,6 +2043,10 @@ private fun TasksTabComposerSection(
                         ui.showModeMenu = false
                         ui.showMacrosRow = !ui.showMacrosRow
                     }
+                }
+                ModeTile(R.drawable.ic_spark, "Master Prompt Builder", VenomColors.CyanAccent.copy(alpha = 0.16f), VenomColors.CyanAccent.copy(alpha = 0.45f), VenomColors.CyanAccent, Modifier.fillMaxWidth()) {
+                    ui.showModeMenu = false
+                    ui.showMasterPromptBuilder = true
                 }
             }
         }
