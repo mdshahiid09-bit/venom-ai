@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.rememberScrollState
@@ -244,43 +245,17 @@ fun TaskArtifactPreviewDialog(
             var offsetY by remember { mutableFloatStateOf(0f) }
             var dismissDragY by remember { mutableFloatStateOf(0f) }
             var containerSize by remember { mutableStateOf(IntSize.Zero) }
-            var editPrompt by remember(artifact.id) { mutableStateOf(artifact.promptUsed.orEmpty()) }
-            var activeToolOverlay by remember { mutableStateOf<String?>(null) } // "EDIT","MARKUP","RESIZE","REMOVE"
-            var showRegenerateBar by remember { mutableStateOf(false) }
-            var pendingEditExtraPath by remember { mutableStateOf<String?>(null) }
 
-            // Universal spinner -> 2.5s green checkmark states + double-tap lock
+            // Minimal spinner -> 2.5s checkmark feedback + double-tap lock for essential actions only
             var downloadState by remember(artifact.id) { mutableStateOf(ViewerActionState.IDLE) }
             var shareState by remember(artifact.id) { mutableStateOf(ViewerActionState.IDLE) }
-            var editState by remember(artifact.id) { mutableStateOf(ViewerActionState.IDLE) }
-            var markupState by remember(artifact.id) { mutableStateOf(ViewerActionState.IDLE) }
-            var resizeState by remember(artifact.id) { mutableStateOf(ViewerActionState.IDLE) }
-            var removeState by remember(artifact.id) { mutableStateOf(ViewerActionState.IDLE) }
-            var regenState by remember(artifact.id) { mutableStateOf(ViewerActionState.IDLE) }
-            var regenSubmitState by remember(artifact.id) { mutableStateOf(ViewerActionState.IDLE) }
             var savedBanner by remember(artifact.id) { mutableStateOf<ViewerSavedBanner?>(null) }
 
-            // Auto-reset green checkmark back to idle icon after 2.5s
             LaunchedEffect(downloadState) {
                 if (downloadState == ViewerActionState.SUCCESS) { delay(2500L); downloadState = ViewerActionState.IDLE }
             }
             LaunchedEffect(shareState) {
                 if (shareState == ViewerActionState.SUCCESS) { delay(2500L); shareState = ViewerActionState.IDLE }
-            }
-            LaunchedEffect(editState) {
-                if (editState == ViewerActionState.SUCCESS) { delay(2500L); editState = ViewerActionState.IDLE }
-            }
-            LaunchedEffect(markupState) {
-                if (markupState == ViewerActionState.SUCCESS) { delay(2500L); markupState = ViewerActionState.IDLE }
-            }
-            LaunchedEffect(resizeState) {
-                if (resizeState == ViewerActionState.SUCCESS) { delay(2500L); resizeState = ViewerActionState.IDLE }
-            }
-            LaunchedEffect(removeState) {
-                if (removeState == ViewerActionState.SUCCESS) { delay(2500L); removeState = ViewerActionState.IDLE }
-            }
-            LaunchedEffect(regenState) {
-                if (regenState == ViewerActionState.SUCCESS) { delay(2500L); regenState = ViewerActionState.IDLE }
             }
             LaunchedEffect(savedBanner) {
                 if (savedBanner != null) {
@@ -300,7 +275,7 @@ fun TaskArtifactPreviewDialog(
                 }.getOrNull()
             }
 
-            // Full-bleed dark photo canvas with floating top chrome & Floating Glass Pill Dock
+            // Minimal full-bleed dark photo canvas with ONLY Close/Back, Download (dedup), and Share
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -311,7 +286,9 @@ fun TaskArtifactPreviewDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = topInsetDp + 60.dp, bottom = bottomInsetDp + 96.dp)
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(top = 60.dp, bottom = 24.dp)
                         .pointerInput(Unit) {
                             detectTapGestures(
                                 onTap = { showControls = !showControls },
@@ -385,7 +362,7 @@ fun TaskArtifactPreviewDialog(
                     }
                 }
 
-                // Top Bar (matching circular Download, Share, Info, Close buttons)
+                // Minimal Top Bar: Back/Close (left), filename/meta (center), Download (dedup) & Share (right)
                 AnimatedVisibility(
                     visible = showControls,
                     enter = fadeIn(tween(180)),
@@ -397,10 +374,20 @@ fun TaskArtifactPreviewDialog(
                             .fillMaxWidth()
                             .background(topBarSurface)
                             .border(1.dp, topBarBorder, RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))
-                            .padding(top = topInsetDp + 8.dp, bottom = 10.dp, start = 14.dp, end = 14.dp),
+                            .statusBarsPadding()
+                            .padding(top = 8.dp, bottom = 10.dp, start = 14.dp, end = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        ViewerCircularIconButton(
+                            iconRes = R.drawable.ic_arrow_back,
+                            contentDescription = "Close Viewer",
+                            containerColor = topBtnBg,
+                            borderColor = topBtnBorder,
+                            iconTint = topPrimaryText,
+                            accentColor = accentColor,
+                            onClick = onDismiss
+                        )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = artifact.displayName,
@@ -426,7 +413,7 @@ fun TaskArtifactPreviewDialog(
                         }
                         ViewerCircularIconButton(
                             iconRes = R.drawable.ic_download,
-                            contentDescription = "Save to Gallery",
+                            contentDescription = "Download",
                             actionState = downloadState,
                             containerColor = topBtnBg,
                             borderColor = topBtnBorder,
@@ -478,299 +465,39 @@ fun TaskArtifactPreviewDialog(
                                 }
                             }
                         )
-                        ViewerCircularIconButton(
-                            iconRes = R.drawable.ic_info,
-                            contentDescription = "Image Info",
-                            containerColor = topBtnBg,
-                            borderColor = topBtnBorder,
-                            iconTint = topPrimaryText,
-                            accentColor = accentColor,
-                            onClick = { showInfoSheet = true }
-                        )
-                        ViewerCircularIconButton(
-                            iconRes = R.drawable.ic_close,
-                            contentDescription = "Close Viewer",
-                            containerColor = topBtnBg,
-                            borderColor = topBtnBorder,
-                            iconTint = topPrimaryText,
-                            accentColor = accentColor,
-                            onClick = onDismiss
-                        )
                     }
                 }
 
-                // Bottom Floating Chrome: Optional Saved Banner + Optional Regen Prompt + 01 Floating Glass Pill Dock
-                Column(
+                // Minimal Bottom Saved Toast Banner (only visible after Download) with navigationBarsPadding()
+                AnimatedVisibility(
+                    visible = savedBanner != null,
+                    enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
+                    exit = fadeOut(tween(160)) + slideOutVertically { it / 2 },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .imePadding()
-                        .padding(bottom = bottomInsetDp + 24.dp, start = 16.dp, end = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .navigationBarsPadding()
+                        .padding(bottom = 20.dp, start = 16.dp, end = 16.dp)
                 ) {
-                    // Already-saved / Saved toast banner with clickable "Open" action
-                    AnimatedVisibility(
-                        visible = savedBanner != null,
-                        enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
-                        exit = fadeOut(tween(160)) + slideOutVertically { it / 2 }
-                    ) {
-                        val banner = savedBanner
-                        if (banner != null) {
-                            ViewerAlreadySavedToast(
-                                message = banner.message,
-                                showOpenAction = banner.uri != null,
-                                surfaceColor = dockSurface,
-                                borderColor = dockBorder,
-                                textColor = dockIconTint,
-                                accentColor = accentColor,
-                                onOpen = {
-                                    val targetUri = banner.uri
-                                    savedBanner = null
-                                    if (targetUri != null) {
-                                        TaskMediaExporter.openGalleryUri(context, targetUri)
-                                            .onFailure { onFeedback("Could not open Gallery: ${it.message}") }
-                                    }
+                    val banner = savedBanner
+                    if (banner != null) {
+                        ViewerAlreadySavedToast(
+                            message = banner.message,
+                            showOpenAction = banner.uri != null,
+                            surfaceColor = dockSurface,
+                            borderColor = dockBorder,
+                            textColor = dockIconTint,
+                            accentColor = accentColor,
+                            onOpen = {
+                                val targetUri = banner.uri
+                                savedBanner = null
+                                if (targetUri != null) {
+                                    TaskMediaExporter.openGalleryUri(context, targetUri)
+                                        .onFailure { onFeedback("Could not open Gallery: ${it.message}") }
                                 }
-                            )
-                        }
-                    }
-
-                    // Expandable Regenerate Prompt bar above the floating dock
-                    AnimatedVisibility(
-                        visible = showControls && showRegenerateBar,
-                        enter = fadeIn(tween(180)) + slideInVertically { it / 3 },
-                        exit = fadeOut(tween(150)) + slideOutVertically { it / 3 }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .shadow(12.dp, RoundedCornerShape(28.dp), clip = false)
-                                .clip(RoundedCornerShape(28.dp))
-                                .background(dockSurface)
-                                .border(1.dp, dockBorder, RoundedCornerShape(28.dp))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = editPrompt,
-                                onValueChange = { editPrompt = it },
-                                placeholder = {
-                                    Text(
-                                        text = "Edit prompt to regenerate...",
-                                        color = topMutedText,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                singleLine = true,
-                                shape = RoundedCornerShape(22.dp),
-                                modifier = Modifier.weight(1f),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent,
-                                    focusedTextColor = dockIconTint,
-                                    unfocusedTextColor = dockIconTint,
-                                    focusedBorderColor = accentColor.copy(alpha = 0.65f),
-                                    unfocusedBorderColor = Color.Transparent,
-                                    cursorColor = accentColor
-                                )
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(if (editPrompt.isNotBlank()) accentColor else topBtnBg)
-                                    .clickable(enabled = editPrompt.isNotBlank() && regenSubmitState != ViewerActionState.LOADING) {
-                                        regenSubmitState = ViewerActionState.LOADING
-                                        onDismiss()
-                                        onRegeneratePrompt(artifact, editPrompt.trim())
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                ViewerAnimatedActionIcon(
-                                    iconRes = R.drawable.ic_arrow_up_send,
-                                    contentDescription = "Run Regenerate",
-                                    state = regenSubmitState,
-                                    idleTint = if (editPrompt.isNotBlank()) VenomColors.onAccent(accentColor) else topMutedText,
-                                    accentColor = VenomColors.onAccent(accentColor),
-                                    iconSize = 18.dp
-                                )
                             }
-                        }
-                    }
-
-                    // 01 — Floating Glass Pill Dock (5 crisp icon-only buttons, 48dp touch targets)
-                    AnimatedVisibility(
-                        visible = showControls,
-                        enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
-                        exit = fadeOut(tween(160)) + slideOutVertically { it / 2 }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .shadow(elevation = 16.dp, shape = RoundedCornerShape(50), clip = false)
-                                .clip(RoundedCornerShape(50))
-                                .background(dockSurface)
-                                .border(1.dp, dockBorder, RoundedCornerShape(50))
-                                .padding(horizontal = 8.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ViewerFloatingDockButton(
-                                iconRes = R.drawable.ic_auto_fix_high,
-                                contentDescription = "Edit",
-                                actionState = editState,
-                                iconTint = dockIconTint,
-                                accentColor = accentColor,
-                                isActive = activeToolOverlay == "EDIT",
-                                onClick = {
-                                    if (editState == ViewerActionState.LOADING || activeToolOverlay != null) return@ViewerFloatingDockButton
-                                    editState = ViewerActionState.LOADING
-                                    activeToolOverlay = "EDIT"
-                                }
-                            )
-                            ViewerFloatingDockButton(
-                                iconRes = R.drawable.ic_brush,
-                                contentDescription = "Markup",
-                                actionState = markupState,
-                                iconTint = dockIconTint,
-                                accentColor = accentColor,
-                                isActive = activeToolOverlay == "MARKUP",
-                                onClick = {
-                                    if (markupState == ViewerActionState.LOADING || activeToolOverlay != null) return@ViewerFloatingDockButton
-                                    markupState = ViewerActionState.LOADING
-                                    activeToolOverlay = "MARKUP"
-                                }
-                            )
-                            ViewerFloatingDockButton(
-                                iconRes = R.drawable.ic_crop,
-                                contentDescription = "Resize",
-                                actionState = resizeState,
-                                iconTint = dockIconTint,
-                                accentColor = accentColor,
-                                isActive = activeToolOverlay == "RESIZE",
-                                onClick = {
-                                    if (resizeState == ViewerActionState.LOADING || activeToolOverlay != null) return@ViewerFloatingDockButton
-                                    resizeState = ViewerActionState.LOADING
-                                    activeToolOverlay = "RESIZE"
-                                }
-                            )
-                            ViewerFloatingDockButton(
-                                iconRes = R.drawable.ic_eraser_remove,
-                                contentDescription = "Remove",
-                                actionState = removeState,
-                                iconTint = dockIconTint,
-                                accentColor = accentColor,
-                                isActive = activeToolOverlay == "REMOVE",
-                                onClick = {
-                                    if (removeState == ViewerActionState.LOADING || activeToolOverlay != null) return@ViewerFloatingDockButton
-                                    removeState = ViewerActionState.LOADING
-                                    activeToolOverlay = "REMOVE"
-                                }
-                            )
-                            ViewerFloatingDockButton(
-                                iconRes = R.drawable.ic_refresh,
-                                contentDescription = "Regenerate",
-                                actionState = regenState,
-                                iconTint = dockIconTint,
-                                accentColor = accentColor,
-                                isActive = showRegenerateBar,
-                                onClick = {
-                                    if (regenState == ViewerActionState.LOADING) return@ViewerFloatingDockButton
-                                    showRegenerateBar = !showRegenerateBar
-                                }
-                            )
-                        }
+                        )
                     }
                 }
-            }
-
-            // Full-screen Image Studio Tool Overlays
-            when (activeToolOverlay) {
-                "MARKUP" -> ImageMarkupOverlay(
-                    imagePath = artifact.localPath,
-                    onDismiss = {
-                        activeToolOverlay = null
-                        markupState = ViewerActionState.IDLE
-                    },
-                    onSaved = { outFile ->
-                        activeToolOverlay = null
-                        markupState = ViewerActionState.SUCCESS
-                        onFeedback("Markup saved: ${outFile.name}")
-                    },
-                    onUseForEdit = { outFile ->
-                        markupState = ViewerActionState.SUCCESS
-                        pendingEditExtraPath = outFile.absolutePath
-                        editState = ViewerActionState.LOADING
-                        activeToolOverlay = "EDIT"
-                    },
-                    onError = { err ->
-                        markupState = ViewerActionState.IDLE
-                        onFeedback(err)
-                    }
-                )
-                "RESIZE" -> ImageResizeOverlay(
-                    imagePath = artifact.localPath,
-                    onDismiss = {
-                        activeToolOverlay = null
-                        resizeState = ViewerActionState.IDLE
-                    },
-                    onSaved = { outFile ->
-                        activeToolOverlay = null
-                        resizeState = ViewerActionState.SUCCESS
-                        onFeedback("Resized copy saved: ${outFile.name}")
-                    },
-                    onError = { err ->
-                        resizeState = ViewerActionState.IDLE
-                        onFeedback(err)
-                    }
-                )
-                "EDIT" -> ImageAiEditOverlay(
-                    imagePath = artifact.localPath,
-                    extraAttachedPath = pendingEditExtraPath,
-                    onDismiss = {
-                        activeToolOverlay = null
-                        pendingEditExtraPath = null
-                        editState = ViewerActionState.IDLE
-                    },
-                    onSendEdit = { instruction, paths ->
-                        activeToolOverlay = null
-                        pendingEditExtraPath = null
-                        editState = ViewerActionState.SUCCESS
-                        onDismiss()
-                        onSendImageStudioTask(instruction, paths)
-                    }
-                )
-                "REMOVE" -> ImageAiRemoveOverlay(
-                    imagePath = artifact.localPath,
-                    onDismiss = {
-                        activeToolOverlay = null
-                        removeState = ViewerActionState.IDLE
-                    },
-                    onSendRemove = { instruction, paths ->
-                        activeToolOverlay = null
-                        removeState = ViewerActionState.SUCCESS
-                        onDismiss()
-                        onSendImageStudioTask(instruction, paths)
-                    },
-                    onError = { err ->
-                        removeState = ViewerActionState.IDLE
-                        onFeedback(err)
-                    }
-                )
-            }
-
-            if (showInfoSheet) {
-                TaskArtifactInfoDialog(
-                    artifact = artifact,
-                    dimensions = dims,
-                    engineLabel = engineLabel,
-                    modelLabel = modelLabel,
-                    effortLabel = effortLabel,
-                    modeLabel = modeLabel,
-                    onDismiss = { showInfoSheet = false }
-                )
             }
             return@Dialog
         }

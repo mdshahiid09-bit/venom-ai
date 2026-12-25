@@ -477,14 +477,18 @@ fun AgyModelSwitcherHeader(
     currentModel: String,
     availableModels: List<String>,
     onSelectModel: (String) -> Unit,
+    onRefreshModels: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showSheet by remember { mutableStateOf(false) }
-    val allModels = remember(currentModel, availableModels) {
-        buildList {
-            availableModels.forEach { if (it.isNotBlank() && it !in this) add(it) }
-            if (currentModel.isNotBlank() && currentModel !in this) add(0, currentModel)
-        }
+    val cleanCurrent = remember(currentModel) {
+        com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.sanitizeModelId(currentModel)
+    }
+    val allModels = remember(cleanCurrent, availableModels) {
+        com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.resolveRealAvailableModels(
+            discoveredModels = availableModels,
+            activeModel = cleanCurrent
+        )
     }
     val grouped = remember(allModels) {
         com.venomai.free.taskagent.groupAgyModelsByFamily(allModels)
@@ -495,13 +499,16 @@ fun AgyModelSwitcherHeader(
             .clip(CircleShape)
             .background(ClayColors.SurfaceSoft)
             .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
-            .clickable(enabled = allModels.isNotEmpty()) { showSheet = true }
-            .padding(horizontal = 9.dp, vertical = 3.dp),
+            .clickable {
+                if (availableModels.isEmpty()) onRefreshModels?.invoke()
+                showSheet = true
+            }
+            .padding(horizontal = 9.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Text(
-            text = shortAgyModelName(currentModel),
+            text = shortAgyModelName(cleanCurrent).ifBlank { "Models" },
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
             color = VenomColors.TextPrimary,
             fontWeight = FontWeight.SemiBold,
@@ -554,12 +561,45 @@ fun AgyModelSwitcherHeader(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "${allModels.size} available",
+                        text = if (allModels.isEmpty()) "No models" else "${allModels.size} available",
                         style = MaterialTheme.typography.labelSmall,
                         color = VenomColors.TextMuted
                     )
                 }
 
+                if (grouped.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(ClayColors.SurfaceSoft)
+                            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(20.dp))
+                            .padding(horizontal = 16.dp, vertical = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "No Antigravity CLI models discovered yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VenomColors.TextSecondary,
+                            fontWeight = FontWeight.Medium
+                        )
+                        if (onRefreshModels != null) {
+                            Text(
+                                text = "Refresh models",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = VenomColors.CyanAccent,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(VenomColors.CyanAccent.copy(alpha = 0.14f))
+                                    .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.35f), CircleShape)
+                                    .clickable { onRefreshModels() }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                } else {
                 val maxModelListHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.68f).dp
                 Column(
                     modifier = Modifier
@@ -585,7 +625,7 @@ fun AgyModelSwitcherHeader(
                                     .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(20.dp))
                             ) {
                                 items.forEachIndexed { idx, choice ->
-                                    val isCurrent = choice.id.equals(currentModel, ignoreCase = true)
+                                    val isCurrent = choice.id.equals(cleanCurrent, ignoreCase = true)
                                     val effortAccent = when (choice.effortLabel) {
                                         "XHigh" -> VenomColors.VioletAccent
                                         "High" -> VenomColors.CyanAccent
@@ -650,6 +690,7 @@ fun AgyModelSwitcherHeader(
                             }
                         }
                     }
+                }
                 }
                 Spacer(modifier = Modifier.height(6.dp))
             }

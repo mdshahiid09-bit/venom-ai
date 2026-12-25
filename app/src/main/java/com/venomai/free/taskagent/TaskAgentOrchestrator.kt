@@ -1694,7 +1694,10 @@ class TaskAgentOrchestrator(
             multiSessionController.finishAndRemove(targetSessionId)
             sessionJobsMap.remove(targetSessionId)
             com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.clearApprovalsForSession(targetSessionId)
-            val realChangedFiles = com.venomai.free.taskagent.liveactivity.AgyShadowGitUndo.diffSinceSnapshot(shadowSnapshot)
+            val realChangedFiles = AgySelectionAndDedupeHelpers.deduplicateChangedFiles(
+                com.venomai.free.taskagent.liveactivity.AgyShadowGitUndo.diffSinceSnapshot(shadowSnapshot),
+                prootRootfsDir = prootRootfsDir.absolutePath
+            )
             val turnEventsNow = com.venomai.free.taskagent.liveactivity.AgyLiveActivityRuntime.eventsForTurn(targetSessionId, turnId)
             val turnCmdCount = turnEventsNow.count { it.kind == com.venomai.free.taskagent.liveactivity.AgyEventKind.COMMAND }
             val turnStepCount = turnEventsNow.count {
@@ -1803,17 +1806,21 @@ class TaskAgentOrchestrator(
             val rawCandidatePaths = (streamRes.touchedFiles + extractImagePathsFromText(streamRes.text)).distinct()
             val mappedHostFiles = rawCandidatePaths.map { AgyProotImageBridge.mapVirtualPathToHost(it, prootRootfsDir) } + newBrainImages
             val seenCanonical = mutableSetOf<String>()
+            val prootRootPath = prootRootfsDir.absolutePath
             mappedHostFiles.forEach { rawFile ->
                 if (!rawFile.exists() || !rawFile.isFile || rawFile.length() <= 0L) return@forEach
-                val canon = runCatching { rawFile.canonicalPath }.getOrDefault(rawFile.absolutePath)
-                if (!seenCanonical.add(canon)) return@forEach
+                val canon = AgySelectionAndDedupeHelpers.normalizeArtifactPath(rawFile.absolutePath, prootRootPath)
+                if (canon.isBlank() || !seenCanonical.add(canon)) return@forEach
                 val isImg = rawFile.extension.lowercase() in setOf("png", "jpg", "jpeg", "webp")
                 val finalFile = if (isImg) {
                     AgyProotImageBridge.copyValidImageToHostVault(appContext, rawFile, targetSessionId) ?: return@forEach
                 } else {
                     rawFile
                 }
-                createdArtifacts.removeAll { it.localPath == finalFile.absolutePath }
+                val finalNorm = AgySelectionAndDedupeHelpers.normalizeArtifactPath(finalFile.absolutePath, prootRootPath)
+                createdArtifacts.removeAll {
+                    AgySelectionAndDedupeHelpers.normalizeArtifactPath(it.localPath, prootRootPath) == finalNorm
+                }
                 createdArtifacts.add(
                     TaskMediaArtifact(
                         id = UUID.randomUUID().toString(),
@@ -1830,6 +1837,9 @@ class TaskAgentOrchestrator(
                     )
                 )
             }
+            val finalUniqueArtifacts = AgySelectionAndDedupeHelpers.deduplicateArtifacts(createdArtifacts, prootRootPath)
+            createdArtifacts.clear()
+            createdArtifacts.addAll(finalUniqueArtifacts)
 
             val cleanFinal = sanitizeAssistantReply(streamRes.text)
             val hasGeneratedImage = createdArtifacts.any { it.mediaType == TaskMediaType.IMAGE }
@@ -2116,7 +2126,10 @@ class TaskAgentOrchestrator(
             ) {
                 val f = File(toolOutcome.affectedPath)
                 if (f.exists() && f.isFile) {
-                    createdArtifacts.removeAll { it.localPath == f.absolutePath }
+                    val fNorm = AgySelectionAndDedupeHelpers.normalizeArtifactPath(f.absolutePath)
+                    createdArtifacts.removeAll {
+                        AgySelectionAndDedupeHelpers.normalizeArtifactPath(it.localPath) == fNorm
+                    }
                     createdArtifacts.add(
                         TaskMediaArtifact(
                             id = UUID.randomUUID().toString(),
@@ -2989,6 +3002,10 @@ When all steps are complete, respond directly in natural ${cfg.preferredLanguage
 
     private fun appendMessagesToSession(sessionId: String, msgs: List<TaskChatMessage>) {
         if (msgs.isEmpty()) return
+        val normalizedMsgs = msgs.map { m ->
+            if (m.artifacts.size > 1) m.copy(artifacts = AgySelectionAndDedupeHelpers.deduplicateArtifacts(m.artifacts))
+            else m
+        }
         _uiState.update { st ->
             val exists = st.sessions.any { it.id == sessionId }
             val baseSessions = if (exists) st.sessions else {
@@ -2997,8 +3014,8 @@ When all steps are complete, respond directly in natural ${cfg.preferredLanguage
             val nextSessions = baseSessions.map { s ->
                 if (s.id != sessionId) s
                 else {
-                    val nextMsgs = (s.messages + msgs).takeLast(120)
-                    val firstUserMsg = msgs.firstOrNull { it.role == TaskMessageRole.USER }
+                    val nextMsgs = (s.messages + normalizedMsgs).takeLast(120)
+                    val firstUserMsg = normalizedMsgs.firstOrNull { it.role == TaskMessageRole.USER }
                     val shouldAutoTitle = firstUserMsg != null &&
                         (s.title.startsWith("New Chat") || s.title == "Session 1") &&
                         s.messages.none { it.role == TaskMessageRole.USER }

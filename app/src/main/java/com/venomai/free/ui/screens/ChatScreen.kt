@@ -12,6 +12,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -319,7 +321,7 @@ fun ChatScreen(
             val activeThreadRec = taskState.sessions.firstOrNull { it.id == taskState.activeSessionId }
             val hasThreadMessages = taskState.messages.isNotEmpty()
             val threadArtifactCount = remember(taskState.messages) {
-                taskState.messages.sumOf { it.artifacts.size }
+                com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.countUniqueArtifacts(taskState.messages)
             }
             val threadProjectLabel = remember(activeThreadRec?.workspaceDir) {
                 val dir = activeThreadRec?.workspaceDir.orEmpty().trim()
@@ -332,7 +334,7 @@ fun ChatScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Left: Circular `<` Back inside active thread (opens sessions drawer), or Menu icon on empty welcome
+                // Left: Circular Menu button (opens sessions/modules drawer)
                 Box(
                     modifier = Modifier
                         .size(40.dp)
@@ -343,14 +345,12 @@ fun ChatScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        painter = painterResource(
-                            id = if (hasThreadMessages) R.drawable.ic_arrow_back else R.drawable.ic_menu
-                        ),
-                        contentDescription = if (hasThreadMessages) "Back to chats" else "Open Sessions Drawer",
+                        imageVector = Icons.Rounded.Menu,
+                        contentDescription = "Menu",
                         tint = VenomColors.TextPrimary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
-                    if (!hasThreadMessages && taskState.runningSessionIds.isNotEmpty()) {
+                    if (taskState.runningSessionIds.isNotEmpty()) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
@@ -404,9 +404,19 @@ fun ChatScreen(
                         AgyModelSwitcherHeader(
                             currentModel = activeSessionModel,
                             availableModels = agyHeaderStatus.models,
+                            onRefreshModels = {
+                                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+                            },
                             onSelectModel = { newModel ->
-                                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateConfig { cfg ->
-                                    cfg.withSavedModelFor(cfg.primaryProvider, newModel, clearValidationFlag = true)
+                                val orch = com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator
+                                val embeddedEff = com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.extractEmbeddedEffort(newModel)
+                                val nextEffort = embeddedEff ?: taskState.config.agyEffort
+                                orch?.updateConfig { cfg ->
+                                    cfg.copy(agyEffort = nextEffort)
+                                        .withSavedModelFor(cfg.primaryProvider, newModel, clearValidationFlag = true)
+                                }
+                                if (taskState.activeSessionId.isNotBlank()) {
+                                    orch?.updateSessionModel(taskState.activeSessionId, newModel, nextEffort)
                                 }
                                 onTaskFeedback("Switched model to ${shortAgyModelName(newModel)}")
                             }

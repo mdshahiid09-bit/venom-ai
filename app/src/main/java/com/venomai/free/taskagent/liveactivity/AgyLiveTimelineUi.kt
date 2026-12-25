@@ -443,6 +443,9 @@ fun AgyChangedFilesSummaryCard(
     val context = LocalContext.current
     var showUndoAllConfirm by remember { mutableStateOf(false) }
     var pendingUndoFile by remember { mutableStateOf<AgyChangedFileRecord?>(null) }
+    val uniqueFiles = remember(summary.changedFiles) {
+        com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.deduplicateChangedFiles(summary.changedFiles)
+    }
 
     val statusColor = when (summary.status) {
         "FAILED" -> VenomColors.CrimsonAccent
@@ -481,7 +484,7 @@ fun AgyChangedFilesSummaryCard(
                         .background(statusColor)
                 )
                 Text(
-                    text = "${summary.changedFiles.size} file${if (summary.changedFiles.size == 1) "" else "s"} changed",
+                    text = "${uniqueFiles.size} file${if (uniqueFiles.size == 1) "" else "s"} changed",
                     style = MaterialTheme.typography.titleSmall,
                     color = VenomColors.TextPrimary,
                     fontWeight = FontWeight.SemiBold
@@ -516,9 +519,9 @@ fun AgyChangedFilesSummaryCard(
             }
         }
 
-        if (summary.changedFiles.isNotEmpty()) {
+        if (uniqueFiles.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                summary.changedFiles.forEach { file ->
+                uniqueFiles.forEach { file ->
                     val badgeColor = when (file.changeType) {
                         "CREATED" -> VenomColors.EmeraldAccent
                         "DELETED" -> VenomColors.CrimsonAccent
@@ -592,7 +595,7 @@ fun AgyChangedFilesSummaryCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (summary.changedFiles.any { !it.undone }) {
+            if (uniqueFiles.any { !it.undone }) {
                 val canUndo = summary.snapshotAvailable
                 Box(
                     modifier = Modifier

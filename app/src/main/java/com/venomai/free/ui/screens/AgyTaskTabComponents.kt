@@ -49,7 +49,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -1022,12 +1026,31 @@ fun AgyDrawerOverlay(
         exit = slideOutHorizontally(targetOffsetX = { -it }, animationSpec = tween(200, easing = FastOutSlowInEasing))
     ) {
         val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
-        val drawerWidth = (screenWidthDp * 0.85f).coerceAtMost(360.dp)
+        val drawerWidth = (screenWidthDp * 0.85f).coerceAtMost(356.dp)
+        var showSearchBar by remember { mutableStateOf(false) }
+        var showProfileSheet by remember { mutableStateOf(false) }
+        val authed = taskState.agyBridgeStatus.authenticated
+        val cachedProfile by com.venomai.free.taskagent.AgyReferencePreferences.profileFlow.collectAsState()
+        val profile = remember(
+            taskState.agyBridgeStatus.accountEmail,
+            taskState.agyBridgeStatus.accountName,
+            taskState.agyBridgeStatus.accountPictureUrl,
+            taskState.agyBridgeStatus.accountPlan,
+            cachedProfile
+        ) {
+            resolveEffectiveAgyProfile(
+                liveEmail = taskState.agyBridgeStatus.accountEmail,
+                liveName = taskState.agyBridgeStatus.accountName,
+                livePictureUrl = taskState.agyBridgeStatus.accountPictureUrl,
+                livePlan = taskState.agyBridgeStatus.accountPlan,
+                cached = cachedProfile
+            )
+        }
         val recentSessions = remember(taskState.sessions, historySearchQuery) {
             val q = historySearchQuery.trim()
             val base = if (q.isEmpty()) taskState.sessions
             else taskState.sessions.filter { it.title.contains(q, ignoreCase = true) }
-            base.sortedByDescending { it.updatedAtMs }
+            base.sortedWith(compareByDescending<AgySessionRecord> { it.pinned }.thenByDescending { it.updatedAtMs })
         }
 
         Column(
@@ -1037,14 +1060,13 @@ fun AgyDrawerOverlay(
                 .background(VenomColors.MidnightSurface)
                 .border(1.dp, VenomColors.GlassBorderSubtle)
                 .statusBarsPadding()
-                .navigationBarsPadding()
                 .clickable(enabled = false) {}
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Drawer Header
+            // Top bar: Title left, Search + Close right (Gemini-style clean layout)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -1054,46 +1076,63 @@ fun AgyDrawerOverlay(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(9.dp)
+                            .size(8.dp)
                             .clip(CircleShape)
                             .background(
                                 when {
-                                    agyOnline && taskState.agyBridgeStatus.authenticated -> VenomColors.EmeraldAccent
+                                    agyOnline && authed -> VenomColors.EmeraldAccent
                                     agyOnline -> VenomColors.AmberAccent
                                     else -> VenomColors.CrimsonAccent
                                 }
                             )
                     )
                     Text(
-                        text = "Venom Code",
-                        style = MaterialTheme.typography.titleMedium,
+                        text = "Venom Ai",
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
                         color = VenomColors.TextPrimary,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
-                            .background(VenomColors.CyanAccent.copy(alpha = 0.14f))
-                            .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.35f), CircleShape)
+                            .background(
+                                if (showSearchBar || historySearchQuery.isNotBlank())
+                                    VenomColors.CyanAccent.copy(alpha = 0.14f)
+                                else
+                                    VenomColors.GlassFillStrong
+                            )
+                            .border(
+                                1.dp,
+                                if (showSearchBar || historySearchQuery.isNotBlank())
+                                    VenomColors.CyanAccent.copy(alpha = 0.35f)
+                                else
+                                    VenomColors.GlassBorderSubtle,
+                                CircleShape
+                            )
                             .clickable {
-                                onNewTask()
-                                onDismiss()
+                                if (showSearchBar && historySearchQuery.isNotBlank()) {
+                                    onHistorySearchChange("")
+                                }
+                                showSearchBar = !showSearchBar
                             },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.ic_add),
-                            contentDescription = "New Chat",
-                            tint = VenomColors.CyanAccent,
-                            modifier = Modifier.size(16.dp)
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Search chats",
+                            tint = if (showSearchBar || historySearchQuery.isNotBlank()) VenomColors.CyanAccent else VenomColors.TextPrimary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
                             .background(VenomColors.GlassFillStrong)
                             .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
@@ -1102,7 +1141,7 @@ fun AgyDrawerOverlay(
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_close),
-                            contentDescription = "Close drawer",
+                            contentDescription = "Close menu",
                             tint = VenomColors.TextSecondary,
                             modifier = Modifier.size(16.dp)
                         )
@@ -1110,66 +1149,119 @@ fun AgyDrawerOverlay(
                 }
             }
 
-            // Always-visible glass search bar
-            OutlinedTextField(
-                value = historySearchQuery,
-                onValueChange = onHistorySearchChange,
-                placeholder = {
-                    Text("Search chats...", style = MaterialTheme.typography.bodySmall, color = VenomColors.TextMuted)
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = VenomColors.GlassFillStrong,
-                    unfocusedContainerColor = VenomColors.GlassFillStrong,
-                    focusedTextColor = VenomColors.TextPrimary,
-                    unfocusedTextColor = VenomColors.TextPrimary,
-                    focusedBorderColor = VenomColors.CyanAccent,
-                    unfocusedBorderColor = VenomColors.GlassBorderSubtle,
-                    cursorColor = VenomColors.CyanAccent
-                )
-            )
-
-            HorizontalDivider(color = VenomColors.GlassBorderSubtle)
-
-            // Clean "+ New Session" action button in Drawer
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(VenomColors.CyanAccent.copy(alpha = 0.12f))
-                    .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                    .clickable {
-                        onNewTask()
-                        onDismiss()
-                    }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // Expandable Search Bar (toggled by Search icon)
+            AnimatedVisibility(
+                visible = showSearchBar || historySearchQuery.isNotBlank(),
+                enter = expandVertically(tween(180)) + fadeIn(tween(150)),
+                exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
             ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_add),
-                    contentDescription = "New Session",
-                    tint = VenomColors.CyanAccent,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = "New Session",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = VenomColors.CyanAccent,
-                    fontWeight = FontWeight.SemiBold
+                OutlinedTextField(
+                    value = historySearchQuery,
+                    onValueChange = onHistorySearchChange,
+                    placeholder = {
+                        Text("Search chats & tasks...", style = MaterialTheme.typography.bodySmall, color = VenomColors.TextMuted)
+                    },
+                    trailingIcon = if (historySearchQuery.isNotBlank()) {
+                        {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_close),
+                                contentDescription = "Clear search",
+                                tint = VenomColors.TextMuted,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clickable { onHistorySearchChange("") }
+                            )
+                        }
+                    } else null,
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = VenomColors.GlassFillStrong,
+                        unfocusedContainerColor = VenomColors.GlassFillStrong,
+                        focusedTextColor = VenomColors.TextPrimary,
+                        unfocusedTextColor = VenomColors.TextPrimary,
+                        focusedBorderColor = VenomColors.CyanAccent,
+                        unfocusedBorderColor = VenomColors.GlassBorderSubtle,
+                        cursorColor = VenomColors.CyanAccent
+                    )
                 )
             }
 
+            // Scrollable Real Modules + Flat Recent Chats/Tasks
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // Clean flat Recent conversations list (no extra date-group headers)
+                item(key = "cat_modules") {
+                    DrawerCategoryLabel("MODULES")
+                }
+                item(key = "mod_files") {
+                    DrawerActionItem(
+                        iconRes = R.drawable.ic_document,
+                        label = "Project Files",
+                        badge = workspaceFileCount.takeIf { it > 0 }?.toString()
+                    ) {
+                        onOpenProjectFiles()
+                        onDismiss()
+                    }
+                }
+                item(key = "mod_monitor") {
+                    DrawerActionItem(
+                        iconRes = R.drawable.ic_layers,
+                        label = "Agent Monitor",
+                        badge = taskState.runningSessionIds.size.takeIf { it > 0 }?.toString()
+                    ) {
+                        onOpenAgentMonitor()
+                        onDismiss()
+                    }
+                }
+                item(key = "mod_terminal") {
+                    DrawerActionItem(
+                        iconRes = R.drawable.ic_bolt,
+                        label = "Terminal"
+                    ) {
+                        onOpenTestRunner()
+                        onDismiss()
+                    }
+                }
+                if (taskState.messages.isNotEmpty()) {
+                    item(key = "mod_clear_chat") {
+                        DrawerActionItem(
+                            iconRes = R.drawable.ic_trash,
+                            label = "Clear Chat",
+                            accent = VenomColors.CrimsonAccent
+                        ) {
+                            onClearChat()
+                            onDismiss()
+                        }
+                    }
+                }
+                if (isVerifiedMasterAdmin) {
+                    item(key = "mod_admin") {
+                        DrawerActionItem(
+                            iconRes = R.drawable.ic_shield,
+                            label = "Admin Center",
+                            accent = VenomColors.AmberAccent
+                        ) {
+                            onDismiss()
+                            onOpenAdminCenter()
+                        }
+                    }
+                }
+
+                item(key = "div_recent") {
+                    HorizontalDivider(
+                        color = VenomColors.GlassBorderSubtle,
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
+                    )
+                }
+
                 item(key = "cat_recent") {
                     DrawerCategoryLabel("RECENT")
                 }
@@ -1179,7 +1271,7 @@ fun AgyDrawerOverlay(
                             text = if (historySearchQuery.isNotBlank()) "No matching chats" else "No recent chats yet",
                             style = MaterialTheme.typography.labelSmall,
                             color = VenomColors.TextMuted,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                         )
                     }
                 } else {
@@ -1201,129 +1293,47 @@ fun AgyDrawerOverlay(
                         )
                     }
                 }
-
-                item(key = "div_actions") {
-                    HorizontalDivider(
-                        color = VenomColors.GlassBorderSubtle,
-                        modifier = Modifier.padding(vertical = 4.dp)
-                    )
-                }
-
-                item(key = "files_project") {
-                    DrawerActionItem(
-                        iconRes = R.drawable.ic_document,
-                        label = "Project Files",
-                        badge = workspaceFileCount.takeIf { it > 0 }?.toString()
-                    ) {
-                        onOpenProjectFiles()
-                        onDismiss()
-                    }
-                }
-
-                if (taskState.messages.isNotEmpty()) {
-                    item(key = "acct_clear_chat") {
-                        DrawerActionItem(
-                            iconRes = R.drawable.ic_trash,
-                            label = "Clear Chat",
-                            accent = VenomColors.CrimsonAccent
-                        ) {
-                            onClearChat()
-                            onDismiss()
-                        }
-                    }
-                }
-                if (isVerifiedMasterAdmin) {
-                    item(key = "acct_admin") {
-                        DrawerActionItem(
-                            iconRes = R.drawable.ic_shield,
-                            label = "ADMIN • CREATOR",
-                            accent = VenomColors.AmberAccent
-                        ) {
-                            onDismiss()
-                            onOpenAdminCenter()
-                        }
-                    }
+                item(key = "drawer_bottom_spacer") {
+                    Spacer(modifier = Modifier.height(8.dp))
                 }
             }
 
-            // Clean Footer: Real Google Account Profile + Settings Menu (5 core items)
+            // Pinned Gemini-style bottom bar with proper navigationBarsPadding()
             HorizontalDivider(color = VenomColors.GlassBorderSubtle)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp),
+                    .background(VenomColors.MidnightSurface)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val authed = taskState.agyBridgeStatus.authenticated
-                val cachedProfile by com.venomai.free.taskagent.AgyReferencePreferences.profileFlow.collectAsState()
-                val profile = remember(
-                    taskState.agyBridgeStatus.accountEmail,
-                    taskState.agyBridgeStatus.accountName,
-                    taskState.agyBridgeStatus.accountPictureUrl,
-                    taskState.agyBridgeStatus.accountPlan,
-                    cachedProfile
-                ) {
-                    resolveEffectiveAgyProfile(
-                        liveEmail = taskState.agyBridgeStatus.accountEmail,
-                        liveName = taskState.agyBridgeStatus.accountName,
-                        livePictureUrl = taskState.agyBridgeStatus.accountPictureUrl,
-                        livePlan = taskState.agyBridgeStatus.accountPlan,
-                        cached = cachedProfile
-                    )
-                }
-                val profileName = profile.bestDisplayName.ifBlank {
-                    if (authed) "Signed in" else "Sign In"
-                }
-                Row(
+                // Profile avatar -> real Account Profile details sheet (NO fake placeholder)
+                Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(VenomColors.GlassFillStrong)
-                        .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(14.dp))
-                        .clickable {
-                            onOpenAuthAction()
-                            onDismiss()
-                        }
-                        .padding(horizontal = 10.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
+                        .clickable { showProfileSheet = true },
+                    contentAlignment = Alignment.Center
                 ) {
                     AgyProfileAvatar(
                         pictureUrl = profile.pictureUrl,
                         displayName = profile.bestDisplayName,
                         email = profile.email,
                         authenticated = authed,
-                        size = 30.dp
+                        size = 38.dp
                     )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = profileName,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = VenomColors.TextPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (profile.email.isNotBlank()) profile.email
-                            else if (agyOnline) "Online"
-                            else "Offline",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                            color = if (profile.email.isNotBlank()) VenomColors.TextMuted
-                            else if (agyOnline) VenomColors.EmeraldAccent
-                            else VenomColors.CrimsonAccent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
                 }
+
+                // Settings gear icon -> real Settings screen (Appearance, Permissions, Rules, Usage)
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(40.dp)
+                        .clip(CircleShape)
                         .background(VenomColors.GlassFillStrong)
-                        .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(14.dp))
+                        .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
                         .clickable {
                             onOpenSafetySettings()
                             onDismiss()
@@ -1337,7 +1347,57 @@ fun AgyDrawerOverlay(
                         modifier = Modifier.size(18.dp)
                     )
                 }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                // Right primary pill: "+ New"
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(VenomColors.CyanAccent)
+                        .clickable {
+                            onNewTask()
+                            onDismiss()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_add),
+                        contentDescription = "New task",
+                        tint = VenomColors.onAccent(VenomColors.CyanAccent),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "New",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = VenomColors.onAccent(VenomColors.CyanAccent),
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
             }
+        }
+
+        if (showProfileSheet) {
+            com.venomai.free.taskagent.AgyAccountProfileSheet(
+                profile = profile,
+                authenticated = authed,
+                agyOnline = agyOnline,
+                onDismiss = { showProfileSheet = false },
+                onManageSignIn = {
+                    onDismiss()
+                    onOpenAuthAction()
+                },
+                onRefreshStatus = {
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+                },
+                onSignOut = {
+                    onDismiss()
+                    onSignOut()
+                }
+            )
         }
     }
 }

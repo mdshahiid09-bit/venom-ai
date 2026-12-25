@@ -1320,9 +1320,10 @@ private fun TasksTabModelDialog(
     onFeedback: (String) -> Unit
 ) {
     ui.modelTargetSession?.let { target ->
-        val liveModels = taskState.agyBridgeStatus.models.ifEmpty {
-            listOf("gemini-helium-high", "gemini-helium-xhigh", "gemini-4-neon-high", "gemini-4-carbon-high")
-        }
+        val liveModels = com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.resolveRealAvailableModels(
+            discoveredModels = taskState.agyBridgeStatus.models,
+            activeModel = target.modelId
+        )
         var pickedModel by remember(target.id) { mutableStateOf(target.modelId) }
         var pickedEffort by remember(target.id) { mutableStateOf(target.effort) }
         AlertDialog(
@@ -1768,6 +1769,16 @@ private fun TasksTabMessagesSection(
                 groupTaskTimelineEntries(taskState.messages)
             }
             val lastIsTimeline = displayEntries.lastOrNull() is TaskDisplayEntry.TimelineGroup
+            val lastAssistantMsgId = remember(taskState.messages) {
+                taskState.messages.lastOrNull { it.role == TaskMessageRole.ASSISTANT }?.id
+            }
+            val latestTurnCoveredPaths = remember(latestTurnSummary, taskState.isRunning) {
+                if (latestTurnSummary != null && !taskState.isRunning) {
+                    com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.buildCoveredPathSet(
+                        latestTurnSummary.changedFiles
+                    )
+                } else emptySet()
+            }
 
             val showScrollToLatest by remember {
                 derivedStateOf {
@@ -1792,9 +1803,17 @@ private fun TasksTabMessagesSection(
                                 availableModels = taskState.agyBridgeStatus.models,
                                 activeModel = taskState.config.primaryModel,
                                 webSearchEnabled = taskState.config.webSearchMode != com.venomai.free.taskagent.AgyWebSearchMode.OFF,
+                                summaryCoveredPaths = if (msg.id == lastAssistantMsgId) latestTurnCoveredPaths else emptySet(),
                                 onSelectModel = { newModel ->
-                                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateConfig { cfg ->
-                                        cfg.withSavedModelFor(cfg.primaryProvider, newModel, clearValidationFlag = true)
+                                    val orch = com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator
+                                    val embeddedEff = com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.extractEmbeddedEffort(newModel)
+                                    val nextEffort = embeddedEff ?: taskState.config.agyEffort
+                                    orch?.updateConfig { cfg ->
+                                        cfg.copy(agyEffort = nextEffort)
+                                            .withSavedModelFor(cfg.primaryProvider, newModel, clearValidationFlag = true)
+                                    }
+                                    if (taskState.activeSessionId.isNotBlank()) {
+                                        orch?.updateSessionModel(taskState.activeSessionId, newModel, nextEffort)
                                     }
                                     onFeedback("Switched model to ${shortAgyModelName(newModel)}")
                                 },
@@ -1955,13 +1974,6 @@ private fun TasksTabMessagesSection(
                             },
                             onOpenTimeline = { ui.showTurnActivitySheet = true },
                             onFeedback = onFeedback
-                        )
-                    }
-                } else if (ui.changedFilesDiffs.isNotEmpty() && !taskState.isRunning) {
-                    item(key = "diff_summary_card") {
-                        AgyDiffSummaryCard(
-                            diffs = ui.changedFilesDiffs,
-                            onReviewClick = { ui.showReviewChangesDialog = true }
                         )
                     }
                 }
@@ -2547,15 +2559,57 @@ private fun TasksTabComposerSection(
                     )
                 }
 
-                // [✦ Model Pill]
+                // [✦ Model Pill] + [Effort Pill]
+                val activeComposerSession = taskState.sessions.firstOrNull { it.id == taskState.activeSessionId }
+                val activeComposerModel = activeComposerSession?.modelId?.takeIf { it.isNotBlank() }
+                    ?: taskState.config.primaryModel
+                val activeComposerEffort = activeComposerSession?.effort?.takeIf { it.isNotBlank() }
+                    ?: taskState.config.agyEffort
                 AgyModelSwitcherHeader(
-                    currentModel = taskState.config.primaryModel,
+                    currentModel = activeComposerModel,
                     availableModels = taskState.agyBridgeStatus.models,
+                    onRefreshModels = {
+                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+                    },
                     onSelectModel = { newModel ->
-                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateConfig { cfg ->
-                            cfg.withSavedModelFor(cfg.primaryProvider, newModel, clearValidationFlag = true)
+                        val orch = com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator
+                        val embeddedEff = com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.extractEmbeddedEffort(newModel)
+                        val nextEffort = embeddedEff ?: activeComposerEffort
+                        orch?.updateConfig { cfg ->
+                            cfg.copy(agyEffort = nextEffort)
+                                .withSavedModelFor(cfg.primaryProvider, newModel, clearValidationFlag = true)
+                        }
+                        if (taskState.activeSessionId.isNotBlank()) {
+                            orch?.updateSessionModel(taskState.activeSessionId, newModel, nextEffort)
                         }
                         onFeedback("Model: ${shortAgyModelName(newModel)}")
+                    }
+                )
+                com.venomai.free.taskagent.AgyEffortSwitcherPill(
+                    currentModel = activeComposerModel,
+                    currentEffort = activeComposerEffort,
+                    availableModels = taskState.agyBridgeStatus.models,
+                    onSelectEffort = { resolvedModel, resolvedEffort ->
+                        val orch = com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator
+                        val modelChanged = resolvedModel.isNotBlank() &&
+                            !resolvedModel.equals(
+                                com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.sanitizeModelId(activeComposerModel),
+                                ignoreCase = true
+                            )
+                        orch?.updateConfig { cfg ->
+                            val withEff = cfg.copy(agyEffort = resolvedEffort)
+                            if (modelChanged) withEff.withSavedModelFor(cfg.primaryProvider, resolvedModel, clearValidationFlag = true)
+                            else withEff
+                        }
+                        if (taskState.activeSessionId.isNotBlank()) {
+                            orch?.updateSessionModel(
+                                taskState.activeSessionId,
+                                if (modelChanged) resolvedModel else activeComposerModel,
+                                resolvedEffort
+                            )
+                        }
+                        val label = com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.formatEffortLabel(resolvedEffort)
+                        onFeedback(if (modelChanged) "Model: ${shortAgyModelName(resolvedModel)}" else "Effort: $label")
                     }
                 )
 
@@ -2933,6 +2987,7 @@ private fun TaskMessageItem(
     availableModels: List<String> = emptyList(),
     activeModel: String = "",
     webSearchEnabled: Boolean = false,
+    summaryCoveredPaths: Set<String> = emptySet(),
     onSelectModel: (String) -> Unit = {},
     onRetryOrRegenerate: () -> Unit = {},
     onEdit: () -> Unit = {},
@@ -2997,8 +3052,13 @@ private fun TaskMessageItem(
             ) {
                 AgyAssistantOrbBadge()
                 AgyModelSwitcherHeader(
-                    currentModel = msg.providerLabel?.takeIf { it.isNotBlank() } ?: activeModel,
+                    currentModel = com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.sanitizeModelId(
+                        msg.providerLabel?.takeIf { it.isNotBlank() } ?: activeModel
+                    ),
                     availableModels = availableModels,
+                    onRefreshModels = {
+                        com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
+                    },
                     onSelectModel = onSelectModel
                 )
             }
@@ -3022,9 +3082,16 @@ private fun TaskMessageItem(
                     onFeedback("Copied error details.")
                 }
             )
-            if (msg.artifacts.isNotEmpty()) {
+            val visibleErrorArtifacts = remember(msg.artifacts, summaryCoveredPaths, isUser) {
+                com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.filterInlineArtifactsExcludingSummary(
+                    artifacts = msg.artifacts,
+                    summaryCoveredPaths = summaryCoveredPaths,
+                    isUserMessage = isUser
+                )
+            }
+            if (visibleErrorArtifacts.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
-                msg.artifacts.forEach { art ->
+                visibleErrorArtifacts.forEach { art ->
                     ArtifactInlineCard(
                         artifact = art,
                         onPreview = { onPreviewArtifact(art) },
@@ -3141,7 +3208,14 @@ private fun TaskMessageItem(
                     LocalhostPreviewInlineCard(url = livePreviewUrl)
                 }
 
-                msg.artifacts.forEach { art ->
+                val visibleArtifacts = remember(msg.artifacts, summaryCoveredPaths, isUser) {
+                    com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.filterInlineArtifactsExcludingSummary(
+                        artifacts = msg.artifacts,
+                        summaryCoveredPaths = summaryCoveredPaths,
+                        isUserMessage = isUser
+                    )
+                }
+                visibleArtifacts.forEach { art ->
                     ArtifactInlineCard(
                         artifact = art,
                         isUserUploaded = isUser || art.isUserUploaded,
@@ -3151,9 +3225,9 @@ private fun TaskMessageItem(
                         onInfo = { onInfoArtifact(art) }
                     )
                 }
-                if (msg.artifacts.size > 1) {
+                if (visibleArtifacts.size > 1) {
                     Text(
-                        text = "View all ${msg.artifacts.size} files",
+                        text = "View all ${visibleArtifacts.size} files",
                         style = MaterialTheme.typography.labelSmall,
                         color = VenomColors.CyanAccent,
                         fontWeight = FontWeight.Bold,
