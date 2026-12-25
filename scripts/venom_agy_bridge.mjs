@@ -1358,7 +1358,7 @@ function buildAgyArgs(body, prompt, outputFormat) {
 
   const isFullAccess = mode === "full-access";
   const validMode = isFullAccess ? "auto" : (["accept-edits", "auto", "plan"].includes(mode) ? mode : "accept-edits");
-  const validEffort = ["none", "low", "medium", "high", "xhigh", "max"].includes(effort) ? effort : "";
+  const validEffort = ["none", "low", "medium", "high", "xhigh"].includes(effort) ? effort : "";
   const rawTimeoutSec = Number(body.print_timeout_sec);
   const printTimeoutSec = Number.isFinite(rawTimeoutSec) && rawTimeoutSec > 0
     ? Math.min(Math.max(Math.floor(rawTimeoutSec), 300), 3600)
@@ -1369,7 +1369,7 @@ function buildAgyArgs(body, prompt, outputFormat) {
   if (isFullAccess) {
     args.push("--dangerously-skip-permissions");
   }
-  const modelHasEmbeddedEffort = /(?:^|[-_])(none|low|medium|high|xhigh|max)$/i.test(model);
+  const modelHasEmbeddedEffort = /(?:^|[-_])(none|low|medium|high|xhigh)$/i.test(model);
   if (model) args.push("--model", model);
   if (agentName) args.push("--agent", agentName);
   if (validEffort && !modelHasEmbeddedEffort) args.push("--effort", validEffort);

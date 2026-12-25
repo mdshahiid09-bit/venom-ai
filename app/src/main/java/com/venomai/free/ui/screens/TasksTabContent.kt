@@ -1376,7 +1376,7 @@ private fun TasksTabModelDialog(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf("" to "Default", "low" to "Low", "medium" to "Medium", "high" to "High", "xhigh" to "Extra").forEach { (valStr, lbl) ->
+                        listOf("" to "Default", "none" to "None", "low" to "Low", "medium" to "Medium", "high" to "High", "xhigh" to "xhigh").forEach { (valStr, lbl) ->
                             val selected = pickedEffort.equals(valStr, ignoreCase = true)
                             Box(
                                 modifier = Modifier
@@ -2764,6 +2764,11 @@ private fun TasksTabDrawerHost(
         onDismissSessionMenu = { ui.drawerMenuSessionId = null },
         onTogglePinSession = { rec ->
             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.togglePinSession(rec.id)
+            ui.drawerMenuSessionId = null
+        },
+        onToggleArchiveSession = { rec ->
+            com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.toggleArchiveSession(rec.id)
+            onFeedback(if (rec.archived) "Session restored from Archive." else "Session archived.")
             ui.drawerMenuSessionId = null
         },
         onRenameSession = { rec ->

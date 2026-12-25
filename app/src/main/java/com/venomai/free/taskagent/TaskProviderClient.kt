@@ -1544,7 +1544,10 @@ class TaskProviderClient(context: Context) {
             put("sessionId", sessionId)
             put("approval_mode", approvalMode)
             put("model", modelId)
-            if (!Regex("(?:^|[-_])(none|low|medium|high|xhigh|max)$", RegexOption.IGNORE_CASE).containsMatchIn(modelId)) put("effort", effort)
+            if (!Regex("(?:^|[-_])(none|low|medium|high|xhigh)$", RegexOption.IGNORE_CASE).containsMatchIn(modelId)) {
+                val cleanEff = AgySelectionAndDedupeHelpers.normalizeEffort(effort)
+                put("effort", cleanEff)
+            }
             put("mode", mode)
             if (agentName.isNotBlank()) put("agent", agentName)
             put("sandbox_mode", sandboxMode)

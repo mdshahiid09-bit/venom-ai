@@ -15,7 +15,9 @@ data class UserPersonalProfile(
     val dateOfBirth: String = "", // ISO YYYY-MM-DD (age is always calculated dynamically, never stored)
     val religion: String = "", // Optional: Muslim, Hindu, Sikh, Christian
     val occupation: String = "",
-    val preferredLanguage: String = "", // Optional: Hinglish, Hindi, English, Urdu, Punjabi
+    // Kept as optional defaults ONLY for safe deserialization of legacy encrypted JSON backups.
+    // Permanently removed from Personal Information UI, active counts, and AI prompt recall.
+    val preferredLanguage: String = "",
     val preferredTone: String = "", // Optional: Friendly, Casual, Professional, Concise, Motivational
     val emergencyContact: String = "", // Optional: e.g. Mom - 98XXXXXXXX
     val additionalInfo: String = ""
@@ -27,10 +29,8 @@ data class UserPersonalProfile(
             dateOfBirth.isNotBlank() ||
             religion.isNotBlank() ||
             occupation.isNotBlank() ||
-            preferredLanguage.isNotBlank() ||
             preferredTone.isNotBlank() ||
-            emergencyContact.isNotBlank() ||
-            additionalInfo.isNotBlank()
+            emergencyContact.isNotBlank()
 
     fun savedFieldCount(): Int {
         var count = 0
@@ -40,10 +40,8 @@ data class UserPersonalProfile(
         if (dateOfBirth.isNotBlank()) count++
         if (religion.isNotBlank()) count++
         if (occupation.isNotBlank()) count++
-        if (preferredLanguage.isNotBlank()) count++
         if (preferredTone.isNotBlank()) count++
         if (emergencyContact.isNotBlank()) count++
-        if (additionalInfo.isNotBlank()) count++
         return count
     }
 
@@ -61,7 +59,6 @@ data class UserPersonalProfile(
     fun sanitized(): UserPersonalProfile {
         val cleanReligion = RELIGION_OPTIONS.firstOrNull { it.equals(religion.trim(), ignoreCase = true) } ?: ""
         val cleanGender = GENDER_OPTIONS.firstOrNull { it.equals(gender.trim(), ignoreCase = true) } ?: ""
-        val cleanLanguage = LANGUAGE_PREF_OPTIONS.firstOrNull { it.equals(preferredLanguage.trim(), ignoreCase = true) } ?: ""
         val cleanTone = TONE_PREF_OPTIONS.firstOrNull { it.equals(preferredTone.trim(), ignoreCase = true) } ?: ""
         val cleanDob = if (isValidDob(dateOfBirth.trim())) dateOfBirth.trim() else ""
         return UserPersonalProfile(
@@ -71,17 +68,16 @@ data class UserPersonalProfile(
             dateOfBirth = cleanDob,
             religion = cleanReligion,
             occupation = occupation.trim().take(MAX_OCCUPATION_LENGTH),
-            preferredLanguage = cleanLanguage,
+            preferredLanguage = "",
             preferredTone = cleanTone,
             emergencyContact = emergencyContact.trim().take(MAX_EMERGENCY_CONTACT_LENGTH),
-            additionalInfo = DeveloperIdentity.sanitizeCustomInstruction(additionalInfo)
-                .take(MAX_ADDITIONAL_INFO_LENGTH)
+            additionalInfo = ""
         )
     }
 
     /**
-     * Builds a clean, factual prompt context block containing ONLY explicitly saved fields.
-     * Missing fields are omitted so the AI never guesses or infers them.
+     * Builds a clean, factual prompt context block containing ONLY explicitly saved active fields.
+     * Legacy duplicate fields (`preferredLanguage`, `additionalInfo`) are permanently excluded.
      */
     fun toPromptContextLines(today: LocalDate = LocalDate.now()): List<String> {
         val clean = sanitized()
@@ -96,15 +92,13 @@ data class UserPersonalProfile(
         }
         if (clean.religion.isNotBlank()) lines.add("- Optional Religion Preference: ${clean.religion}")
         if (clean.occupation.isNotBlank()) lines.add("- Occupation: ${clean.occupation}")
-        if (clean.preferredLanguage.isNotBlank()) lines.add("- Preferred Language: ${clean.preferredLanguage}")
         if (clean.preferredTone.isNotBlank()) lines.add("- Preferred Communication Tone: ${clean.preferredTone}")
         if (clean.emergencyContact.isNotBlank()) lines.add("- Emergency / Quick Contact: ${clean.emergencyContact}")
-        if (clean.additionalInfo.isNotBlank()) lines.add("- Additional Personal Info: ${clean.additionalInfo}")
         return lines
     }
 
     companion object {
-        const val TOTAL_PROFILE_FIELDS = 10
+        const val TOTAL_PROFILE_FIELDS = 8
         const val MAX_NAME_LENGTH = 80
         const val MAX_NICKNAME_LENGTH = 60
         const val MAX_OCCUPATION_LENGTH = 120

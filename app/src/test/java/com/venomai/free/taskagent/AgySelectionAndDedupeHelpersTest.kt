@@ -18,18 +18,22 @@ class AgySelectionAndDedupeHelpersTest {
     // -----------------------------------------------------------------------
 
     @Test
-    fun supportedEffortsMatchAgyCliHelpExactly() {
+    fun supportedEffortsMatchAgyCliHelpWithoutMaxAndWithXhigh() {
         val ids = AgySelectionAndDedupeHelpers.SUPPORTED_EFFORT_OPTIONS.map { it.id }
-        assertEquals(listOf("none", "low", "medium", "high", "xhigh", "max"), ids)
+        assertEquals(listOf("none", "low", "medium", "high", "xhigh"), ids)
+        assertFalse("max" in ids)
+        val xhighOpt = AgySelectionAndDedupeHelpers.SUPPORTED_EFFORT_OPTIONS.first { it.id == "xhigh" }
+        assertEquals("xhigh", xhighOpt.label)
+        assertEquals("xhigh", xhighOpt.shortLabel)
     }
 
     @Test
-    fun normalizeEffortHandlesInvalidAndCaseVariations() {
+    fun normalizeEffortHandlesInvalidMaxAndCaseVariations() {
         assertEquals("high", AgySelectionAndDedupeHelpers.normalizeEffort(""))
         assertEquals("high", AgySelectionAndDedupeHelpers.normalizeEffort("ultra-turbo"))
+        assertEquals("high", AgySelectionAndDedupeHelpers.normalizeEffort("max"))
         assertEquals("xhigh", AgySelectionAndDedupeHelpers.normalizeEffort("  XHigh "))
         assertEquals("none", AgySelectionAndDedupeHelpers.normalizeEffort("NONE"))
-        assertEquals("max", AgySelectionAndDedupeHelpers.normalizeEffort("max"))
     }
 
     @Test
@@ -50,15 +54,23 @@ class AgySelectionAndDedupeHelpersTest {
     }
 
     @Test
-    fun resolveModelForEffortKeepsModelWhenNoSiblingVariantExists() {
+    fun resolveModelForEffortKeepsModelWhenNoSiblingVariantExistsAndRejectsMax() {
         val models = listOf("gemini-helium-low", "gemini-helium-high")
         val (nextModel, nextEff) = AgySelectionAndDedupeHelpers.resolveModelForEffort(
             currentModel = "gemini-helium-high",
-            targetEffort = "max",
+            targetEffort = "xhigh",
             availableModels = models
         )
         assertEquals("gemini-helium-high", nextModel)
-        assertEquals("max", nextEff)
+        assertEquals("xhigh", nextEff)
+
+        val (maxModel, maxEff) = AgySelectionAndDedupeHelpers.resolveModelForEffort(
+            currentModel = "gemini-helium-low",
+            targetEffort = "max",
+            availableModels = models
+        )
+        assertEquals("gemini-helium-high", maxModel)
+        assertEquals("high", maxEff)
     }
 
     @Test

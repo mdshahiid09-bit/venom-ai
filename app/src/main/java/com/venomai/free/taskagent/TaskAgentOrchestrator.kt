@@ -627,6 +627,17 @@ class TaskAgentOrchestrator(
         scope.launch { configStore.saveSessions(_uiState.value.sessions) }
     }
 
+    fun toggleArchiveSession(sessionId: String) {
+        _uiState.update { st ->
+            st.copy(
+                sessions = st.sessions.map { s ->
+                    if (s.id == sessionId) s.copy(archived = !s.archived, pinned = if (!s.archived) false else s.pinned) else s
+                }
+            )
+        }
+        scope.launch { configStore.saveSessions(_uiState.value.sessions) }
+    }
+
     fun deleteSession(sessionId: String) {
         if (sessionId in _uiState.value.runningSessionIds) {
             stopSession(sessionId)

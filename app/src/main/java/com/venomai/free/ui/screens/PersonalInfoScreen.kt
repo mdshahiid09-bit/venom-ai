@@ -81,10 +81,8 @@ fun PersonalInfoScreen(
     var dob by remember(saved) { mutableStateOf(saved.dateOfBirth) }
     var religion by remember(saved) { mutableStateOf(saved.religion) }
     var occupation by remember(saved) { mutableStateOf(saved.occupation) }
-    var preferredLanguage by remember(saved) { mutableStateOf(saved.preferredLanguage) }
     var preferredTone by remember(saved) { mutableStateOf(saved.preferredTone) }
     var emergencyContact by remember(saved) { mutableStateOf(saved.emergencyContact) }
-    var additionalInfo by remember(saved) { mutableStateOf(saved.additionalInfo) }
     var showClearAllDialog by remember { mutableStateOf(false) }
     var showSignOutDialog by remember { mutableStateOf(false) }
 
@@ -105,10 +103,8 @@ fun PersonalInfoScreen(
         dateOfBirth = dobTrimmed,
         religion = religion,
         occupation = occupation,
-        preferredLanguage = preferredLanguage,
         preferredTone = preferredTone,
-        emergencyContact = emergencyContact,
-        additionalInfo = additionalInfo
+        emergencyContact = emergencyContact
     )
     val hasChanges = draft.sanitized() != saved.sanitized() ||
         (dobTrimmed.isNotEmpty() && dobTrimmed != saved.dateOfBirth)
@@ -197,7 +193,14 @@ fun PersonalInfoScreen(
             )
         }
 
-        // 4. Core Identity Fields
+        // 4. Identity Section
+        Text(
+            text = "IDENTITY",
+            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.9.sp),
+            color = VenomColors.TextMuted,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 4.dp)
+        )
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             ProfileFieldWithClear(
                 label = "Name (Optional)",
@@ -244,51 +247,18 @@ fun PersonalInfoScreen(
             )
         }
 
-        // 5. Preferred Language, AI Tone & Emergency / Quick Contact
+        // 5. Personal Preferences Section (Tone, Gender, Optional Religion)
+        Text(
+            text = "PREFERENCES",
+            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.9.sp),
+            color = VenomColors.TextMuted,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 4.dp)
+        )
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
             borderAccent = VenomColors.CyanAccent.copy(alpha = 0.45f)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Preferred Language (Optional)",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = VenomColors.TextPrimary,
-                    fontWeight = FontWeight.Bold
-                )
-                if (preferredLanguage.isNotBlank()) {
-                    Text(
-                        text = "Clear",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = VenomColors.CrimsonAccent,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable { preferredLanguage = "" }
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                UserPersonalProfile.LANGUAGE_PREF_OPTIONS.forEach { option ->
-                    SelectableProfileChip(
-                        label = option,
-                        selected = preferredLanguage.equals(option, ignoreCase = true),
-                        accentColor = VenomColors.CyanAccent,
-                        onClick = {
-                            preferredLanguage = if (preferredLanguage.equals(option, ignoreCase = true)) "" else option
-                        }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -329,18 +299,6 @@ fun PersonalInfoScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            ProfileFieldWithClear(
-                label = "Emergency / Quick Contact (Optional)",
-                value = emergencyContact,
-                placeholder = "e.g. Mom - 98XXXXXXXX",
-                supportingText = "Saved locally on-device for quick AI recall when needed.",
-                onValueChange = { if (it.length <= UserPersonalProfile.MAX_EMERGENCY_CONTACT_LENGTH) emergencyContact = it },
-                onClear = { emergencyContact = "" }
-            )
-        }
-
-        // 6. Gender & Optional Religion Selectors
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -401,7 +359,7 @@ fun PersonalInfoScreen(
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Optional preference only; does not override your language setting.",
+                text = "Optional preference only; does not override your dedicated Languages setting.",
                 style = MaterialTheme.typography.bodySmall,
                 color = VenomColors.TextMuted
             )
@@ -420,51 +378,22 @@ fun PersonalInfoScreen(
             }
         }
 
-        // 7. Additional Personal Information
+        // 6. Safety Contact Section
+        Text(
+            text = "SAFETY CONTACT",
+            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.9.sp),
+            color = VenomColors.TextMuted,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 4.dp)
+        )
         GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Additional Personal Info (Optional)",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = VenomColors.TextPrimary,
-                    fontWeight = FontWeight.Bold
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "${additionalInfo.length}/${UserPersonalProfile.MAX_ADDITIONAL_INFO_LENGTH}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = VenomColors.TextMuted
-                    )
-                    if (additionalInfo.isNotBlank()) {
-                        Text(
-                            text = "Clear",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = VenomColors.CrimsonAccent,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clickable { additionalInfo = "" }
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
-                value = additionalInfo,
-                onValueChange = { if (it.length <= UserPersonalProfile.MAX_ADDITIONAL_INFO_LENGTH) additionalInfo = it },
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 3,
-                maxLines = 5,
-                placeholder = { Text("Interests, goals, city, or anything helpful for Venom AI...") },
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = VenomColors.CyanAccent,
-                    unfocusedBorderColor = VenomColors.GlassBorderSubtle,
-                    focusedTextColor = VenomColors.TextPrimary,
-                    unfocusedTextColor = VenomColors.TextPrimary
-                )
+            ProfileFieldWithClear(
+                label = "Emergency / Quick Contact (Optional)",
+                value = emergencyContact,
+                placeholder = "e.g. Mom - 98XXXXXXXX",
+                supportingText = "Saved locally on-device for instant recall in Chat & Live Voice.",
+                onValueChange = { if (it.length <= UserPersonalProfile.MAX_EMERGENCY_CONTACT_LENGTH) emergencyContact = it },
+                onClear = { emergencyContact = "" }
             )
         }
 

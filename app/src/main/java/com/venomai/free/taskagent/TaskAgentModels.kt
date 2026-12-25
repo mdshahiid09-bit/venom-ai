@@ -312,6 +312,7 @@ data class AgySessionRecord(
     val id: String = java.util.UUID.randomUUID().toString(),
     val title: String = "New Chat",
     val pinned: Boolean = false,
+    val archived: Boolean = false,
     val workspaceDir: String = "",
     val modelId: String = "",
     val effort: String = "",

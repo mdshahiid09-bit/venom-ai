@@ -234,7 +234,6 @@ fun AgyEffortSwitcherPill(
 }
 
 private fun effortAccentColor(effortId: String): Color = when (effortId.lowercase()) {
-    "max" -> VenomColors.AmberAccent
     "xhigh" -> VenomColors.VioletAccent
     "high" -> VenomColors.CyanAccent
     "medium" -> VenomColors.EmeraldAccent

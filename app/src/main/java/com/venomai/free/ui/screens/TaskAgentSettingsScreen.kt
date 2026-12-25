@@ -711,11 +711,12 @@ private fun AntigravityModelsStudioPage(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            listOf("none", "low", "medium", "high", "xhigh", "max").forEach { eff ->
+            com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.SUPPORTED_EFFORT_OPTIONS.forEach { effOpt ->
                 SelectableChip(
-                    label = eff.uppercase(),
-                    selected = cfg.agyEffort.equals(eff, ignoreCase = true),
-                    onClick = { onUpdateConfig { it.copy(agyEffort = eff) } }
+                    label = effOpt.label,
+                    selected = com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.normalizeEffort(cfg.agyEffort)
+                        .equals(effOpt.id, ignoreCase = true),
+                    onClick = { onUpdateConfig { it.copy(agyEffort = effOpt.id) } }
                 )
             }
         }

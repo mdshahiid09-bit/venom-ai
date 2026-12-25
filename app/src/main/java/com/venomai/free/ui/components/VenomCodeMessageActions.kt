@@ -104,9 +104,10 @@ fun VenomCodeMiniCopyButton(
 }
 
 /**
- * Sleek rounded ModalBottomSheet shown on tap-and-hold (long-press) of both User and AI messages.
- * ZERO triangle shapes, crisp vector icons, large tap targets, and exact 5 real actions:
- * Copy, Regenerate, Edit, Share, Delete (red accent).
+ * Sleek rounded ModalBottomSheet shown on tap-and-hold (long-press) of Tasks tab messages.
+ * - Antigravity CLI response messages (`!isUser`): Copy ONLY (no Edit, no Delete).
+ * - User messages (`isUser`): Copy and Delete ONLY (no Edit).
+ * ZERO triangle shapes, pure SVG vector icons, large tap targets.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -115,10 +116,10 @@ fun VenomCodeMessageActionsSheet(
     isUser: Boolean,
     onDismiss: () -> Unit,
     onCopy: () -> Unit,
-    onRegenerate: () -> Unit,
-    onEdit: () -> Unit,
-    onShare: () -> Unit,
-    onDelete: () -> Unit
+    onRegenerate: () -> Unit = {},
+    onEdit: () -> Unit = {},
+    onShare: () -> Unit = {},
+    onDelete: () -> Unit = {}
 ) {
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
@@ -169,7 +170,7 @@ fun VenomCodeMessageActionsSheet(
                         .background(if (isUser) VenomColors.CyanAccent else VenomColors.VioletAccent)
                 )
                 Text(
-                    text = snippet.ifBlank { if (isUser) "Your message" else "Venom Code reply" },
+                    text = snippet.ifBlank { if (isUser) "Your message" else "Antigravity CLI reply" },
                     style = MaterialTheme.typography.labelMedium,
                     color = VenomColors.TextSecondary,
                     maxLines = 1,
@@ -185,40 +186,20 @@ fun VenomCodeMessageActionsSheet(
                 accent = VenomColors.CyanAccent,
                 onClick = { triggerAction(onCopy) }
             )
-            SheetActionRow(
-                iconRes = R.drawable.ic_refresh,
-                label = "Regenerate",
-                tint = VenomColors.TextPrimary,
-                accent = VenomColors.VioletAccent,
-                onClick = { triggerAction(onRegenerate) }
-            )
-            SheetActionRow(
-                iconRes = R.drawable.ic_document,
-                label = "Edit",
-                tint = VenomColors.TextPrimary,
-                accent = VenomColors.EmeraldAccent,
-                onClick = { triggerAction(onEdit) }
-            )
-            SheetActionRow(
-                iconRes = R.drawable.ic_share,
-                label = "Share",
-                tint = VenomColors.TextPrimary,
-                accent = VenomColors.CyanAccent,
-                onClick = { triggerAction(onShare) }
-            )
 
-            HorizontalDivider(
-                color = VenomColors.GlassBorderSubtle,
-                modifier = Modifier.padding(vertical = 2.dp)
-            )
-
-            SheetActionRow(
-                iconRes = R.drawable.ic_trash,
-                label = "Delete",
-                tint = VenomColors.CrimsonAccent,
-                accent = VenomColors.CrimsonAccent,
-                onClick = { triggerAction(onDelete) }
-            )
+            if (isUser) {
+                HorizontalDivider(
+                    color = VenomColors.GlassBorderSubtle,
+                    modifier = Modifier.padding(vertical = 2.dp)
+                )
+                SheetActionRow(
+                    iconRes = R.drawable.ic_trash,
+                    label = "Delete",
+                    tint = VenomColors.CrimsonAccent,
+                    accent = VenomColors.CrimsonAccent,
+                    onClick = { triggerAction(onDelete) }
+                )
+            }
 
             Spacer(modifier = Modifier.height(8.dp))
         }

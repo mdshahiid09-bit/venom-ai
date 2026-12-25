@@ -19,20 +19,16 @@ data class AgyEffortOption(
 
 object AgySelectionAndDedupeHelpers {
 
-    // Verified verbatim from `agy --help`:
-    //   --effort  Reasoning effort for the current CLI session (none|low|medium|high|xhigh|max)
-    // and scripts/venom_agy_bridge.mjs:
-    //   const validEffort = ["none", "low", "medium", "high", "xhigh", "max"].includes(effort) ? effort : "";
+    // Verified from `agy --help` / `scripts/venom_agy_bridge.mjs` — real CLI effort levels only (`max` removed).
     val SUPPORTED_EFFORT_OPTIONS: List<AgyEffortOption> = listOf(
         AgyEffortOption("none", "None", "Off", "Fastest response, minimal reasoning"),
         AgyEffortOption("low", "Low", "Low", "Light reasoning for quick edits"),
         AgyEffortOption("medium", "Medium", "Med", "Balanced speed and reasoning depth"),
         AgyEffortOption("high", "High", "High", "Thorough reasoning (default)"),
-        AgyEffortOption("xhigh", "Extra High", "XHigh", "Deep multi-step reasoning"),
-        AgyEffortOption("max", "Max", "Max", "Maximum CLI reasoning effort")
+        AgyEffortOption("xhigh", "xhigh", "xhigh", "Deep multi-step reasoning (--effort xhigh)")
     )
 
-    private val EMBEDDED_EFFORT_REGEX = Regex("(?:^|[-_])(none|low|medium|high|xhigh|max)$", RegexOption.IGNORE_CASE)
+    private val EMBEDDED_EFFORT_REGEX = Regex("(?:^|[-_])(none|low|medium|high|xhigh)$", RegexOption.IGNORE_CASE)
     private val SUPPORTED_IDS = SUPPORTED_EFFORT_OPTIONS.map { it.id }.toSet()
 
     fun normalizeEffort(raw: String?): String {
@@ -80,7 +76,7 @@ object AgySelectionAndDedupeHelpers {
         if (cleanCurrent.isBlank() || !modelHasEmbeddedEffort(cleanCurrent)) {
             return cleanCurrent to eff
         }
-        val base = cleanCurrent.replace(Regex("[-_](none|low|medium|high|xhigh|max)$", RegexOption.IGNORE_CASE), "")
+        val base = cleanCurrent.replace(Regex("[-_](none|low|medium|high|xhigh)$", RegexOption.IGNORE_CASE), "")
         val match = availableModels.firstOrNull { candidate ->
             val cleanCand = sanitizeModelId(candidate)
             cleanCand.equals("$base-$eff", ignoreCase = true) ||
