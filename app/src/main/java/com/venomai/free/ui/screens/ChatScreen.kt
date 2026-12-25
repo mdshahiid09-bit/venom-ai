@@ -289,7 +289,7 @@ fun ChatScreen(
                     }
                 } else {
                     Row(
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -300,25 +300,13 @@ fun ChatScreen(
                                 .background(statusDotColor)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        AgyModelSwitcherHeader(
-                            currentModel = activeSessionModel,
-                            availableModels = agyHeaderStatus.models,
-                            onRefreshModels = {
-                                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
-                            },
-                            onSelectModel = { newModel ->
-                                val orch = com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator
-                                val embeddedEff = com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.extractEmbeddedEffort(newModel)
-                                val nextEffort = embeddedEff ?: taskState.config.agyEffort
-                                orch?.updateConfig { cfg ->
-                                    cfg.copy(agyEffort = nextEffort)
-                                        .withSavedModelFor(cfg.primaryProvider, newModel, clearValidationFlag = true)
-                                }
-                                if (taskState.activeSessionId.isNotBlank()) {
-                                    orch?.updateSessionModel(taskState.activeSessionId, newModel, nextEffort)
-                                }
-                                onTaskFeedback("Switched model to ${shortAgyModelName(newModel)}")
-                            }
+                        Text(
+                            text = "Venom Code",
+                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                            color = VenomColors.TextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

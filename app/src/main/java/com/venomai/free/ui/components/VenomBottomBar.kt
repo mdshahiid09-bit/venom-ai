@@ -49,6 +49,8 @@ fun VenomBottomBar(
     connectionState: LiveConnectionState,
     onSelectTab: (MainTab) -> Unit,
     onMicClick: () -> Unit,
+    isLiveCameraEnabled: Boolean = false,
+    onCameraClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isLive = connectionState == LiveConnectionState.CONNECTING ||
@@ -122,10 +124,10 @@ fun VenomBottomBar(
             )
 
             ClayNavTab(
-                iconRes = R.drawable.ic_layers,
-                label = "Modules",
-                selected = activeTab == MainTab.MODULES,
-                onClick = { onSelectTab(MainTab.MODULES) },
+                iconRes = R.drawable.ic_camera,
+                label = "Vision",
+                selected = isLiveCameraEnabled,
+                onClick = onCameraClick,
                 modifier = Modifier.weight(1f)
             )
         }

@@ -3,6 +3,7 @@ package com.venomai.free.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,10 +36,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.venomai.free.data.model.UiDesignTheme
 import com.venomai.free.data.model.VenomSettings
 import com.venomai.free.data.model.VenomUiState
 import com.venomai.free.ui.components.GlassCard
+import com.venomai.free.ui.theme.ThemeContrastAudit
 import com.venomai.free.ui.theme.VenomColors
 
 /**
@@ -111,10 +114,12 @@ fun UiDesignCustomizationScreen(
                     enabled = selectedTheme != savedTheme,
                     modifier = Modifier.weight(1f).height(46.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = VenomColors.VioletAccent,
-                        contentColor = VenomColors.onAccent(VenomColors.VioletAccent)
+                        containerColor = selectedTheme.spec.accentPrimary,
+                        contentColor = ThemeContrastAudit.bestOnColor(selectedTheme.spec.accentPrimary),
+                        disabledContainerColor = VenomColors.GlassFillStrong,
+                        disabledContentColor = VenomColors.TextMuted
                     ),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(selectedTheme.spec.buttonCornerRadiusDp.dp)
                 ) {
                     Text(
                         text = if (selectedTheme != savedTheme) "Apply Design" else "Applied",
@@ -134,7 +139,7 @@ fun UiDesignCustomizationScreen(
                     enabled = savedTheme != UiDesignTheme.DEFAULT || selectedTheme != UiDesignTheme.DEFAULT,
                     modifier = Modifier.height(46.dp),
                     border = BorderStroke(1.dp, VenomColors.GlassBorder),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(selectedTheme.spec.buttonCornerRadiusDp.dp)
                 ) {
                     Text("Reset", color = VenomColors.TextPrimary, fontWeight = FontWeight.SemiBold)
                 }
@@ -158,60 +163,121 @@ fun UiDesignCustomizationScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 rowThemes.forEach { theme ->
+                    val s = theme.spec
                     val locked = !entitlements.isUiDesignAllowed(theme.id)
                     val isApplied = theme == savedTheme
                     val isSelected = theme == selectedTheme
-                    GlassCard(
-                        modifier = Modifier.weight(1f),
-                        borderAccent = when {
-                            isSelected -> theme.spec.accentPrimary
+                    val cardShape = RoundedCornerShape(s.cornerRadiusDp.dp)
+                    val cardBorderColor = when {
+                        isSelected -> s.accentPrimary
+                        isApplied -> VenomColors.EmeraldAccent
+                        else -> s.borderColor
+                    }
+                    val badgeLabel = when {
+                        locked -> "PRO"
+                        isApplied -> "ACTIVE"
+                        s.isDark -> "DARK"
+                        else -> "LIGHT"
+                    }
+                    val badgeBg = when {
+                        locked -> s.accentPrimary.copy(alpha = 0.20f)
+                        isApplied -> VenomColors.EmeraldAccent.copy(alpha = 0.22f)
+                        else -> s.surfaceSoft
+                    }
+                    val badgeFg = ThemeContrastAudit.ensureReadableForeground(
+                        preferred = when {
+                            locked -> s.accentPrimary
                             isApplied -> VenomColors.EmeraldAccent
-                            else -> VenomColors.GlassBorderSubtle
+                            else -> s.textSecondary
                         },
-                        onClick = {
-                            if (locked) {
-                                lockedPrompt = theme
-                            } else {
-                                selectedTheme = theme
+                        background = s.surface,
+                        minRatio = 3.2
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(cardShape)
+                            .background(s.surface.copy(alpha = s.cardSurfaceAlpha))
+                            .border(
+                                width = if (isSelected) (s.borderWidthDp + 0.6f).dp else s.borderWidthDp.dp,
+                                color = cardBorderColor,
+                                shape = cardShape
+                            )
+                            .clickable {
+                                if (locked) {
+                                    lockedPrompt = theme
+                                } else {
+                                    selectedTheme = theme
+                                }
                             }
-                        }
+                            .padding(14.dp)
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = if (locked) "LOCKED • PRO" else if (isApplied) "ACTIVE" else if (theme.spec.isDark) "DARK" else "LIGHT",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = when {
-                                        locked -> VenomColors.AmberAccent
-                                        isApplied -> VenomColors.EmeraldAccent
-                                        else -> VenomColors.TextMuted
-                                    },
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                ThemeSwatchPreview(theme = theme)
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
-                                text = theme.displayName,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = VenomColors.TextPrimary,
+                                text = badgeLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = badgeFg,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(s.buttonCornerRadiusDp.dp))
+                                    .background(badgeBg)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
                             )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = theme.subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = VenomColors.TextSecondary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                            ThemeSwatchPreview(theme = theme)
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = theme.displayName,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontSize = 13.5.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight(s.titleFontWeight)
+                            ),
+                            color = ThemeContrastAudit.ensureReadableForeground(s.textPrimary, s.surface),
+                            maxLines = 2
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = theme.subtitle,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+                            color = ThemeContrastAudit.ensureReadableForeground(s.textSecondary, s.surface, minRatio = 3.0),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        // Mini semantic button-geometry token preview
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(22.dp)
+                                    .clip(RoundedCornerShape(s.buttonCornerRadiusDp.dp))
+                                    .background(s.accentPrimary),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${s.cornerRadiusDp}dp · ${s.borderWidthDp}dp",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                    color = ThemeContrastAudit.bestOnColor(s.accentPrimary),
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(RoundedCornerShape(s.buttonCornerRadiusDp.dp))
+                                    .background(s.accentSecondary)
                             )
                         }
                     }

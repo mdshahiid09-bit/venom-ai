@@ -478,20 +478,30 @@ fun AgyModelSwitcherHeader(
     availableModels: List<String>,
     onSelectModel: (String) -> Unit,
     onRefreshModels: (() -> Unit)? = null,
+    currentEffort: String = "",
+    onSelectEffort: ((resolvedModel: String, resolvedEffort: String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showSheet by remember { mutableStateOf(false) }
+    var showEffortSheet by remember { mutableStateOf(false) }
     val cleanCurrent = remember(currentModel) {
         com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.sanitizeModelId(currentModel)
     }
-    val allModels = remember(cleanCurrent, availableModels) {
-        com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.resolveRealAvailableModels(
-            discoveredModels = availableModels,
-            activeModel = cleanCurrent
+    val activeEffort = remember(cleanCurrent, currentEffort) {
+        com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.effectiveDisplayedEffort(
+            cleanCurrent,
+            currentEffort
         )
     }
-    val grouped = remember(allModels) {
-        com.venomai.free.taskagent.groupAgyModelsByFamily(allModels)
+    val baseModels = remember(cleanCurrent, availableModels, activeEffort) {
+        com.venomai.free.taskagent.AgyModelAndImageHelpers.groupRealModelsByBase(
+            discoveredModels = availableModels,
+            activeModel = cleanCurrent,
+            preferredEffort = activeEffort
+        )
+    }
+    val activeBaseKey = remember(cleanCurrent) {
+        com.venomai.free.taskagent.AgyModelAndImageHelpers.extractBaseModelKey(cleanCurrent)
     }
 
     Row(
@@ -500,7 +510,7 @@ fun AgyModelSwitcherHeader(
             .background(ClayColors.SurfaceSoft)
             .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
             .clickable {
-                if (availableModels.isEmpty()) onRefreshModels?.invoke()
+                onRefreshModels?.invoke()
                 showSheet = true
             }
             .padding(horizontal = 9.dp, vertical = 5.dp),
@@ -554,20 +564,50 @@ fun AgyModelSwitcherHeader(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = "Select Model",
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
-                        color = VenomColors.TextPrimary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = if (allModels.isEmpty()) "No models" else "${allModels.size} available",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = VenomColors.TextMuted
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = "Select Model",
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+                            color = VenomColors.TextPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (baseModels.isEmpty()) "No models" else "${baseModels.size} available",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VenomColors.TextMuted
+                        )
+                    }
+                    // Direct Effort button inside Select Model sheet
+                    if (onSelectEffort != null) {
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(VenomColors.CyanAccent.copy(alpha = 0.14f))
+                                .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.38f), CircleShape)
+                                .clickable { showEffortSheet = true }
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_bolt),
+                                contentDescription = "Reasoning effort",
+                                tint = VenomColors.CyanAccent,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Effort: ${com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.formatEffortShort(activeEffort)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VenomColors.CyanAccent,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                 }
 
-                if (grouped.isEmpty()) {
+                if (baseModels.isEmpty()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -600,97 +640,218 @@ fun AgyModelSwitcherHeader(
                         }
                     }
                 } else {
-                val maxModelListHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.68f).dp
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = maxModelListHeight)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    grouped.forEach { (family, items) ->
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = family.uppercase(),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.9.sp),
-                                color = VenomColors.TextMuted,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(start = 6.dp)
-                            )
-                            Column(
+                    val maxModelListHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.62f).dp
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = maxModelListHeight)
+                            .verticalScroll(rememberScrollState())
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(ClayColors.SurfaceSoft)
+                            .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(20.dp))
+                    ) {
+                        baseModels.forEachIndexed { idx, baseOpt ->
+                            val isCurrent = baseOpt.familyKey.equals(activeBaseKey, ignoreCase = true)
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(ClayColors.SurfaceSoft)
-                                    .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(20.dp))
+                                    .background(if (isCurrent) VenomColors.CyanAccent.copy(alpha = 0.10f) else Color.Transparent)
+                                    .clickable {
+                                        val (chosenId, chosenEff) = com.venomai.free.taskagent.AgyModelAndImageHelpers
+                                            .resolveModelVariantForBase(baseOpt, activeEffort)
+                                        showSheet = false
+                                        onSelectModel(chosenId)
+                                        if (onSelectEffort != null && chosenEff != activeEffort) {
+                                            onSelectEffort(chosenId, chosenEff)
+                                        }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                items.forEachIndexed { idx, choice ->
-                                    val isCurrent = choice.id.equals(cleanCurrent, ignoreCase = true)
-                                    val effortAccent = when (choice.effortLabel) {
-                                        "XHigh" -> VenomColors.VioletAccent
-                                        "High" -> VenomColors.CyanAccent
-                                        "Medium" -> VenomColors.EmeraldAccent
-                                        else -> VenomColors.TextSecondary
-                                    }
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(if (isCurrent) VenomColors.CyanAccent.copy(alpha = 0.10f) else Color.Transparent)
-                                            .clickable {
-                                                showSheet = false
-                                                onSelectModel(choice.id)
-                                            }
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = baseOpt.displayName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = VenomColors.TextPrimary,
+                                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (baseOpt.supportedEfforts.isNotEmpty()) {
                                         Text(
-                                            text = choice.displayName,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = VenomColors.TextPrimary,
-                                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                                            text = "Effort: ${baseOpt.supportedEfforts.joinToString(" · ")}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = VenomColors.TextMuted,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        if (choice.effortLabel.isNotBlank()) {
-                                            Text(
-                                                text = choice.effortLabel,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                color = effortAccent,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .background(effortAccent.copy(alpha = 0.14f))
-                                                    .border(1.dp, effortAccent.copy(alpha = 0.30f), CircleShape)
-                                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                                            )
-                                        }
-                                        if (isCurrent) {
-                                            Icon(
-                                                painter = painterResource(id = R.drawable.ic_check),
-                                                contentDescription = "Selected",
-                                                tint = VenomColors.CyanAccent,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        } else {
-                                            Spacer(modifier = Modifier.size(16.dp))
-                                        }
-                                    }
-                                    if (idx < items.lastIndex) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp)
-                                                .height(1.dp)
-                                                .background(VenomColors.GlassBorderSubtle)
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
+                                if (isCurrent) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_check),
+                                        contentDescription = "Selected",
+                                        tint = VenomColors.CyanAccent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            if (idx < baseModels.lastIndex) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp)
+                                        .height(1.dp)
+                                        .background(VenomColors.GlassBorderSubtle)
+                                )
                             }
                         }
                     }
                 }
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+        }
+    }
+
+    if (showEffortSheet && onSelectEffort != null) {
+        val effSheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val embedded = com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.modelHasEmbeddedEffort(cleanCurrent)
+        androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = { showEffortSheet = false },
+            sheetState = effSheetState,
+            containerColor = ClayColors.SurfaceWhite,
+            contentColor = VenomColors.TextPrimary,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 10.dp, bottom = 6.dp)
+                        .size(width = 38.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(VenomColors.GlassBorderSubtle)
+                )
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 8.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Reasoning Effort",
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+                        color = VenomColors.TextPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "agy --effort",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VenomColors.TextMuted
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(ClayColors.SurfaceSoft)
+                        .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(20.dp))
+                ) {
+                    com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.SUPPORTED_EFFORT_OPTIONS.forEachIndexed { idx, opt ->
+                        val isSelected = activeEffort.equals(opt.id, ignoreCase = true)
+                        val accent = when (opt.id) {
+                            "xhigh" -> VenomColors.VioletAccent
+                            "high" -> VenomColors.CyanAccent
+                            "medium" -> VenomColors.EmeraldAccent
+                            "low" -> VenomColors.TextSecondary
+                            else -> VenomColors.TextMuted
+                        }
+                        val (nextModel, nextEff) = com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.resolveModelForEffort(
+                            currentModel = cleanCurrent,
+                            targetEffort = opt.id,
+                            availableModels = availableModels
+                        )
+                        val switchesSibling = embedded && !nextModel.equals(cleanCurrent, ignoreCase = true)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (isSelected) accent.copy(alpha = 0.10f) else Color.Transparent)
+                                .clickable {
+                                    showEffortSheet = false
+                                    onSelectEffort(nextModel, nextEff)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(accent)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = opt.label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = VenomColors.TextPrimary,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                    )
+                                    if (switchesSibling) {
+                                        Text(
+                                            text = "Model variant",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                            color = VenomColors.CyanAccent,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = opt.description,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VenomColors.TextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (isSelected) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_check),
+                                    contentDescription = "Selected",
+                                    tint = accent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        if (idx < com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.SUPPORTED_EFFORT_OPTIONS.lastIndex) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp)
+                                    .height(1.dp)
+                                    .background(VenomColors.GlassBorderSubtle)
+                            )
+                        }
+                    }
                 }
                 Spacer(modifier = Modifier.height(6.dp))
             }

@@ -22,7 +22,15 @@ data class VenomUiThemeSpec(
     val textPrimary: Color,
     val textSecondary: Color,
     val borderColor: Color,
-    val cornerRadiusDp: Int
+    val cornerRadiusDp: Int,
+    // Real Design System geometry, finish, elevation & typography tokens
+    val borderWidthDp: Float = 1.0f,
+    val elevationDp: Float = 6.0f,
+    val cardSurfaceAlpha: Float = 1.0f,
+    val buttonCornerRadiusDp: Int = cornerRadiusDp,
+    val titleFontWeight: Int = 700,
+    val iconTint: Color = textPrimary,
+    val outlineVariant: Color = borderColor.copy(alpha = 0.55f)
 )
 
 enum class UiDesignTheme(
@@ -52,7 +60,8 @@ enum class UiDesignTheme(
             textPrimary = Color(0xFF2B3350),
             textSecondary = Color(0xFF5D6A8A),
             borderColor = Color(0x665B7CFA),
-            cornerRadiusDp = 28
+            cornerRadiusDp = 28,
+            borderWidthDp = 1.0f, elevationDp = 8.0f, cardSurfaceAlpha = 1.0f, buttonCornerRadiusDp = 28, titleFontWeight = 700
         )
     ),
     CLAYMORPHISM_PRO(
@@ -75,7 +84,8 @@ enum class UiDesignTheme(
             textPrimary = Color(0xFF1A2238),
             textSecondary = Color(0xFF4A5878),
             borderColor = Color(0x773B5BDB),
-            cornerRadiusDp = 30
+            cornerRadiusDp = 30,
+            borderWidthDp = 1.0f, elevationDp = 12.0f, cardSurfaceAlpha = 1.0f, buttonCornerRadiusDp = 30, titleFontWeight = 700
         )
     ),
     LIQUID_GLASS(
@@ -98,7 +108,8 @@ enum class UiDesignTheme(
             textPrimary = Color(0xFFF0F9FF),
             textSecondary = Color(0xFFBAE6FD),
             borderColor = Color(0x8838BDF8),
-            cornerRadiusDp = 24
+            cornerRadiusDp = 24,
+            borderWidthDp = 1.0f, elevationDp = 4.0f, cardSurfaceAlpha = 0.80f, buttonCornerRadiusDp = 24, titleFontWeight = 600
         )
     ),
     CYBERPUNK_HUD(
@@ -121,7 +132,8 @@ enum class UiDesignTheme(
             textPrimary = Color(0xFFFEFCE8),
             textSecondary = Color(0xFFF9A8D4),
             borderColor = Color(0x99FACC15),
-            cornerRadiusDp = 12
+            cornerRadiusDp = 12,
+            borderWidthDp = 1.6f, elevationDp = 3.0f, cardSurfaceAlpha = 0.95f, buttonCornerRadiusDp = 6, titleFontWeight = 800
         )
     ),
     MINIMALIST_OBSIDIAN(
@@ -144,7 +156,8 @@ enum class UiDesignTheme(
             textPrimary = Color(0xFFFAFAFA),
             textSecondary = Color(0xFFA1A1AA),
             borderColor = Color(0x5552525B),
-            cornerRadiusDp = 18
+            cornerRadiusDp = 18,
+            borderWidthDp = 0.8f, elevationDp = 2.0f, cardSurfaceAlpha = 0.98f, buttonCornerRadiusDp = 12, titleFontWeight = 600
         )
     ),
     ROYAL_GOLD(
@@ -167,7 +180,8 @@ enum class UiDesignTheme(
             textPrimary = Color(0xFFFFFBEB),
             textSecondary = Color(0xFFFCD34D),
             borderColor = Color(0x88F59E0B),
-            cornerRadiusDp = 22
+            cornerRadiusDp = 22,
+            borderWidthDp = 1.2f, elevationDp = 8.0f, cardSurfaceAlpha = 0.96f, buttonCornerRadiusDp = 18, titleFontWeight = 700
         )
     ),
     NEO_BRUTALIST(
@@ -190,7 +204,8 @@ enum class UiDesignTheme(
             textPrimary = Color(0xFF111827),
             textSecondary = Color(0xFF374151),
             borderColor = Color(0xCC111827),
-            cornerRadiusDp = 10
+            cornerRadiusDp = 10,
+            borderWidthDp = 2.4f, elevationDp = 0.0f, cardSurfaceAlpha = 1.0f, buttonCornerRadiusDp = 6, titleFontWeight = 800
         )
     ),
     SYNTHWAVE_RETRO(
@@ -213,7 +228,8 @@ enum class UiDesignTheme(
             textPrimary = Color(0xFFFDF2F8),
             textSecondary = Color(0xFFFBCFE8),
             borderColor = Color(0x88F472B6),
-            cornerRadiusDp = 20
+            cornerRadiusDp = 20,
+            borderWidthDp = 1.4f, elevationDp = 7.0f, cardSurfaceAlpha = 0.92f, buttonCornerRadiusDp = 14, titleFontWeight = 700
         )
     ),
     BIO_ORGANIC_ZEN(
@@ -236,7 +252,8 @@ enum class UiDesignTheme(
             textPrimary = Color(0xFF064E3B),
             textSecondary = Color(0xFF047857),
             borderColor = Color(0x66059669),
-            cornerRadiusDp = 26
+            cornerRadiusDp = 26,
+            borderWidthDp = 1.0f, elevationDp = 6.0f, cardSurfaceAlpha = 0.97f, buttonCornerRadiusDp = 26, titleFontWeight = 600
         )
     ),
     HOLO_MATRIX(
@@ -259,7 +276,8 @@ enum class UiDesignTheme(
             textPrimary = Color(0xFFECFDF5),
             textSecondary = Color(0xFF86EFAC),
             borderColor = Color(0x8822C55E),
-            cornerRadiusDp = 14
+            cornerRadiusDp = 14,
+            borderWidthDp = 1.4f, elevationDp = 3.0f, cardSurfaceAlpha = 0.94f, buttonCornerRadiusDp = 8, titleFontWeight = 700
         )
     ),
     ARCTIC_FROST(
@@ -282,7 +300,8 @@ enum class UiDesignTheme(
             textPrimary = Color(0xFF0C4A6E),
             textSecondary = Color(0xFF0369A1),
             borderColor = Color(0x660284C7),
-            cornerRadiusDp = 24
+            cornerRadiusDp = 24,
+            borderWidthDp = 1.0f, elevationDp = 5.0f, cardSurfaceAlpha = 0.88f, buttonCornerRadiusDp = 20, titleFontWeight = 600
         )
     ),
     CRIMSON_STEALTH(
@@ -305,7 +324,8 @@ enum class UiDesignTheme(
             textPrimary = Color(0xFFFFF1F2),
             textSecondary = Color(0xFFFDA4AF),
             borderColor = Color(0x88F43F5E),
-            cornerRadiusDp = 16
+            cornerRadiusDp = 16,
+            borderWidthDp = 1.3f, elevationDp = 4.0f, cardSurfaceAlpha = 0.96f, buttonCornerRadiusDp = 10, titleFontWeight = 700
         )
     ),
     SOLARIZED_PAPER(
@@ -328,7 +348,8 @@ enum class UiDesignTheme(
             textPrimary = Color(0xFF073642),
             textSecondary = Color(0xFF586E75),
             borderColor = Color(0x66268BD2),
-            cornerRadiusDp = 20
+            cornerRadiusDp = 20,
+            borderWidthDp = 1.0f, elevationDp = 3.0f, cardSurfaceAlpha = 1.0f, buttonCornerRadiusDp = 14, titleFontWeight = 600
         )
     );
 

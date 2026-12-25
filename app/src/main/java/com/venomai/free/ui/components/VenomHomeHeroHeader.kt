@@ -74,16 +74,15 @@ fun VenomHomeHeroHeader(
     val view = LocalView.current
     val isDark = VenomColors.isDarkMode
 
-    val cardBg = if (isDark) Color(0xE6111827) else ClayColors.SurfaceWhite
-    val cardBorder = if (isDark) Color(0x3338BDF8) else Color(0xFFE2E8F0)
-    val titleColor = if (isDark) Color(0xFFF8FAFC) else ClayColors.TextDark
-    val accentBlue = if (isDark) Color(0xFF38BDF8) else Color(0xFF1E40AF)
-    val iconBtnBg = if (isDark) Color(0xFF1E293B) else ClayColors.SurfaceWhite
-    val iconTint = if (isDark) Color(0xFFE2E8F0) else ClayColors.TextDark
-    val skyBtnBg = if (isDark) Color(0x332563EB) else Color(0xFFDBEAFE)
-    val skyBtnTint = if (isDark) Color(0xFF38BDF8) else Color(0xFF1D4ED8)
-    val trackBg = if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0)
-    val amberFg = if (isDark) Color(0xFFFBBF24) else Color(0xFF92400E)
+    // Neutral frosted-glass surface + subtle thin hairline border matching the Home waveform pill
+    val cardBg = if (isDark) VenomColors.MidnightSurface.copy(alpha = 0.84f) else ClayColors.SurfaceWhite.copy(alpha = 0.94f)
+    val cardBorder = if (isDark) Color(0x22FFFFFF) else Color(0x1C0F172A)
+    val titleColor = VenomColors.TextPrimary
+    val accentBlue = VenomColors.TextSecondary
+    val iconBtnBg = cardBg
+    val iconTint = VenomColors.TextPrimary
+    val trackBg = if (isDark) Color(0x26FFFFFF) else Color(0x1A0F172A)
+    val amberFg = VenomColors.AmberAccent
     val pinkFg = if (isDark) Color(0xFFF472B6) else Color(0xFFBE185D)
 
     val shownLiveModel = VenomPresets.shortModelDisplayName(
@@ -142,24 +141,12 @@ fun VenomHomeHeroHeader(
             BentoCircleIcon(
                 iconRes = R.drawable.ic_shortcuts_grid,
                 contentDescription = "Shortcuts",
-                bg = skyBtnBg,
-                tint = skyBtnTint,
-                border = if (isDark) Color(0x4438BDF8) else Color(0xFFBFDBFE),
+                bg = iconBtnBg,
+                tint = iconTint,
+                border = cardBorder,
                 onClick = {
                     VenomHaptics.perform(view, HapticStyle.CLICK)
                     onOpenShortcuts()
-                }
-            )
-
-            BentoCircleIcon(
-                iconRes = R.drawable.ic_spark,
-                contentDescription = if (uiState.isLiveCameraEnabled) "Turn Off Live Camera" else "Turn On Live Camera",
-                bg = iconBtnBg,
-                tint = if (uiState.isLiveCameraEnabled) Color(0xFF10B981) else iconTint,
-                border = if (uiState.isLiveCameraEnabled) Color(0x6610B981) else cardBorder,
-                onClick = {
-                    VenomHaptics.perform(view, HapticStyle.TOGGLE)
-                    onToggleCamera()
                 }
             )
 
@@ -311,7 +298,7 @@ fun VenomHomeHeroHeader(
                             .clip(CircleShape)
                             .background(
                                 Brush.horizontalGradient(
-                                    listOf(Color(0xFF2563EB), Color(0xFF38BDF8))
+                                    listOf(VenomColors.VioletAccent, VenomColors.CyanAccent)
                                 )
                             )
                     )

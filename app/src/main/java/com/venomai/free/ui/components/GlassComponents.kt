@@ -65,18 +65,41 @@ fun GlassCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val cardColor = if (fillColor.alpha < 0.85f) ClayColors.SurfaceWhite else fillColor
+    val activeTheme = VenomColors.activeDesignTheme
+    val spec = activeTheme.spec
+    val isCustom = activeTheme != com.venomai.free.data.model.UiDesignTheme.DEFAULT
+    val cardColor = when {
+        isCustom -> (if (fillColor.alpha < 0.85f) spec.surface else fillColor).copy(alpha = spec.cardSurfaceAlpha)
+        fillColor.alpha < 0.85f -> ClayColors.SurfaceWhite
+        else -> fillColor
+    }
+    val cornerDp = if (isCustom) spec.cornerRadiusDp.dp else 28.dp
+    val depthDp = if (isCustom) spec.elevationDp.dp else 8.dp
     val view = LocalView.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
 
     Column(
         modifier = modifier
-            .claySurface(
-                color = cardColor,
-                cornerRadius = 28.dp,
-                depth = 8.dp,
-                isPressed = onClick != null && pressed
+            .then(
+                if (isCustom && spec.elevationDp <= 2.5f) {
+                    Modifier
+                        .clip(RoundedCornerShape(cornerDp))
+                        .background(cardColor)
+                        .border(spec.borderWidthDp.dp, borderAccent, RoundedCornerShape(cornerDp))
+                } else {
+                    Modifier
+                        .claySurface(
+                            color = cardColor,
+                            cornerRadius = cornerDp,
+                            depth = depthDp.coerceAtLeast(1.dp),
+                            isPressed = onClick != null && pressed
+                        )
+                        .then(
+                            if (isCustom) Modifier.border(spec.borderWidthDp.dp, borderAccent.copy(alpha = 0.7f), RoundedCornerShape(cornerDp))
+                            else Modifier
+                        )
+                }
             )
             .let {
                 if (onClick != null) {

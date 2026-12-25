@@ -1375,6 +1375,7 @@ fun AgyDrawerOverlay(
                     }
 
                     // Pinned Gemini-style bottom bar with proper navigationBarsPadding()
+                    // Settings gear (left) -> opens Settings; + New pill (right) -> creates & switches to fresh session
                     HorizontalDivider(color = VenomColors.GlassBorderSubtle)
                     Row(
                         modifier = Modifier
@@ -1383,38 +1384,21 @@ fun AgyDrawerOverlay(
                             .navigationBarsPadding()
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        // Profile avatar -> real Account Profile details sheet (NO fake placeholder)
-                        Box(
+                        // Settings gear button -> opens real Settings (Profile lives inside Settings)
+                        Row(
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
-                                .clickable { showProfileSheet = true },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AgyProfileAvatar(
-                                pictureUrl = profile.pictureUrl,
-                                displayName = profile.bestDisplayName,
-                                email = profile.email,
-                                authenticated = authed,
-                                size = 38.dp
-                            )
-                        }
-
-                        // Settings gear icon -> real Settings screen (Appearance, Permissions, Rules, Usage)
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
                                 .clip(CircleShape)
                                 .background(VenomColors.GlassFillStrong)
                                 .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
                                 .clickable {
-                                    onOpenSafetySettings()
                                     onDismiss()
-                                },
-                            contentAlignment = Alignment.Center
+                                    onOpenSafetySettings()
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_settings),
@@ -1422,20 +1406,28 @@ fun AgyDrawerOverlay(
                                 tint = VenomColors.TextPrimary,
                                 modifier = Modifier.size(18.dp)
                             )
+                            Text(
+                                text = "Settings",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = VenomColors.TextPrimary,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1
+                            )
                         }
 
-                        Spacer(modifier = Modifier.weight(1f))
-
-                        // Right primary pill: "+ New"
+                        // Right primary pill: "+ New" -> creates fresh session, switches to it, closes Drawer
                         Row(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(VenomColors.CyanAccent)
                                 .clickable {
+                                    onHistorySearchChange("")
+                                    showSearchBar = false
+                                    showArchivedOnly = false
                                     onNewTask()
                                     onDismiss()
                                 }
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .padding(horizontal = 18.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {

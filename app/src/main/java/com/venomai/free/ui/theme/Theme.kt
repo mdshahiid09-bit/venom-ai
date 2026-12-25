@@ -100,13 +100,11 @@ object VenomColors {
     }
 
     /**
-     * WCAG luminance-aware foreground ink color for any filled accent button/chip.
-     * Guarantees crisp text readability on every UI Design Theme (Gold, Cyan, Emerald, Violet, Clay).
+     * WCAG 2.1 contrast-aware foreground ink color for any filled accent button/chip.
+     * Guarantees crisp readability on every Light & Dark UI Design Theme.
      */
-    fun onAccent(bg: Color = VioletAccent): Color {
-        val luminance = 0.2126f * bg.red + 0.7152f * bg.green + 0.0722f * bg.blue
-        return if (luminance > 0.50f) Color(0xFF0A0F1E) else Color.White
-    }
+    fun onAccent(bg: Color = VioletAccent): Color =
+        ThemeContrastAudit.bestOnColor(bg)
 }
 
 object VenomDimens {
@@ -211,31 +209,35 @@ fun VenomAiTheme(
     val colorScheme = when {
         designTheme != UiDesignTheme.DEFAULT && designTheme.spec.isDark -> darkColorScheme(
             primary = designTheme.spec.accentPrimary,
-            onPrimary = VenomColors.onAccent(designTheme.spec.accentPrimary),
+            onPrimary = ThemeContrastAudit.bestOnColor(designTheme.spec.accentPrimary),
             secondary = designTheme.spec.accentSecondary,
-            onSecondary = VenomColors.onAccent(designTheme.spec.accentSecondary),
+            onSecondary = ThemeContrastAudit.bestOnColor(designTheme.spec.accentSecondary),
             tertiary = Color(0xFF34D399),
             background = designTheme.spec.bgTop,
-            onBackground = designTheme.spec.textPrimary,
+            onBackground = ThemeContrastAudit.ensureReadableForeground(designTheme.spec.textPrimary, designTheme.spec.bgTop),
             surface = designTheme.spec.surface,
-            onSurface = designTheme.spec.textPrimary,
+            onSurface = ThemeContrastAudit.ensureReadableForeground(designTheme.spec.textPrimary, designTheme.spec.surface),
             surfaceVariant = designTheme.spec.surfaceSoft,
-            onSurfaceVariant = designTheme.spec.textSecondary,
+            onSurfaceVariant = ThemeContrastAudit.ensureReadableForeground(designTheme.spec.textSecondary, designTheme.spec.surfaceSoft, minRatio = 3.0),
+            outline = designTheme.spec.borderColor,
+            outlineVariant = designTheme.spec.outlineVariant,
             error = Color(0xFFFB7185),
             onError = Color(0xFF0A0F1E)
         )
         designTheme != UiDesignTheme.DEFAULT -> lightColorScheme(
             primary = designTheme.spec.accentPrimary,
-            onPrimary = VenomColors.onAccent(designTheme.spec.accentPrimary),
+            onPrimary = ThemeContrastAudit.bestOnColor(designTheme.spec.accentPrimary),
             secondary = designTheme.spec.accentSecondary,
-            onSecondary = VenomColors.onAccent(designTheme.spec.accentSecondary),
+            onSecondary = ThemeContrastAudit.bestOnColor(designTheme.spec.accentSecondary),
             tertiary = Color(0xFF10B981),
             background = designTheme.spec.bgTop,
-            onBackground = designTheme.spec.textPrimary,
+            onBackground = ThemeContrastAudit.ensureReadableForeground(designTheme.spec.textPrimary, designTheme.spec.bgTop),
             surface = designTheme.spec.surface,
-            onSurface = designTheme.spec.textPrimary,
+            onSurface = ThemeContrastAudit.ensureReadableForeground(designTheme.spec.textPrimary, designTheme.spec.surface),
             surfaceVariant = designTheme.spec.surfaceSoft,
-            onSurfaceVariant = designTheme.spec.textSecondary,
+            onSurfaceVariant = ThemeContrastAudit.ensureReadableForeground(designTheme.spec.textSecondary, designTheme.spec.surfaceSoft, minRatio = 3.0),
+            outline = designTheme.spec.borderColor,
+            outlineVariant = designTheme.spec.outlineVariant,
             error = Color(0xFFE11D48),
             onError = Color.White
         )

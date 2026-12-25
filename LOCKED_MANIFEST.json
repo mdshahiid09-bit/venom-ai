@@ -359,9 +359,9 @@
           "lines": 36
         },
         "app/src/main/java/com/venomai/free/ui/components/VenomBottomBar.kt": {
-          "sha256": "aeb7ee61ba4d005f196e3d0e34c3dff6a7955b7affe60ab7799ab31dc269bc0d",
-          "bytes": 8920,
-          "lines": 243
+          "sha256": "11548f2ee55e069f2226db537e555fab028eb1dfe10783c98dd26e9524f8c59e",
+          "bytes": 8969,
+          "lines": 245
         },
         "app/src/main/java/com/venomai/free/ui/components/VenomOrb.kt": {
           "sha256": "a2479a175da8a03d6b9c64ab7b33b9cec56b0c991f6dcad1c74f44f96c71cf14",

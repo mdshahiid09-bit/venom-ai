@@ -1610,6 +1610,8 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                             connectionState = uiState.connectionState,
                             onSelectTab = { VenomHaptics.perform(rootView, HapticStyle.TICK); viewModel.selectTab(it) },
                             onMicClick = { VenomHaptics.perform(rootView, if (uiState.connectionState == LiveConnectionState.IDLE) HapticStyle.CONFIRM else HapticStyle.CLICK); requestMicAndToggle() },
+                            isLiveCameraEnabled = uiState.isLiveCameraEnabled,
+                            onCameraClick = { VenomHaptics.perform(rootView, HapticStyle.TOGGLE); requestCameraAndToggle() },
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
 

@@ -1978,18 +1978,22 @@ private fun TasksTabMessagesSection(
                     }
                 }
 
-                if (taskState.isRunning && !lastIsTimeline) {
-                    item(key = "task_running_step") {
-                        val isImageRun = taskState.inputMode == TaskInputMode.GENERATE_IMAGE ||
-                            (taskState.activeStepLabel?.contains("image", ignoreCase = true) == true) ||
-                            (taskState.liveWorkSteps.any { it.title.contains("image-generator", true) || it.title.contains("generate_image", true) })
-                        if (isImageRun) {
+                if (taskState.isRunning) {
+                    val isImageRun = com.venomai.free.taskagent.AgyModelAndImageHelpers.isImageGenerationRunning(
+                        inputMode = taskState.inputMode,
+                        activeStepLabel = taskState.activeStepLabel,
+                        liveWorkSteps = taskState.liveWorkSteps
+                    )
+                    if (isImageRun) {
+                        item(key = "task_running_image_card") {
                             ImageGeneratingDotGrid(
                                 stageText = taskState.liveWorkSteps.lastOrNull()?.title ?: taskState.activeStepLabel,
-                                realPercent = null,
+                                startedAtMs = taskState.runningSessionStartMs[taskState.activeSessionId],
                                 aspectRatio = 1f
                             )
-                        } else {
+                        }
+                    } else if (!lastIsTimeline) {
+                        item(key = "task_running_step") {
                             AgyDynamicMorphPill(
                                 isRunning = true,
                                 liveLabel = taskState.activeStepLabel ?: taskState.liveWorkSteps.lastOrNull()?.title,
@@ -2571,6 +2575,7 @@ private fun TasksTabComposerSection(
                 AgyModelSwitcherHeader(
                     currentModel = activeComposerModel,
                     availableModels = taskState.agyBridgeStatus.models,
+                    currentEffort = activeComposerEffort,
                     onRefreshModels = {
                         com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.refreshAgyBridgeStatus()
                     },
@@ -2586,6 +2591,28 @@ private fun TasksTabComposerSection(
                             orch?.updateSessionModel(taskState.activeSessionId, newModel, nextEffort)
                         }
                         onFeedback("Model: ${shortAgyModelName(newModel)}")
+                    },
+                    onSelectEffort = { resolvedModel, resolvedEffort ->
+                        val orch = com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator
+                        val modelChanged = resolvedModel.isNotBlank() &&
+                            !resolvedModel.equals(
+                                com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.sanitizeModelId(activeComposerModel),
+                                ignoreCase = true
+                            )
+                        orch?.updateConfig { cfg ->
+                            val withEff = cfg.copy(agyEffort = resolvedEffort)
+                            if (modelChanged) withEff.withSavedModelFor(cfg.primaryProvider, resolvedModel, clearValidationFlag = true)
+                            else withEff
+                        }
+                        if (taskState.activeSessionId.isNotBlank()) {
+                            orch?.updateSessionModel(
+                                taskState.activeSessionId,
+                                if (modelChanged) resolvedModel else activeComposerModel,
+                                resolvedEffort
+                            )
+                        }
+                        val label = com.venomai.free.taskagent.AgySelectionAndDedupeHelpers.formatEffortLabel(resolvedEffort)
+                        onFeedback(if (modelChanged) "Model: ${shortAgyModelName(resolvedModel)}" else "Effort: $label")
                     }
                 )
                 com.venomai.free.taskagent.AgyEffortSwitcherPill(
