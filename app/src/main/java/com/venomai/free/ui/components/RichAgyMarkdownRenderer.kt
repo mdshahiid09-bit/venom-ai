@@ -25,6 +25,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -389,11 +393,24 @@ fun buildRichInlineAnnotatedString(
     if (cursor < text.length) append(text.substring(cursor))
 }
 
-private fun highlightCodeBlock(code: String, keywordColor: Color, stringColor: Color, commentColor: Color, defaultColor: Color): AnnotatedString {
+private fun highlightCodeBlock(
+    code: String,
+    keywordColor: Color,
+    stringColor: Color,
+    commentColor: Color,
+    defaultColor: Color,
+    numberColor: Color,
+    typeColor: Color
+): AnnotatedString {
     return buildAnnotatedString {
         val keywords = setOf(
-            "fun", "val", "var", "class", "object", "interface", "return", "if", "else", "when", "for", "while",
-            "const", "let", "function", "async", "await", "import", "export", "from", "def", "true", "false", "null", "try", "catch"
+            "fun", "val", "var", "class", "object", "interface", "enum", "sealed", "data", "override",
+            "private", "public", "internal", "protected", "suspend", "inline", "companion",
+            "return", "if", "else", "when", "for", "while", "do", "break", "continue", "in", "is", "as",
+            "const", "let", "function", "async", "await", "export", "import", "from", "default",
+            "def", "elif", "lambda", "with", "yield", "pass", "raise", "except", "finally",
+            "true", "false", "null", "None", "True", "False", "try", "catch", "throw", "new",
+            "select", "where", "insert", "update", "delete", "create", "table", "package", "echo", "fi", "done"
         )
         code.split('\n').forEachIndexed { lineIdx, line ->
             if (lineIdx > 0) append('\n')
@@ -401,7 +418,7 @@ private fun highlightCodeBlock(code: String, keywordColor: Color, stringColor: C
             if (trim.startsWith("//") || trim.startsWith("#") || trim.startsWith("--")) {
                 withStyle(SpanStyle(color = commentColor, fontStyle = FontStyle.Italic)) { append(line) }
             } else {
-                val tokenRegex = Regex("(\"[^\"]*\"|'[^']*'|\\b[A-Za-z_][A-Za-z0-9_]*\\b)")
+                val tokenRegex = Regex("(\"[^\"]*\"|'[^']*'|@[A-Za-z_][A-Za-z0-9_]*|\\b\\d+(?:\\.\\d+)?\\b|\\b[A-Za-z_][A-Za-z0-9_]*\\b)")
                 var cursor = 0
                 tokenRegex.findAll(line).forEach { m ->
                     if (m.range.first > cursor) append(line.substring(cursor, m.range.first))
@@ -409,8 +426,14 @@ private fun highlightCodeBlock(code: String, keywordColor: Color, stringColor: C
                     when {
                         tok.startsWith("\"") || tok.startsWith("'") ->
                             withStyle(SpanStyle(color = stringColor)) { append(tok) }
+                        tok.startsWith("@") ->
+                            withStyle(SpanStyle(color = numberColor, fontWeight = FontWeight.Medium)) { append(tok) }
                         tok in keywords ->
                             withStyle(SpanStyle(color = keywordColor, fontWeight = FontWeight.SemiBold)) { append(tok) }
+                        tok[0].isDigit() ->
+                            withStyle(SpanStyle(color = numberColor)) { append(tok) }
+                        tok[0].isUpperCase() && tok.length > 1 ->
+                            withStyle(SpanStyle(color = typeColor)) { append(tok) }
                         else ->
                             withStyle(SpanStyle(color = defaultColor)) { append(tok) }
                     }
@@ -687,16 +710,23 @@ fun RichAgyMarkdownRenderer(
 
                 is RichMdBlock.Code -> {
                     val isDiff = block.language.equals("diff", true) || block.content.contains("diff --git")
-                    val highlighted = remember(block.content, isDiff) {
+                    val kwColor = VenomColors.VioletAccent
+                    val strColor = VenomColors.EmeraldAccent
+                    val cmtColor = VenomColors.TextMuted
+                    val defColor = VenomColors.TextPrimary
+                    val numColor = VenomColors.AmberAccent
+                    val typColor = VenomColors.CyanAccent
+                    val delColor = VenomColors.CrimsonAccent
+                    val highlighted = remember(block.content, isDiff, kwColor, strColor, cmtColor, defColor, numColor, typColor, delColor) {
                         if (isDiff) {
                             buildAnnotatedString {
                                 block.content.split('\n').forEachIndexed { li, l ->
                                     if (li > 0) append('\n')
                                     val c = when {
-                                        l.startsWith("+") && !l.startsWith("+++") -> VenomColors.EmeraldAccent
-                                        l.startsWith("-") && !l.startsWith("---") -> VenomColors.CrimsonAccent
-                                        l.startsWith("@@") -> VenomColors.CyanAccent
-                                        else -> VenomColors.TextPrimary
+                                        l.startsWith("+") && !l.startsWith("+++") -> strColor
+                                        l.startsWith("-") && !l.startsWith("---") -> delColor
+                                        l.startsWith("@@") -> typColor
+                                        else -> defColor
                                     }
                                     withStyle(SpanStyle(color = c)) { append(l) }
                                 }
@@ -704,10 +734,12 @@ fun RichAgyMarkdownRenderer(
                         } else {
                             highlightCodeBlock(
                                 code = block.content,
-                                keywordColor = VenomColors.VioletAccent,
-                                stringColor = VenomColors.EmeraldAccent,
-                                commentColor = VenomColors.TextMuted,
-                                defaultColor = VenomColors.TextPrimary
+                                keywordColor = kwColor,
+                                stringColor = strColor,
+                                commentColor = cmtColor,
+                                defaultColor = defColor,
+                                numberColor = numColor,
+                                typeColor = typColor
                             )
                         }
                     }
@@ -736,13 +768,21 @@ fun RichAgyMarkdownRenderer(
                                     .padding(horizontal = 9.dp, vertical = 3.dp)
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                var copiedCode by remember(block.content) { mutableStateOf(false) }
+                                LaunchedEffect(copiedCode) {
+                                    if (copiedCode) {
+                                        kotlinx.coroutines.delay(1800L)
+                                        copiedCode = false
+                                    }
+                                }
                                 Text(
-                                    text = "Copy",
+                                    text = if (copiedCode) "Copied ✓" else "Copy",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = VenomColors.TextSecondary,
+                                    color = if (copiedCode) VenomColors.EmeraldAccent else VenomColors.TextSecondary,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.clickable {
                                         clipboard.setText(AnnotatedString(block.content))
+                                        copiedCode = true
                                         onFeedback("Code copied.")
                                     }
                                 )

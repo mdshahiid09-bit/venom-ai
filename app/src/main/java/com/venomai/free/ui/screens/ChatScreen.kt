@@ -117,6 +117,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
     uiState: VenomUiState,
@@ -375,23 +376,36 @@ fun ChatScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(VenomColors.GlassFill)
-                            .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
-                            .clickable {
-                                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.createNewSession()
-                            },
-                        contentAlignment = Alignment.Center
+                    androidx.compose.material3.TooltipBox(
+                        positionProvider = androidx.compose.material3.TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                        tooltip = {
+                            androidx.compose.material3.PlainTooltip(
+                                containerColor = VenomColors.MidnightSurface,
+                                contentColor = VenomColors.TextPrimary
+                            ) {
+                                Text("New Chat")
+                            }
+                        },
+                        state = androidx.compose.material3.rememberTooltipState()
                     ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_add),
-                            contentDescription = "New Task",
-                            tint = VenomColors.TextPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(VenomColors.GlassFill)
+                                .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
+                                .clickable {
+                                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.createNewSession()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_add),
+                                contentDescription = "New Chat",
+                                tint = VenomColors.TextPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                     Box(
                         modifier = Modifier
@@ -545,7 +559,7 @@ fun ChatScreen(
                             Brush.horizontalGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    Color(0xCC60A5FA),
+                                    VenomColors.CyanAccent.copy(alpha = 0.85f),
                                     Color.Transparent
                                 )
                             )

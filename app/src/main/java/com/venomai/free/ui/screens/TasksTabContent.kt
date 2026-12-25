@@ -259,6 +259,9 @@ private class TasksTabUiHolder(
     var cliUpdateRolledBack by mutableStateOf(false)
     var hasMirroredAuthHint by mutableStateOf(false)
     var authCheckBootDone by mutableStateOf(false)
+    var editTargetMessage by mutableStateOf<TaskChatMessage?>(null)
+    var editMessageDraft by mutableStateOf("")
+    var deleteTargetMessage by mutableStateOf<TaskChatMessage?>(null)
 
     fun appendTerminalOutput(block: String) {
         logRingBuffer.appendBlock(block)
@@ -394,7 +397,7 @@ fun TasksTabBody(
         onFeedback = onFeedback
     )
 
-    TasksFilePickerHost(ui = ui) { onPickPhoto, onPickFile, onRequestCamera ->
+    TasksFilePickerHost(ui = ui) { onPickGallery, onPickImageDoc, onPickPdf, onPickCode, onPickFile, onRequestCamera ->
         Box(modifier = modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
                 if (showLinuxSetupGate) {
@@ -423,7 +426,10 @@ fun TasksTabBody(
                         onConfirmPending = onConfirmPending,
                         onCancelPending = onCancelPending,
                         onRunMacro = onRunMacro,
-                        onPickPhoto = onPickPhoto,
+                        onPickGallery = onPickGallery,
+                        onPickImageDoc = onPickImageDoc,
+                        onPickPdf = onPickPdf,
+                        onPickCode = onPickCode,
                         onPickFile = onPickFile,
                         onRequestCamera = onRequestCamera,
                         onOpenTaskSettings = onOpenTaskSettings,
@@ -528,6 +534,8 @@ private fun TasksTabBackHandler(
             ui.modelTargetSession != null -> ui.modelTargetSession = null
             ui.folderTargetSession != null -> ui.folderTargetSession = null
             ui.renameTargetSession != null -> ui.renameTargetSession = null
+            ui.editTargetMessage != null -> ui.editTargetMessage = null
+            ui.deleteTargetMessage != null -> ui.deleteTargetMessage = null
             ui.infoArtifact != null -> ui.infoArtifact = null
             ui.pendingDeleteSession != null -> ui.pendingDeleteSession = null
             ui.showOverflowMenu -> ui.showOverflowMenu = false
@@ -537,7 +545,7 @@ private fun TasksTabBackHandler(
             ui.showModeMenu -> ui.showModeMenu = false
             ui.showMacrosRow -> ui.showMacrosRow = false
             isRunning -> {
-                onFeedback("Agy is running in the background — switching to Home.")
+                onFeedback("Venom Code is running in the background — switching to Transcript.")
                 onNavigateBackToTranscript()
             }
             else -> onNavigateBackToTranscript()
@@ -548,10 +556,38 @@ private fun TasksTabBackHandler(
 @Composable
 private fun TasksFilePickerHost(
     ui: TasksTabUiHolder,
-    content: @Composable (onPickPhoto: () -> Unit, onPickFile: () -> Unit, onRequestCamera: () -> Unit) -> Unit
+    content: @Composable (
+        onPickGallery: () -> Unit,
+        onPickImageDoc: () -> Unit,
+        onPickPdf: () -> Unit,
+        onPickCode: () -> Unit,
+        onPickFile: () -> Unit,
+        onRequestCamera: () -> Unit
+    ) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    val handleSingleUri: (Uri?, Boolean) -> Unit = { uri, forceImg ->
+        ui.showModeMenu = false
+        if (uri != null) {
+            ui.isProcessingAttachment = true
+            ui.attachNotice = null
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    loadTaskAttachmentChecked(context, uri, forceImage = forceImg)
+                }
+                ui.isProcessingAttachment = false
+                if (res.first != null) {
+                    ui.pendingAttachments = (ui.pendingAttachments + res.first!!)
+                        .takeLast(com.venomai.free.ui.components.VenomCodeAttachmentValidator.MAX_ATTACHMENTS)
+                } else {
+                    ui.attachNotice = res.second ?: "Unsupported or unreadable file."
+                }
+            }
+        }
+    }
+
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
     ) { uris ->
@@ -560,39 +596,31 @@ private fun TasksFilePickerHost(
             ui.isProcessingAttachment = true
             ui.attachNotice = null
             scope.launch {
-                val loaded = withContext(Dispatchers.IO) {
-                    uris.take(4).mapNotNull { loadTaskAttachmentFromUri(context, it, forceImage = true) }
+                val results = withContext(Dispatchers.IO) {
+                    uris.take(com.venomai.free.ui.components.VenomCodeAttachmentValidator.MAX_ATTACHMENTS)
+                        .map { loadTaskAttachmentChecked(context, it, forceImage = true) }
                 }
                 ui.isProcessingAttachment = false
+                val loaded = results.mapNotNull { it.first }
                 if (loaded.isNotEmpty()) {
-                    ui.pendingAttachments = (ui.pendingAttachments + loaded).takeLast(4)
+                    ui.pendingAttachments = (ui.pendingAttachments + loaded)
+                        .takeLast(com.venomai.free.ui.components.VenomCodeAttachmentValidator.MAX_ATTACHMENTS)
+                    val firstErr = results.firstOrNull { it.first == null }?.second
+                    if (!firstErr.isNullOrBlank()) ui.attachNotice = firstErr
                 } else {
-                    ui.attachNotice = "Could not load photo."
+                    ui.attachNotice = results.firstOrNull()?.second ?: "Could not load selected image(s)."
                 }
             }
         }
     }
 
+    val imageDocPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> handleSingleUri(uri, true) }
+
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        ui.showModeMenu = false
-        if (uri != null) {
-            ui.isProcessingAttachment = true
-            ui.attachNotice = null
-            scope.launch {
-                val loaded = withContext(Dispatchers.IO) {
-                    loadTaskAttachmentFromUri(context, uri, forceImage = false)
-                }
-                ui.isProcessingAttachment = false
-                if (loaded != null) {
-                    ui.pendingAttachments = (ui.pendingAttachments + loaded).takeLast(4)
-                } else {
-                    ui.attachNotice = "Could not read file."
-                }
-            }
-        }
-    }
+    ) { uri -> handleSingleUri(uri, false) }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
@@ -601,14 +629,7 @@ private fun TasksFilePickerHost(
         val uri = ui.pendingCameraUri
         ui.pendingCameraUri = null
         if (ok && uri != null) {
-            ui.isProcessingAttachment = true
-            scope.launch {
-                val loaded = withContext(Dispatchers.IO) {
-                    loadTaskAttachmentFromUri(context, uri, forceImage = true)
-                }
-                ui.isProcessingAttachment = false
-                if (loaded != null) ui.pendingAttachments = (ui.pendingAttachments + loaded).takeLast(4)
-            }
+            handleSingleUri(uri, true)
         }
     }
 
@@ -628,9 +649,11 @@ private fun TasksFilePickerHost(
         if (granted) launchCamera() else ui.attachNotice = "Camera permission is required."
     }
 
-
     content(
         { imagePicker.launch("image/*") },
+        { imageDocPicker.launch(arrayOf("image/*")) },
+        { filePicker.launch(arrayOf("application/pdf")) },
+        { filePicker.launch(com.venomai.free.ui.components.VenomCodeAttachmentValidator.codePickerMimeTypes) },
         { filePicker.launch(arrayOf("*/*")) },
         {
             val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -774,6 +797,38 @@ private fun TasksTabDialogsHost(
     TasksTabModelDialog(ui = ui, taskState = taskState, onFeedback = onFeedback)
     TasksTabDeleteAndSessionsDialogs(ui = ui, taskState = taskState, onFeedback = onFeedback)
     TasksTabBigWorkspaceDialog(ui = ui, onFeedback = onFeedback)
+    ui.editTargetMessage?.let { target ->
+        com.venomai.free.ui.components.VenomCodeEditMessageDialog(
+            draftText = ui.editMessageDraft,
+            isUserMessage = target.role == TaskMessageRole.USER,
+            onDraftChange = { ui.editMessageDraft = it },
+            onDismiss = { ui.editTargetMessage = null },
+            onSave = {
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.editMessage(target.id, ui.editMessageDraft)
+                onFeedback("Message updated.")
+                ui.editTargetMessage = null
+            },
+            onSaveAndResend = {
+                val updated = ui.editMessageDraft.trim()
+                if (updated.isNotBlank()) {
+                    com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.editMessage(target.id, updated)
+                    ui.editTargetMessage = null
+                    onSubmitTask(updated, emptyList())
+                }
+            }
+        )
+    }
+    ui.deleteTargetMessage?.let { target ->
+        com.venomai.free.ui.components.VenomCodeDeleteMessageDialog(
+            previewText = target.text,
+            onDismiss = { ui.deleteTargetMessage = null },
+            onConfirmDelete = {
+                com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.deleteMessage(target.id)
+                onFeedback("Message deleted.")
+                ui.deleteTargetMessage = null
+            }
+        )
+    }
     if (ui.showAgentMonitor) {
         AgyAgentMonitorDialog(
             taskState = taskState,
@@ -869,20 +924,20 @@ private fun TasksTabCodePreviewDialog(ui: TasksTabUiHolder, onFeedback: (String)
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (ui.codePreviewTab == "CODE") Color(0xFF2563EB) else Color(0xFF172033))
+                                .background(if (ui.codePreviewTab == "CODE") VenomColors.VioletAccent else VenomColors.GlassFillStrong)
                                 .clickable { ui.codePreviewTab = "CODE" }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
-                            Text("Code", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("Code", style = MaterialTheme.typography.labelSmall, color = if (ui.codePreviewTab == "CODE") VenomColors.onAccent(VenomColors.VioletAccent) else VenomColors.TextPrimary, fontWeight = FontWeight.Bold)
                         }
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (ui.codePreviewTab == "DIFF") Color(0xFF2563EB) else Color(0xFF172033))
+                                .background(if (ui.codePreviewTab == "DIFF") VenomColors.VioletAccent else VenomColors.GlassFillStrong)
                                 .clickable { ui.codePreviewTab = "DIFF" }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
-                            Text("Git Diff", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("Git Diff", style = MaterialTheme.typography.labelSmall, color = if (ui.codePreviewTab == "DIFF") VenomColors.onAccent(VenomColors.VioletAccent) else VenomColors.TextPrimary, fontWeight = FontWeight.Bold)
                         }
                     }
                     LaunchedEffect(ui.codePreviewResult, ui.codePreviewTab) {
@@ -953,7 +1008,7 @@ private fun TasksTabCodePreviewDialog(ui: TasksTabUiHolder, onFeedback: (String)
                             onFeedback("Copied to clipboard.")
                         }
                     }) {
-                        Text("Copy", color = Color(0xFF38BDF8))
+                        Text("Copy", color = VenomColors.CyanAccent)
                     }
                     TextButton(onClick = { ui.codePreviewPath = null; ui.codePreviewResult = null }) {
                         Text("Close", color = VenomColors.TextSecondary)
@@ -1045,7 +1100,7 @@ private fun TasksTabRenameAndFolderDialogs(ui: TasksTabUiHolder, onFeedback: (St
                         onFeedback("Renamed session to $clean")
                     }
                     ui.renameTargetSession = null
-                }) { Text("Save", color = Color(0xFF38BDF8)) }
+                }) { Text("Save", color = VenomColors.CyanAccent) }
             },
             dismissButton = {
                 TextButton(onClick = { ui.renameTargetSession = null }) { Text("Cancel", color = VenomColors.TextSecondary) }
@@ -1098,7 +1153,7 @@ private fun TasksTabRenameAndFolderDialogs(ui: TasksTabUiHolder, onFeedback: (St
                                     .clickable { ui.folderDraftText = pathVal }
                                     .padding(horizontal = 9.dp, vertical = 5.dp)
                             ) {
-                                Text(label, style = MaterialTheme.typography.labelSmall, color = Color(0xFF38BDF8), softWrap = false)
+                                Text(label, style = MaterialTheme.typography.labelSmall, color = VenomColors.CyanAccent, softWrap = false)
                             }
                         }
                     }
@@ -1109,7 +1164,7 @@ private fun TasksTabRenameAndFolderDialogs(ui: TasksTabUiHolder, onFeedback: (St
                     com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateSessionWorkspace(target.id, ui.folderDraftText)
                     onFeedback(if (ui.folderDraftText.isBlank()) "Session reset to global workspace." else "Session folder updated.")
                     ui.folderTargetSession = null
-                }) { Text("Apply", color = Color(0xFF38BDF8)) }
+                }) { Text("Apply", color = VenomColors.CyanAccent) }
             },
             dismissButton = {
                 TextButton(onClick = { ui.folderTargetSession = null }) { Text("Cancel", color = VenomColors.TextSecondary) }
@@ -1162,7 +1217,7 @@ private fun TasksTabModelDialog(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (selected) VenomColors.VioletAccent else ClayColors.SurfaceSoft)
-                                .border(1.dp, if (selected) Color(0xFF38BDF8) else VenomColors.GlassBorderSubtle, RoundedCornerShape(10.dp))
+                                .border(1.dp, if (selected) VenomColors.CyanAccent else VenomColors.GlassBorderSubtle, RoundedCornerShape(10.dp))
                                 .clickable { pickedModel = m }
                                 .padding(horizontal = 10.dp, vertical = 8.dp)
                         ) {
@@ -1179,11 +1234,11 @@ private fun TasksTabModelDialog(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (selected) Color(0xFF2563EB) else VenomColors.GlassBorderSubtle)
+                                    .background(if (selected) VenomColors.CyanAccent else VenomColors.GlassBorderSubtle)
                                     .clickable { pickedEffort = valStr }
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
-                                Text(lbl, style = MaterialTheme.typography.labelSmall, color = Color.White, softWrap = false)
+                                Text(lbl, style = MaterialTheme.typography.labelSmall, color = if (selected) VenomColors.onAccent(VenomColors.CyanAccent) else VenomColors.TextPrimary, softWrap = false)
                             }
                         }
                     }
@@ -1194,7 +1249,7 @@ private fun TasksTabModelDialog(
                     com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateSessionModel(target.id, pickedModel, pickedEffort)
                     onFeedback("Session model updated.")
                     ui.modelTargetSession = null
-                }) { Text("Save", color = Color(0xFF38BDF8)) }
+                }) { Text("Save", color = VenomColors.CyanAccent) }
             },
             dismissButton = {
                 TextButton(onClick = { ui.modelTargetSession = null }) { Text("Cancel", color = VenomColors.TextSecondary) }
@@ -1270,7 +1325,7 @@ private fun TasksTabDeleteAndSessionsDialogs(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF2563EB))
+                                .background(VenomColors.CyanAccent)
                                 .clickable {
                                     com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.startFreshAgySession { onFeedback(it) }
                                     ui.showSessionsModal = false
@@ -1278,7 +1333,7 @@ private fun TasksTabDeleteAndSessionsDialogs(
                                 .padding(vertical = 9.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("New Session", style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text("New Session", style = MaterialTheme.typography.labelMedium, color = VenomColors.onAccent(VenomColors.CyanAccent), fontWeight = FontWeight.SemiBold)
                         }
                         Box(
                             modifier = Modifier
@@ -1315,7 +1370,7 @@ private fun TasksTabDeleteAndSessionsDialogs(
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(VenomColors.GlassFillStrong)
-                                        .border(1.dp, Color(0xFF23304A), RoundedCornerShape(10.dp))
+                                        .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(10.dp))
                                         .clickable {
                                             com.venomai.free.taskagent.TaskAgentRuntimeBridge.orchestrator?.updateConfig {
                                                 it.copy(agyContinueSession = true)
@@ -1340,7 +1395,7 @@ private fun TasksTabDeleteAndSessionsDialogs(
             },
             confirmButton = {
                 TextButton(onClick = { ui.showSessionsModal = false }) {
-                    Text("Close", color = Color(0xFF38BDF8))
+                    Text("Close", color = VenomColors.CyanAccent)
                 }
             }
         )
@@ -1438,7 +1493,10 @@ private fun TasksTabWorkspaceContent(
     onConfirmPending: () -> Unit,
     onCancelPending: () -> Unit,
     onRunMacro: (TaskMacro) -> Unit,
-    onPickPhoto: () -> Unit,
+    onPickGallery: () -> Unit,
+    onPickImageDoc: () -> Unit,
+    onPickPdf: () -> Unit,
+    onPickCode: () -> Unit,
     onPickFile: () -> Unit,
     onRequestCamera: () -> Unit,
     onOpenTaskSettings: () -> Unit,
@@ -1554,7 +1612,10 @@ private fun TasksTabWorkspaceContent(
             onSubmitTask = onSubmitTask,
             onSelectInputMode = onSelectInputMode,
             onRunMacro = onRunMacro,
-            onPickPhoto = onPickPhoto,
+            onPickGallery = onPickGallery,
+            onPickImageDoc = onPickImageDoc,
+            onPickPdf = onPickPdf,
+            onPickCode = onPickCode,
             onPickFile = onPickFile,
             onRequestCamera = onRequestCamera,
             onOpenTaskSettings = onOpenTaskSettings,
@@ -1578,7 +1639,10 @@ private fun TasksTabMessagesSection(
     Column(modifier = modifier.fillMaxWidth()) {
         // Messages Area (Exact same Transcript-style bubble & chip UI)
         if (taskState.messages.isEmpty() && !taskState.isRunning) {
-            TasksTabEmptyOrbHero(modifier = Modifier.weight(1f))
+            com.venomai.free.ui.components.VenomCodeWelcomeHero(
+                onSuggestionClick = { prompt -> onSubmitTask(prompt, emptyList()) },
+                modifier = Modifier.weight(1f)
+            )
         } else {
             val displayEntries = remember(taskState.messages) {
                 groupTaskTimelineEntries(taskState.messages)
@@ -1617,6 +1681,13 @@ private fun TasksTabMessagesSection(
                                 onCopy = {
                                     clipboard.setText(AnnotatedString(msg.text))
                                     onFeedback("Copied to clipboard.")
+                                },
+                                onEdit = {
+                                    ui.editTargetMessage = msg
+                                    ui.editMessageDraft = msg.text
+                                },
+                                onDelete = {
+                                    ui.deleteTargetMessage = msg
                                 },
                                 onRetryOrRegenerate = {
                                     val prompt = if (msg.role == TaskMessageRole.USER) msg.text
@@ -1769,7 +1840,7 @@ private fun TasksTabMessagesSection(
                                     modifier = Modifier
                                         .size(8.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFF10B981))
+                                        .background(VenomColors.EmeraldAccent)
                                 )
                                 Text(
                                     text = "LIVE OUTPUT • ${shortAgyModelName(taskState.config.primaryModel)}",
@@ -1793,8 +1864,8 @@ private fun TasksTabMessagesSection(
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 10.dp)
                             .clip(CircleShape)
-                            .background(Color(0xE610151F))
-                            .border(1.dp, Color(0x2EFFFFFF), CircleShape)
+                            .background(VenomColors.MidnightSurface.copy(alpha = 0.94f))
+                            .border(1.dp, VenomColors.GlassBorder, CircleShape)
                             .clickable {
                                 scope.launch {
                                     val lastIdx = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
@@ -1900,7 +1971,10 @@ private fun TasksTabComposerSection(
     onSubmitTask: (String, List<ChatAttachment>) -> Unit,
     onSelectInputMode: (TaskInputMode) -> Unit,
     onRunMacro: (TaskMacro) -> Unit,
-    onPickPhoto: () -> Unit,
+    onPickGallery: () -> Unit,
+    onPickImageDoc: () -> Unit,
+    onPickPdf: () -> Unit,
+    onPickCode: () -> Unit,
     onPickFile: () -> Unit,
     onRequestCamera: () -> Unit,
     onOpenTaskSettings: () -> Unit,
@@ -1908,36 +1982,18 @@ private fun TasksTabComposerSection(
 ) {
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Clean Task Tab '+' menu (Camera / Photo / File-PDF / Macros — zero Image/Video UI clutter; backend intact!)
-        AnimatedVisibility(visible = ui.showModeMenu) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp)
-                    .claySurface(color = ClayColors.SurfaceWhite, cornerRadius = 22.dp, depth = 8.dp)
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ModeTile(R.drawable.ic_camera, "Camera", VenomColors.AmberAccent.copy(alpha = 0.14f), VenomColors.AmberAccent.copy(alpha = 0.35f), VenomColors.AmberAccent, Modifier.weight(1f)) {
-                        ui.showModeMenu = false
-                        onRequestCamera()
-                    }
-                    ModeTile(R.drawable.ic_image, "Photo", VenomColors.CyanAccent.copy(alpha = 0.14f), VenomColors.CyanAccent.copy(alpha = 0.35f), VenomColors.CyanAccent, Modifier.weight(1f)) {
-                        onPickPhoto()
-                    }
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ModeTile(R.drawable.ic_attach_file, "File/PDF", VenomColors.EmeraldAccent.copy(alpha = 0.14f), VenomColors.EmeraldAccent.copy(alpha = 0.35f), VenomColors.EmeraldAccent, Modifier.weight(1f)) {
-                        onPickFile()
-                    }
-                    ModeTile(R.drawable.ic_bolt, "Macros", VenomColors.VioletAccent.copy(alpha = 0.14f), VenomColors.VioletAccent.copy(alpha = 0.35f), VenomColors.VioletAccent, Modifier.weight(1f)) {
-                        ui.showModeMenu = false
-                        ui.showMacrosRow = !ui.showMacrosRow
-                    }
-                }
-            }
-        }
+        // Sleek Venom Code attachment bottom sheet (Camera / Gallery / Image / PDF / Code / Files + Macros)
+        com.venomai.free.ui.components.VenomCodeAttachmentBottomSheet(
+            visible = ui.showModeMenu,
+            onDismiss = { ui.showModeMenu = false },
+            onPickImage = onPickImageDoc,
+            onPickGallery = onPickGallery,
+            onPickCamera = onRequestCamera,
+            onPickPdf = onPickPdf,
+            onPickCodeFile = onPickCode,
+            onPickAnyFile = onPickFile,
+            onOpenMacros = { ui.showMacrosRow = !ui.showMacrosRow }
+        )
 
         // Quick Macros Strip
         AnimatedVisibility(visible = ui.showMacrosRow && taskState.config.macros.isNotEmpty()) {
@@ -2007,59 +2063,15 @@ private fun TasksTabComposerSection(
             }
         }
 
-        if (ui.isProcessingAttachment) {
-            Text("Preparing file...", style = MaterialTheme.typography.labelSmall, color = ClayColors.TextMuted, modifier = Modifier.padding(bottom = 4.dp))
-        }
-        ui.attachNotice?.takeIf { it.isNotBlank() }?.let { msg ->
-            Text(msg, style = MaterialTheme.typography.labelSmall, color = Color(0xFFEF4444), modifier = Modifier.padding(bottom = 4.dp))
-        }
-
-        // Pending Attachments Strip
-        if (ui.pendingAttachments.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ui.pendingAttachments.forEachIndexed { idx, att ->
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(ClayColors.UserBubbleSky)
-                            .border(1.dp, ClayColors.AccentBlue.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(id = if (att.isImage) R.drawable.ic_image else R.drawable.ic_attach_file),
-                            contentDescription = null,
-                            tint = ClayColors.AccentBlue,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = att.displayName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ClayColors.TextDark,
-                            maxLines = 1,
-                            overflow = TextOverflow.Clip
-                        )
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_close),
-                            contentDescription = "Remove",
-                            tint = ClayColors.TextMuted,
-                            modifier = Modifier
-                                .size(14.dp)
-                                .clickable {
-                                    ui.pendingAttachments = ui.pendingAttachments.filterIndexed { i, _ -> i != idx }
-                                }
-                        )
-                    }
-                }
+        com.venomai.free.ui.components.VenomCodePendingAttachmentsStrip(
+            attachments = ui.pendingAttachments,
+            isProcessing = ui.isProcessingAttachment,
+            errorNotice = ui.attachNotice,
+            onDismissError = { ui.attachNotice = null },
+            onRemove = { idx ->
+                ui.pendingAttachments = ui.pendingAttachments.filterIndexed { i, _ -> i != idx }
             }
-        }
+        )
 
         // Phase 3: Direct `/` Slash Command Picker (Termux Agy CLI Parity)
         val trimmedSlash = ui.inputText.trimStart()
@@ -2122,7 +2134,7 @@ private fun TasksTabComposerSection(
                             Text(
                                 text = cmd,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xFF38BDF8),
+                                color = VenomColors.CyanAccent,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold
                             )
@@ -2494,6 +2506,8 @@ private fun TaskMessageItem(
     webSearchEnabled: Boolean = false,
     onSelectModel: (String) -> Unit = {},
     onRetryOrRegenerate: () -> Unit = {},
+    onEdit: () -> Unit = {},
+    onDelete: () -> Unit = {},
     onFork: () -> Unit = {},
     onSaveToMemory: () -> Unit = {},
     onRunCode: ((String) -> Unit)? = null,
@@ -2616,7 +2630,7 @@ private fun TaskMessageItem(
             } else {
                 Brush.linearGradient(listOf(TasksUiTokens.SurfaceElevated, TasksUiTokens.SurfaceDark))
             }
-            val bubbleBorder = if (isUser) Color(0x4D38BDF8) else TasksUiTokens.BorderSubtle
+            val bubbleBorder = if (isUser) VenomColors.CyanAccent.copy(alpha = 0.34f) else TasksUiTokens.BorderSubtle
 
             var showLongPressMenu by remember { mutableStateOf(false) }
             val msgContext = LocalContext.current
@@ -2682,6 +2696,16 @@ private fun TaskMessageItem(
                     )
                 }
             }
+            val shareMessage: () -> Unit = {
+                runCatching {
+                    val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(android.content.Intent.EXTRA_TEXT, msg.text)
+                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    msgContext.startActivity(android.content.Intent.createChooser(share, "Share message").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
             AgyLongPressMessageMenu(
                 expanded = showLongPressMenu,
                 onDismiss = { showLongPressMenu = false },
@@ -2689,18 +2713,21 @@ private fun TaskMessageItem(
                 onRetry = onRetryOrRegenerate,
                 onRegenerate = onRetryOrRegenerate,
                 onFork = onFork,
-                onShare = {
-                    runCatching {
-                        val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(android.content.Intent.EXTRA_TEXT, msg.text)
-                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        msgContext.startActivity(android.content.Intent.createChooser(share, "Share message").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }
-                },
-                onSaveToMemory = onSaveToMemory
+                onShare = shareMessage,
+                onSaveToMemory = onSaveToMemory,
+                onEdit = onEdit,
+                onDelete = onDelete
             )
+            }
+            if (msg.text.isNotBlank() || msg.artifacts.isNotEmpty()) {
+                com.venomai.free.ui.components.VenomCodeMessageActionBar(
+                    isUser = isUser,
+                    onCopy = onCopy,
+                    onRegenerate = onRetryOrRegenerate,
+                    onEdit = onEdit,
+                    onShare = shareMessage,
+                    onDelete = onDelete
+                )
             }
         }
         if (isUser) {
@@ -2941,7 +2968,7 @@ private fun ArtifactInlineCard(
             DropdownMenu(
                 expanded = showCardMoreMenu,
                 onDismissRequest = { showCardMoreMenu = false },
-                modifier = Modifier.background(Color(0xFF121826))
+                modifier = Modifier.background(VenomColors.MidnightSurface)
             ) {
                 DropdownMenuItem(
                     text = {
@@ -3019,11 +3046,11 @@ private fun ModeTile(
     }
 }
 
-private fun loadTaskAttachmentFromUri(
+private fun loadTaskAttachmentChecked(
     context: android.content.Context,
     uri: Uri,
     forceImage: Boolean
-): ChatAttachment? {
+): Pair<ChatAttachment?, String?> {
     return runCatching {
         val resolver = context.contentResolver
         val mime = resolver.getType(uri) ?: if (forceImage) "image/jpeg" else "application/octet-stream"
@@ -3037,9 +3064,20 @@ private fun loadTaskAttachmentFromUri(
         val localFile = File(dir, "${System.currentTimeMillis()}_${displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_")}")
         resolver.openInputStream(uri)?.use { input ->
             localFile.outputStream().use { output -> input.copyTo(output) }
-        } ?: return null
+        } ?: return null to "Could not read \"$displayName\"."
 
         val isImg = forceImage || mime.startsWith("image/")
+        val validationError = com.venomai.free.ui.components.VenomCodeAttachmentValidator.validate(
+            displayName = displayName,
+            mimeType = mime,
+            sizeBytes = localFile.length(),
+            isImage = isImg
+        )
+        if (validationError != null) {
+            runCatching { localFile.delete() }
+            return null to validationError
+        }
+
         val b64 = if (isImg && localFile.length() <= 6 * 1024 * 1024) {
             android.util.Base64.encodeToString(localFile.readBytes(), android.util.Base64.NO_WRAP)
         } else {
@@ -3052,9 +3090,17 @@ private fun loadTaskAttachmentFromUri(
             base64Data = b64,
             isImage = isImg,
             localFilePath = localFile.absolutePath
-        )
-    }.getOrNull()
+        ) to null
+    }.getOrElse { err ->
+        null to (err.localizedMessage?.take(100) ?: "Could not load selected file.")
+    }
 }
+
+private fun loadTaskAttachmentFromUri(
+    context: android.content.Context,
+    uri: Uri,
+    forceImage: Boolean
+): ChatAttachment? = loadTaskAttachmentChecked(context, uri, forceImage).first
 
 
 private sealed class TaskDisplayEntry(val key: String) {

@@ -33,7 +33,7 @@ enum class TaskAiProvider(
         defaultBaseUrl = "https://api.deepseek.com/v1"
     ),
     ANTIGRAVITY_CLI(
-        displayName = "Antigravity CLI (agy)",
+        displayName = "Venom Code",
         defaultBaseUrl = "http://127.0.0.1:8787"
     ),
     CUSTOM(

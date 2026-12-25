@@ -634,6 +634,42 @@ class TaskAgentOrchestrator(
         scope.launch { configStore.saveSessions(_uiState.value.sessions) }
     }
 
+    fun deleteMessage(messageId: String) {
+        val activeId = _uiState.value.activeSessionId
+        _uiState.update { st ->
+            val nextSessions = st.sessions.map { s ->
+                if (s.id != activeId) s
+                else s.copy(
+                    messages = s.messages.filterNot { it.id == messageId },
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            }
+            val nextMessages = nextSessions.firstOrNull { it.id == activeId }?.messages
+                ?: st.messages.filterNot { it.id == messageId }
+            st.copy(sessions = nextSessions, messages = nextMessages)
+        }
+        scope.launch { configStore.saveSessions(_uiState.value.sessions) }
+    }
+
+    fun editMessage(messageId: String, newText: String) {
+        val clean = newText.trim()
+        if (clean.isEmpty()) return
+        val activeId = _uiState.value.activeSessionId
+        _uiState.update { st ->
+            val nextSessions = st.sessions.map { s ->
+                if (s.id != activeId) s
+                else s.copy(
+                    messages = s.messages.map { m -> if (m.id == messageId) m.copy(text = clean) else m },
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            }
+            val nextMessages = nextSessions.firstOrNull { it.id == activeId }?.messages
+                ?: st.messages.map { m -> if (m.id == messageId) m.copy(text = clean) else m }
+            st.copy(sessions = nextSessions, messages = nextMessages)
+        }
+        scope.launch { configStore.saveSessions(_uiState.value.sessions) }
+    }
+
     fun updateSessionWorkspace(sessionId: String, workspaceDir: String) {
         _uiState.update { st ->
             st.copy(

@@ -1017,20 +1017,22 @@ fun AgyDrawerOverlay(
         exit = slideOutHorizontally(targetOffsetX = { -it }, animationSpec = tween(200, easing = FastOutSlowInEasing))
     ) {
         val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
-        val drawerWidth = (screenWidthDp * 0.84f).coerceAtMost(356.dp)
+        val drawerWidth = (screenWidthDp * 0.85f).coerceAtMost(360.dp)
         val filteredSessions = remember(taskState.sessions, historySearchQuery) {
             val q = historySearchQuery.trim()
-            val list = if (q.isEmpty()) taskState.sessions
+            if (q.isEmpty()) taskState.sessions
             else taskState.sessions.filter { it.title.contains(q, ignoreCase = true) }
-            list.sortedWith(compareByDescending<AgySessionRecord> { it.pinned }.thenByDescending { it.updatedAtMs })
         }
-        var showHistoryExpanded by remember { mutableStateOf(false) }
+        val groupedHistory = remember(filteredSessions, sessionClockNowMs) {
+            com.venomai.free.ui.components.groupSessionsByDate(filteredSessions, nowMs = sessionClockNowMs)
+        }
+        var showAllOlderGroups by remember { mutableStateOf(true) }
 
         Column(
             modifier = Modifier
                 .fillMaxHeight()
                 .width(drawerWidth)
-                .background(ClayColors.SurfaceWhite)
+                .background(VenomColors.MidnightSurface)
                 .border(1.dp, VenomColors.GlassBorderSubtle)
                 .statusBarsPadding()
                 .navigationBarsPadding()
@@ -1061,29 +1063,72 @@ fun AgyDrawerOverlay(
                             )
                     )
                     Text(
-                        text = "Antigravity CLI",
+                        text = "Venom Code",
                         style = MaterialTheme.typography.titleMedium,
                         color = VenomColors.TextPrimary,
                         fontWeight = FontWeight.Bold
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(ClayColors.SurfaceSoft)
-                        .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
-                        .clickable(onClick = onDismiss),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_close),
-                        contentDescription = "Close drawer",
-                        tint = VenomColors.TextSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(VenomColors.CyanAccent.copy(alpha = 0.14f))
+                            .border(1.dp, VenomColors.CyanAccent.copy(alpha = 0.35f), CircleShape)
+                            .clickable {
+                                onNewTask()
+                                onDismiss()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_add),
+                            contentDescription = "New Chat",
+                            tint = VenomColors.CyanAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(VenomColors.GlassFillStrong)
+                            .border(1.dp, VenomColors.GlassBorderSubtle, CircleShape)
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_close),
+                            contentDescription = "Close drawer",
+                            tint = VenomColors.TextSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
+
+            // Always-visible glass search bar
+            OutlinedTextField(
+                value = historySearchQuery,
+                onValueChange = onHistorySearchChange,
+                placeholder = {
+                    Text("Search chats...", style = MaterialTheme.typography.bodySmall, color = VenomColors.TextMuted)
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = VenomColors.GlassFillStrong,
+                    unfocusedContainerColor = VenomColors.GlassFillStrong,
+                    focusedTextColor = VenomColors.TextPrimary,
+                    unfocusedTextColor = VenomColors.TextPrimary,
+                    focusedBorderColor = VenomColors.CyanAccent,
+                    unfocusedBorderColor = VenomColors.GlassBorderSubtle,
+                    cursorColor = VenomColors.CyanAccent
+                )
+            )
+
             HorizontalDivider(color = VenomColors.GlassBorderSubtle)
 
             LazyColumn(
@@ -1093,76 +1138,70 @@ fun AgyDrawerOverlay(
                 contentPadding = PaddingValues(top = 4.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // 1. Workspace & Chat
-                item(key = "cat_ws") {
-                    DrawerCategoryLabel("WORKSPACE & CHAT")
-                }
-                item(key = "ws_new") {
-                    DrawerActionItem(R.drawable.ic_add, "New Task", accent = VenomColors.VioletAccent) {
-                        onNewTask()
-                        onDismiss()
-                    }
-                }
-                item(key = "ws_hist") {
-                    DrawerActionItem(
-                        iconRes = R.drawable.ic_history,
-                        label = "Task History & Search",
-                        badge = "${taskState.sessions.size}"
+                // 1. Grouped Chat History (Pinned / Today / Yesterday / Previous 7 Days / Older)
+                item(key = "cat_history") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        showHistoryExpanded = !showHistoryExpanded
-                    }
-                }
-                if (showHistoryExpanded) {
-                    item(key = "ws_search") {
-                        OutlinedTextField(
-                            value = historySearchQuery,
-                            onValueChange = onHistorySearchChange,
-                            placeholder = {
-                                Text("Search tasks...", style = MaterialTheme.typography.bodySmall, color = VenomColors.TextMuted)
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                        DrawerCategoryLabel("CHAT HISTORY (${taskState.sessions.size})")
+                        Text(
+                            text = if (showAllOlderGroups) "Hide" else "Show",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = VenomColors.CyanAccent,
+                            fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = ClayColors.SurfaceSoft,
-                                unfocusedContainerColor = ClayColors.SurfaceSoft,
-                                focusedTextColor = VenomColors.TextPrimary,
-                                unfocusedTextColor = VenomColors.TextPrimary,
-                                focusedBorderColor = VenomColors.CyanAccent,
-                                unfocusedBorderColor = VenomColors.GlassBorderSubtle
-                            )
+                                .clickable { showAllOlderGroups = !showAllOlderGroups }
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
-                    if (filteredSessions.isEmpty()) {
+                }
+                if (showAllOlderGroups) {
+                    if (groupedHistory.isEmpty()) {
                         item(key = "ws_empty_hist") {
                             Text(
-                                text = "No matching tasks",
+                                text = if (historySearchQuery.isNotBlank()) "No matching chats" else "No saved chats yet",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = VenomColors.TextMuted,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
                     } else {
-                        items(filteredSessions.take(12), key = { "drawer_s_${it.id}" }) { rec ->
-                            ThemeDrawerSessionRow(
-                                rec = rec,
-                                isActive = rec.id == taskState.activeSessionId,
-                                isRunning = rec.id in taskState.runningSessionIds,
-                                menuExpanded = drawerMenuSessionId == rec.id,
-                                onSelect = {
-                                    onSelectSession(rec)
-                                    onDismiss()
-                                },
-                                onOpenMenu = { onOpenSessionMenu(rec.id) },
-                                onDismissMenu = onDismissSessionMenu,
-                                onTogglePin = { onTogglePinSession(rec) },
-                                onRename = { onRenameSession(rec) },
-                                onDelete = { onDeleteSession(rec) }
-                            )
+                        groupedHistory.forEach { group ->
+                            item(key = "grp_hdr_${group.label}") {
+                                Text(
+                                    text = group.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = VenomColors.CyanAccent.copy(alpha = 0.85f),
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(start = 10.dp, top = 6.dp, bottom = 2.dp)
+                                )
+                            }
+                            items(group.sessions, key = { "drawer_s_${group.label}_${it.id}" }) { rec ->
+                                ThemeDrawerSessionRow(
+                                    rec = rec,
+                                    isActive = rec.id == taskState.activeSessionId,
+                                    isRunning = rec.id in taskState.runningSessionIds,
+                                    menuExpanded = drawerMenuSessionId == rec.id,
+                                    onSelect = {
+                                        onSelectSession(rec)
+                                        onDismiss()
+                                    },
+                                    onOpenMenu = { onOpenSessionMenu(rec.id) },
+                                    onDismissMenu = onDismissSessionMenu,
+                                    onTogglePin = { onTogglePinSession(rec) },
+                                    onRename = { onRenameSession(rec) },
+                                    onDelete = { onDeleteSession(rec) }
+                                )
+                            }
                         }
                     }
+                }
+
+                // 2. Workspace & Context
+                item(key = "cat_ws") {
+                    DrawerCategoryLabel("WORKSPACE")
                 }
                 item(key = "ws_ctx") {
                     DrawerActionItem(
@@ -1174,27 +1213,17 @@ fun AgyDrawerOverlay(
                         onDismiss()
                     }
                 }
-
-                // 2. Agents — Real working Agent Monitor (zero placeholders!)
-                item(key = "cat_agents") {
-                    DrawerCategoryLabel("AGENTS")
-                }
                 item(key = "agents_active") {
                     val activeCount = taskState.runningSessionIds.size
                     DrawerActionItem(
                         iconRes = R.drawable.ic_layers,
                         label = "Agent Monitor",
-                        subtitle = if (activeCount > 0) "$activeCount active • Tap to switch or stop" else "History, status & switch",
+                        subtitle = if (activeCount > 0) "$activeCount active • Switch or stop" else "History, status & switch",
                         badge = if (activeCount > 0) "$activeCount LIVE" else "${taskState.sessions.size}"
                     ) {
                         onOpenAgentMonitor()
                         onDismiss()
                     }
-                }
-
-                // 3. Files & Diffs
-                item(key = "cat_files") {
-                    DrawerCategoryLabel("FILES & DIFFS")
                 }
                 item(key = "files_project") {
                     DrawerActionItem(
@@ -1225,9 +1254,9 @@ fun AgyDrawerOverlay(
                     }
                 }
 
-                // 4. Git & Tests
+                // 3. Git & Terminal
                 item(key = "cat_git") {
-                    DrawerCategoryLabel("GIT & TESTS")
+                    DrawerCategoryLabel("GIT & TERMINAL")
                 }
                 item(key = "git_status") {
                     DrawerActionItem(
@@ -1242,34 +1271,16 @@ fun AgyDrawerOverlay(
                     DrawerActionItem(
                         iconRes = R.drawable.ic_bolt,
                         label = "Live Terminal",
-                        subtitle = "Agy logs & ARM64 interactive shell"
+                        subtitle = "Logs & ARM64 interactive shell"
                     ) {
                         onOpenTestRunner()
                         onDismiss()
                     }
                 }
 
-                // 5. Account & Safety
+                // 4. Account & Safety
                 item(key = "cat_account") {
                     DrawerCategoryLabel("ACCOUNT & SAFETY")
-                }
-                item(key = "acct_auth") {
-                    val authed = taskState.agyBridgeStatus.authenticated
-                    val subtitle = when {
-                        authed && taskState.agyBridgeStatus.accountEmail.isNotBlank() -> taskState.agyBridgeStatus.accountEmail
-                        authed -> "Signed in • Tap to manage / re-auth"
-                        else -> "Not signed in • Tap to sign in"
-                    }
-                    DrawerActionItem(
-                        iconRes = R.drawable.ic_google_logo,
-                        label = "Google Auth Status",
-                        subtitle = subtitle,
-                        tintIcon = false,
-                        badge = if (authed) "ON" else "OFF"
-                    ) {
-                        onOpenAuthAction()
-                        onDismiss()
-                    }
                 }
                 if (taskState.agyBridgeStatus.authenticated) {
                     item(key = "acct_signout") {
@@ -1281,15 +1292,6 @@ fun AgyDrawerOverlay(
                             onSignOut()
                             onDismiss()
                         }
-                    }
-                }
-                item(key = "acct_safety") {
-                    DrawerActionItem(
-                        iconRes = R.drawable.ic_shield,
-                        label = "Permissions & Safety"
-                    ) {
-                        onOpenSafetySettings()
-                        onDismiss()
                     }
                 }
                 item(key = "acct_chat_cfg") {
@@ -1322,47 +1324,112 @@ fun AgyDrawerOverlay(
                         }
                     }
                 }
+                if (isVerifiedMasterAdmin) {
+                    item(key = "acct_admin") {
+                        DrawerActionItem(
+                            iconRes = R.drawable.ic_shield,
+                            label = "ADMIN • CREATOR",
+                            accent = VenomColors.AmberAccent
+                        ) {
+                            onDismiss()
+                            onOpenAdminCenter()
+                        }
+                    }
+                }
             }
 
-            // Footer
+            // Clean Footer: Profile + Settings (zero clipping)
             HorizontalDivider(color = VenomColors.GlassBorderSubtle)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (isVerifiedMasterAdmin) {
+                val authed = taskState.agyBridgeStatus.authenticated
+                val profileLabel = when {
+                    authed && taskState.agyBridgeStatus.accountEmail.isNotBlank() ->
+                        taskState.agyBridgeStatus.accountEmail.substringBefore("@")
+                    authed -> "Profile"
+                    else -> "Sign In"
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(VenomColors.GlassFillStrong)
+                        .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(14.dp))
+                        .clickable {
+                            onOpenAuthAction()
+                            onDismiss()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Box(
                         modifier = Modifier
+                            .size(28.dp)
                             .clip(CircleShape)
-                            .background(VenomColors.AmberAccent.copy(alpha = 0.14f))
-                            .border(1.dp, VenomColors.AmberAccent.copy(alpha = 0.45f), CircleShape)
-                            .clickable {
-                                onDismiss()
-                                onOpenAdminCenter()
-                            }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .background(VenomColors.CyanAccent.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "ADMIN • CREATOR",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.8.sp),
-                            color = VenomColors.AmberAccent,
-                            fontWeight = FontWeight.Bold
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_google_logo),
+                            contentDescription = "Profile",
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(15.dp)
                         )
                     }
-                } else {
-                    Text(
-                        text = taskState.agyBridgeStatus.cliVersion.ifBlank { "Antigravity" },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = VenomColors.TextMuted
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = profileLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = VenomColors.TextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (agyOnline) "Online" else "Offline",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                            color = if (agyOnline) VenomColors.EmeraldAccent else VenomColors.CrimsonAccent,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
-                Text(
-                    text = if (agyOnline) "Online" else "Offline",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (agyOnline) VenomColors.EmeraldAccent else VenomColors.CrimsonAccent,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(VenomColors.GlassFillStrong)
+                        .border(1.dp, VenomColors.GlassBorderSubtle, RoundedCornerShape(14.dp))
+                        .clickable {
+                            onOpenSafetySettings()
+                            onDismiss()
+                        }
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_settings),
+                            contentDescription = "Settings",
+                            tint = VenomColors.TextPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Settings",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VenomColors.TextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
     }

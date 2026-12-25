@@ -396,14 +396,20 @@ fun AgySmartSendOrStopButton(
 ) {
     val showStop = isRunning && !hasTextOrAttachments
     val showQueue = isRunning && hasTextOrAttachments
+    val cyan = VenomColors.CyanAccent
     val bgBrush = when {
         showStop -> Brush.linearGradient(listOf(VenomColors.CrimsonAccent, VenomColors.CrimsonAccent.copy(alpha = 0.82f)))
-        hasTextOrAttachments -> Brush.linearGradient(listOf(VenomColors.VioletAccent, VenomColors.CyanAccent))
+        hasTextOrAttachments -> Brush.linearGradient(listOf(cyan, cyan.copy(alpha = 0.78f), VenomColors.VioletAccent.copy(alpha = 0.90f)))
         else -> Brush.linearGradient(listOf(ClayColors.SurfaceSoft, ClayColors.SurfaceSoft))
+    }
+    val borderColor = when {
+        showStop -> VenomColors.CrimsonAccent.copy(alpha = 0.55f)
+        hasTextOrAttachments -> cyan.copy(alpha = 0.60f)
+        else -> VenomColors.GlassBorderSubtle
     }
     val tint = when {
         showStop -> Color.White
-        hasTextOrAttachments -> VenomColors.onAccent(VenomColors.VioletAccent)
+        hasTextOrAttachments -> VenomColors.onAccent(cyan)
         else -> VenomColors.TextMuted
     }
 
@@ -412,6 +418,7 @@ fun AgySmartSendOrStopButton(
             .size(40.dp)
             .clip(CircleShape)
             .background(bgBrush)
+            .border(1.dp, borderColor, CircleShape)
             .clickable(enabled = showStop || hasTextOrAttachments) {
                 if (showStop) onStop() else onSend()
             },
@@ -815,20 +822,27 @@ fun AgyLongPressMessageMenu(
     onRegenerate: () -> Unit,
     onFork: () -> Unit,
     onShare: () -> Unit,
-    onSaveToMemory: () -> Unit
+    onSaveToMemory: () -> Unit,
+    onEdit: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null
 ) {
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        modifier = Modifier.background(ClayColors.SurfaceWhite)
+        modifier = Modifier.background(VenomColors.MidnightSurface)
     ) {
         DropdownMenuItem(text = { Text("Copy", color = VenomColors.TextPrimary) }, onClick = { onDismiss(); onCopy() })
-        DropdownMenuItem(text = { Text("Retry", color = VenomColors.TextPrimary) }, onClick = { onDismiss(); onRetry() })
         DropdownMenuItem(text = { Text("Regenerate", color = VenomColors.TextPrimary) }, onClick = { onDismiss(); onRegenerate() })
-        DropdownMenuItem(text = { Text("Fork", color = VenomColors.TextPrimary) }, onClick = { onDismiss(); onFork() })
+        if (onEdit != null) {
+            DropdownMenuItem(text = { Text("Edit", color = VenomColors.TextPrimary) }, onClick = { onDismiss(); onEdit() })
+        }
         DropdownMenuItem(text = { Text("Share", color = VenomColors.TextPrimary) }, onClick = { onDismiss(); onShare() })
+        DropdownMenuItem(text = { Text("Fork", color = VenomColors.TextPrimary) }, onClick = { onDismiss(); onFork() })
         HorizontalDivider(color = VenomColors.GlassBorderSubtle)
         DropdownMenuItem(text = { Text("Save to Memory", color = VenomColors.CyanAccent) }, onClick = { onDismiss(); onSaveToMemory() })
+        if (onDelete != null) {
+            DropdownMenuItem(text = { Text("Delete", color = VenomColors.CrimsonAccent) }, onClick = { onDismiss(); onDelete() })
+        }
     }
 }
 

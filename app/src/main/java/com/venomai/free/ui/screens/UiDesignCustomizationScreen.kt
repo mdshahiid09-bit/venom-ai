@@ -112,7 +112,7 @@ fun UiDesignCustomizationScreen(
                     modifier = Modifier.weight(1f).height(46.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = VenomColors.VioletAccent,
-                        contentColor = Color.White
+                        contentColor = VenomColors.onAccent(VenomColors.VioletAccent)
                     ),
                     shape = RoundedCornerShape(14.dp)
                 ) {

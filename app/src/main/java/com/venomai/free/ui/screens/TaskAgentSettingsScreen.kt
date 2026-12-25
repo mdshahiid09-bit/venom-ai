@@ -241,7 +241,7 @@ fun TaskAgentSettingsScreen(
                                         )
                                 )
                                 Text(
-                                    text = "Antigravity CLI ${agy.cliVersion.ifBlank { "(agy)" }}",
+                                    text = "Venom Code ${agy.cliVersion}".trim(),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = VenomColors.TextPrimary,
                                     fontWeight = FontWeight.Bold
@@ -1799,7 +1799,7 @@ private fun MediaGenerationSection(
 
     SettingsCard(
         title = "Image Generation (Agy-Only)",
-        subtitle = "Powered directly by Antigravity CLI (Agy) — no separate image API keys needed"
+        subtitle = "Powered directly by Venom Code — no separate image API keys needed"
     ) {
         Text(
             text = "All image requests from Tasks chat (auto-detected or via + menu) are routed straight to Agy. Generated images render inline with 1-tap Save to Gallery (Pictures/VenomAI), Preview, Share, and Regenerate.",
