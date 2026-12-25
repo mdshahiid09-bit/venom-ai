@@ -1,51 +1,54 @@
 package com.venomai.free.ui.screens
 
+import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.webkit.WebView
 import android.widget.MediaController
 import android.widget.VideoView
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.IntSize
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -53,8 +56,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,35 +69,111 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.venomai.free.R
-import com.venomai.free.ui.screens.imagestudio.*
 import com.venomai.free.taskagent.TaskMediaArtifact
 import com.venomai.free.taskagent.TaskMediaExporter
 import com.venomai.free.taskagent.TaskMediaType
 import com.venomai.free.terminal.TerminalFormatters
 import com.venomai.free.terminal.VenomFileManagerEngine
 import com.venomai.free.ui.components.ClayColors
-import com.venomai.free.ui.components.claySurface
+import com.venomai.free.ui.screens.imagestudio.*
+import com.venomai.free.ui.theme.LocalVenomDarkMode
+import com.venomai.free.ui.theme.VenomColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import android.graphics.pdf.PdfRenderer
-import android.os.ParcelFileDescriptor
-import android.webkit.WebView
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val ViewerSuccessGreen = Color(0xFF22C55E)
+
+private enum class ViewerActionState {
+    IDLE,
+    LOADING,
+    SUCCESS
+}
+
+private data class ViewerSavedBanner(
+    val message: String,
+    val uri: Uri?,
+    val alreadySaved: Boolean
+)
+
+@Composable
+private fun ConfigureEdgeToEdgeDialogWindow(isDarkIcons: Boolean) {
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.Transparent.toArgb()
+        window.navigationBarColor = Color.Transparent.toArgb()
+        val controller = WindowInsetsControllerCompat(window, view)
+        controller.isAppearanceLightStatusBars = isDarkIcons
+        controller.isAppearanceLightNavigationBars = isDarkIcons
+    }
+}
+
+@Composable
+private fun rememberRealSystemBarInsets(): Pair<Dp, Dp> {
+    val view = LocalView.current
+    val context = LocalContext.current
+    val density = LocalDensity.current
+
+    val composeTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val composeNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val composeTappableBottom = WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding()
+
+    val dialogRootInsets = ViewCompat.getRootWindowInsets(view)
+    val activityRootInsets = (context as? Activity)?.window?.decorView?.let { ViewCompat.getRootWindowInsets(it) }
+
+    val compatTopPx = maxOf(
+        dialogRootInsets?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: 0,
+        activityRootInsets?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: 0
+    )
+    val compatNavBottomPx = maxOf(
+        dialogRootInsets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0,
+        activityRootInsets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+    )
+    val compatGestureBottomPx = maxOf(
+        dialogRootInsets?.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())?.bottom ?: 0,
+        activityRootInsets?.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())?.bottom ?: 0
+    )
+
+    val topDp = maxOf(composeTop, with(density) { compatTopPx.toDp() })
+    val navBottomDp = maxOf(composeNavBottom, composeTappableBottom, with(density) { compatNavBottomPx.toDp() })
+    val finalBottomDp = if (navBottomDp > 0.dp) navBottomDp else with(density) { compatGestureBottomPx.toDp() }
+    return topDp to finalBottomDp
+}
 
 @Composable
 fun TaskArtifactPreviewDialog(
@@ -111,6 +192,38 @@ fun TaskArtifactPreviewDialog(
     val scope = rememberCoroutineScope()
     var showInfoSheet by remember { mutableStateOf(false) }
 
+    val isDarkTheme = LocalVenomDarkMode.current
+    val accentColor = VenomColors.CyanAccent
+    val dockSurface = if (isDarkTheme) {
+        VenomColors.MidnightSurface.copy(alpha = 0.80f)
+    } else {
+        Color(0xE8F8FAFF)
+    }
+    val dockBorder = if (isDarkTheme) {
+        Color(0x33FFFFFF)
+    } else {
+        Color(0x280F172A)
+    }
+    val dockIconTint = if (isDarkTheme) {
+        Color(0xF0FFFFFF)
+    } else {
+        Color(0xFF1E293B)
+    }
+    val topBarSurface = if (isDarkTheme) {
+        Color(0xCC0A0F1A)
+    } else {
+        Color(0xE6F8FAFF)
+    }
+    val topBarBorder = if (isDarkTheme) {
+        Color(0x1FFFFFFF)
+    } else {
+        Color(0x1F0F172A)
+    }
+    val topPrimaryText = if (isDarkTheme) Color(0xEBFFFFFF) else Color(0xFF0F172A)
+    val topMutedText = if (isDarkTheme) Color(0xA6FFFFFF) else Color(0xFF475569)
+    val topBtnBg = if (isDarkTheme) Color(0x26FFFFFF) else Color(0x140F172A)
+    val topBtnBorder = if (isDarkTheme) Color(0x33FFFFFF) else Color(0x240F172A)
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -118,6 +231,9 @@ fun TaskArtifactPreviewDialog(
             decorFitsSystemWindows = false
         )
     ) {
+        ConfigureEdgeToEdgeDialogWindow(isDarkIcons = false)
+        val (topInsetDp, bottomInsetDp) = rememberRealSystemBarInsets()
+
         if (artifact.mediaType == TaskMediaType.IMAGE) {
             var showControls by remember { mutableStateOf(true) }
             var scale by remember { mutableFloatStateOf(1f) }
@@ -130,6 +246,46 @@ fun TaskArtifactPreviewDialog(
             var showRegenerateBar by remember { mutableStateOf(false) }
             var pendingEditExtraPath by remember { mutableStateOf<String?>(null) }
 
+            // Universal spinner -> 2.5s green checkmark states + double-tap lock
+            var downloadState by remember(artifact.id) { mutableStateOf(ViewerActionState.IDLE) }
+            var shareState by remember(artifact.id) { mutableStateOf(ViewerActionState.IDLE) }
+            var editState by remember(artifact.id) { mutableStateOf(ViewerActionState.IDLE) }
+            var markupState by remember(artifact.id) { mutableStateOf(ViewerActionState.IDLE) }
+            var resizeState by remember(artifact.id) { mutableStateOf(ViewerActionState.IDLE) }
+            var removeState by remember(artifact.id) { mutableStateOf(ViewerActionState.IDLE) }
+            var regenState by remember(artifact.id) { mutableStateOf(ViewerActionState.IDLE) }
+            var regenSubmitState by remember(artifact.id) { mutableStateOf(ViewerActionState.IDLE) }
+            var savedBanner by remember(artifact.id) { mutableStateOf<ViewerSavedBanner?>(null) }
+
+            // Auto-reset green checkmark back to idle icon after 2.5s
+            LaunchedEffect(downloadState) {
+                if (downloadState == ViewerActionState.SUCCESS) { delay(2500L); downloadState = ViewerActionState.IDLE }
+            }
+            LaunchedEffect(shareState) {
+                if (shareState == ViewerActionState.SUCCESS) { delay(2500L); shareState = ViewerActionState.IDLE }
+            }
+            LaunchedEffect(editState) {
+                if (editState == ViewerActionState.SUCCESS) { delay(2500L); editState = ViewerActionState.IDLE }
+            }
+            LaunchedEffect(markupState) {
+                if (markupState == ViewerActionState.SUCCESS) { delay(2500L); markupState = ViewerActionState.IDLE }
+            }
+            LaunchedEffect(resizeState) {
+                if (resizeState == ViewerActionState.SUCCESS) { delay(2500L); resizeState = ViewerActionState.IDLE }
+            }
+            LaunchedEffect(removeState) {
+                if (removeState == ViewerActionState.SUCCESS) { delay(2500L); removeState = ViewerActionState.IDLE }
+            }
+            LaunchedEffect(regenState) {
+                if (regenState == ViewerActionState.SUCCESS) { delay(2500L); regenState = ViewerActionState.IDLE }
+            }
+            LaunchedEffect(savedBanner) {
+                if (savedBanner != null) {
+                    delay(3500L)
+                    savedBanner = null
+                }
+            }
+
             val bmp = remember(artifact.localPath) {
                 runCatching { BitmapFactory.decodeFile(artifact.localPath)?.asImageBitmap() }.getOrNull()
             }
@@ -141,90 +297,18 @@ fun TaskArtifactPreviewDialog(
                 }.getOrNull()
             }
 
-            // Strict 3-band Column:
-            // [Top Bar w/ statusBarsPadding] -> [Box(weight(1f)) Fit zoomable image] -> [Bottom Action Bar w/ navigationBarsPadding + extra 12dp clearance]
-            Column(
+            // Full-bleed dark photo canvas with floating top chrome & Floating Glass Pill Dock
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color(0xFF05070B))
-                    .imePadding()
                     .onSizeChanged { containerSize = it }
             ) {
-                // Top Bar (never bleeds behind status bar)
-                AnimatedVisibility(
-                    visible = showControls,
-                    enter = fadeIn(),
-                    exit = fadeOut()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xCC0A0F1A))
-                            .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp))
-                            .statusBarsPadding()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = artifact.displayName,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color(0xEBFFFFFF),
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val metaText = buildString {
-                                if (dims != null) append("${dims.first}×${dims.second} • ")
-                                append(TerminalFormatters.formatBytes(artifact.sizeBytes))
-                            }
-                            Text(
-                                text = metaText,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.sp
-                                ),
-                                color = Color(0xA6FFFFFF),
-                                maxLines = 1
-                            )
-                        }
-                        ViewerCircularIconButton(
-                            iconRes = R.drawable.ic_download,
-                            contentDescription = "Save to Gallery",
-                            onClick = {
-                                scope.launch {
-                                    val res = TaskMediaExporter.saveToPublicStorage(context, artifact)
-                                    onFeedback(res.getOrElse { "Save failed: ${it.message}" })
-                                }
-                            }
-                        )
-                        ViewerCircularIconButton(
-                            iconRes = R.drawable.ic_share,
-                            contentDescription = "Share",
-                            onClick = {
-                                TaskMediaExporter.shareArtifact(context, artifact)
-                                    .onFailure { onFeedback("Share failed: ${it.message}") }
-                            }
-                        )
-                        ViewerCircularIconButton(
-                            iconRes = R.drawable.ic_info,
-                            contentDescription = "Image Info",
-                            onClick = { showInfoSheet = true }
-                        )
-                        ViewerCircularIconButton(
-                            iconRes = R.drawable.ic_close,
-                            contentDescription = "Close Viewer",
-                            onClick = onDismiss
-                        )
-                    }
-                }
-
-                // Middle zoomable/pannable Fit image viewport (guaranteed visible between top & bottom bars)
+                // Full-screen zoomable/pannable Fit image viewport
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
+                        .fillMaxSize()
+                        .padding(top = topInsetDp + 60.dp, bottom = bottomInsetDp + 96.dp)
                         .pointerInput(Unit) {
                             detectTapGestures(
                                 onTap = { showControls = !showControls },
@@ -298,87 +382,302 @@ fun TaskArtifactPreviewDialog(
                     }
                 }
 
-                // Bottom Action Bar (strictly above gesture bar & 3-button navigation bar)
+                // Top Bar (matching circular Download, Share, Info, Close buttons)
                 AnimatedVisibility(
                     visible = showControls,
-                    enter = fadeIn(),
-                    exit = fadeOut()
+                    enter = fadeIn(tween(180)),
+                    exit = fadeOut(tween(160)),
+                    modifier = Modifier.align(Alignment.TopCenter)
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xE60A0F1A))
-                            .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                            .navigationBarsPadding()
-                            .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .background(topBarSurface)
+                            .border(1.dp, topBarBorder, RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))
+                            .padding(top = topInsetDp + 8.dp, bottom = 10.dp, start = 14.dp, end = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (showRegenerateBar) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = editPrompt,
-                                    onValueChange = { editPrompt = it },
-                                    placeholder = {
-                                        Text(
-                                            text = "Edit prompt to regenerate...",
-                                            color = Color(0x88FFFFFF),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = artifact.displayName,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = topPrimaryText,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val metaText = buildString {
+                                if (dims != null) append("${dims.first}×${dims.second} • ")
+                                append(TerminalFormatters.formatBytes(artifact.sizeBytes))
+                            }
+                            Text(
+                                text = metaText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp
+                                ),
+                                color = topMutedText,
+                                maxLines = 1
+                            )
+                        }
+                        ViewerCircularIconButton(
+                            iconRes = R.drawable.ic_download,
+                            contentDescription = "Save to Gallery",
+                            actionState = downloadState,
+                            containerColor = topBtnBg,
+                            borderColor = topBtnBorder,
+                            iconTint = topPrimaryText,
+                            accentColor = accentColor,
+                            onClick = {
+                                if (downloadState == ViewerActionState.LOADING) return@ViewerCircularIconButton
+                                downloadState = ViewerActionState.LOADING
+                                scope.launch {
+                                    val res = TaskMediaExporter.saveImageToGalleryWithDedup(context, artifact)
+                                    res.onSuccess { outcome ->
+                                        downloadState = ViewerActionState.SUCCESS
+                                        savedBanner = ViewerSavedBanner(
+                                            message = if (outcome.alreadySaved) "Already saved in Gallery" else "Saved to Pictures/VenomAI",
+                                            uri = outcome.uri,
+                                            alreadySaved = outcome.alreadySaved
                                         )
-                                    },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(22.dp),
-                                    modifier = Modifier.weight(1f),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = Color(0x14FFFFFF),
-                                        unfocusedContainerColor = Color(0x0DFFFFFF),
-                                        focusedTextColor = Color(0xEBFFFFFF),
-                                        unfocusedTextColor = Color(0xEBFFFFFF),
-                                        focusedBorderColor = Color(0x8860A5FA),
-                                        unfocusedBorderColor = Color(0x24FFFFFF),
-                                        cursorColor = Color(0xFF60A5FA)
-                                    )
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(22.dp))
-                                        .background(if (editPrompt.isNotBlank()) Color(0xFF3B82F6) else Color(0x24FFFFFF))
-                                        .clickable(enabled = editPrompt.isNotBlank()) {
-                                            onDismiss()
-                                            onRegeneratePrompt(artifact, editPrompt.trim())
-                                        }
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "Regenerate",
-                                        color = if (editPrompt.isNotBlank()) Color.White else Color(0x70FFFFFF),
-                                        fontWeight = FontWeight.SemiBold,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        maxLines = 1
-                                    )
+                                    }.onFailure { err ->
+                                        downloadState = ViewerActionState.IDLE
+                                        onFeedback("Save failed: ${err.message}")
+                                    }
                                 }
                             }
+                        )
+                        ViewerCircularIconButton(
+                            iconRes = R.drawable.ic_share,
+                            contentDescription = "Share",
+                            actionState = shareState,
+                            containerColor = topBtnBg,
+                            borderColor = topBtnBorder,
+                            iconTint = topPrimaryText,
+                            accentColor = accentColor,
+                            onClick = {
+                                if (shareState == ViewerActionState.LOADING) return@ViewerCircularIconButton
+                                shareState = ViewerActionState.LOADING
+                                scope.launch {
+                                    val res = TaskMediaExporter.prepareShareIntent(context, artifact)
+                                    res.onSuccess { chooser ->
+                                        runCatching { context.startActivity(chooser) }
+                                            .onSuccess { shareState = ViewerActionState.SUCCESS }
+                                            .onFailure { err ->
+                                                shareState = ViewerActionState.IDLE
+                                                onFeedback("Share failed: ${err.message}")
+                                            }
+                                    }.onFailure { err ->
+                                        shareState = ViewerActionState.IDLE
+                                        onFeedback("Share failed: ${err.message}")
+                                    }
+                                }
+                            }
+                        )
+                        ViewerCircularIconButton(
+                            iconRes = R.drawable.ic_info,
+                            contentDescription = "Image Info",
+                            containerColor = topBtnBg,
+                            borderColor = topBtnBorder,
+                            iconTint = topPrimaryText,
+                            accentColor = accentColor,
+                            onClick = { showInfoSheet = true }
+                        )
+                        ViewerCircularIconButton(
+                            iconRes = R.drawable.ic_close,
+                            contentDescription = "Close Viewer",
+                            containerColor = topBtnBg,
+                            borderColor = topBtnBorder,
+                            iconTint = topPrimaryText,
+                            accentColor = accentColor,
+                            onClick = onDismiss
+                        )
+                    }
+                }
+
+                // Bottom Floating Chrome: Optional Saved Banner + Optional Regen Prompt + 01 Floating Glass Pill Dock
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .imePadding()
+                        .padding(bottom = bottomInsetDp + 24.dp, start = 16.dp, end = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Already-saved / Saved toast banner with clickable "Open" action
+                    AnimatedVisibility(
+                        visible = savedBanner != null,
+                        enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
+                        exit = fadeOut(tween(160)) + slideOutVertically { it / 2 }
+                    ) {
+                        val banner = savedBanner
+                        if (banner != null) {
+                            ViewerAlreadySavedToast(
+                                message = banner.message,
+                                showOpenAction = banner.uri != null,
+                                surfaceColor = dockSurface,
+                                borderColor = dockBorder,
+                                textColor = dockIconTint,
+                                accentColor = accentColor,
+                                onOpen = {
+                                    val targetUri = banner.uri
+                                    savedBanner = null
+                                    if (targetUri != null) {
+                                        TaskMediaExporter.openGalleryUri(context, targetUri)
+                                            .onFailure { onFeedback("Could not open Gallery: ${it.message}") }
+                                    }
+                                }
+                            )
                         }
-                        // 5-tool row (completely visible above navigation bar)
+                    }
+
+                    // Expandable Regenerate Prompt bar above the floating dock
+                    AnimatedVisibility(
+                        visible = showControls && showRegenerateBar,
+                        enter = fadeIn(tween(180)) + slideInVertically { it / 3 },
+                        exit = fadeOut(tween(150)) + slideOutVertically { it / 3 }
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                .shadow(12.dp, RoundedCornerShape(28.dp), clip = false)
+                                .clip(RoundedCornerShape(28.dp))
+                                .background(dockSurface)
+                                .border(1.dp, dockBorder, RoundedCornerShape(28.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = editPrompt,
+                                onValueChange = { editPrompt = it },
+                                placeholder = {
+                                    Text(
+                                        text = "Edit prompt to regenerate...",
+                                        color = topMutedText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(22.dp),
+                                modifier = Modifier.weight(1f),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = Color.Transparent,
+                                    unfocusedContainerColor = Color.Transparent,
+                                    focusedTextColor = dockIconTint,
+                                    unfocusedTextColor = dockIconTint,
+                                    focusedBorderColor = accentColor.copy(alpha = 0.65f),
+                                    unfocusedBorderColor = Color.Transparent,
+                                    cursorColor = accentColor
+                                )
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(if (editPrompt.isNotBlank()) accentColor else topBtnBg)
+                                    .clickable(enabled = editPrompt.isNotBlank() && regenSubmitState != ViewerActionState.LOADING) {
+                                        regenSubmitState = ViewerActionState.LOADING
+                                        onDismiss()
+                                        onRegeneratePrompt(artifact, editPrompt.trim())
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                ViewerAnimatedActionIcon(
+                                    iconRes = R.drawable.ic_arrow_up_send,
+                                    contentDescription = "Run Regenerate",
+                                    state = regenSubmitState,
+                                    idleTint = if (editPrompt.isNotBlank()) VenomColors.onAccent(accentColor) else topMutedText,
+                                    accentColor = VenomColors.onAccent(accentColor),
+                                    iconSize = 18.dp
+                                )
+                            }
+                        }
+                    }
+
+                    // 01 — Floating Glass Pill Dock (5 crisp icon-only buttons, 48dp touch targets)
+                    AnimatedVisibility(
+                        visible = showControls,
+                        enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
+                        exit = fadeOut(tween(160)) + slideOutVertically { it / 2 }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .shadow(elevation = 16.dp, shape = RoundedCornerShape(50), clip = false)
+                                .clip(RoundedCornerShape(50))
+                                .background(dockSurface)
+                                .border(1.dp, dockBorder, RoundedCornerShape(50))
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ViewerGlassActionChip("Edit") { activeToolOverlay = "EDIT" }
-                            ViewerGlassActionChip("Markup") { activeToolOverlay = "MARKUP" }
-                            ViewerGlassActionChip("Resize") { activeToolOverlay = "RESIZE" }
-                            ViewerGlassActionChip("Remove") { activeToolOverlay = "REMOVE" }
-                            ViewerGlassActionChip(if (showRegenerateBar) "Hide" else "Regen") {
-                                showRegenerateBar = !showRegenerateBar
-                            }
+                            ViewerFloatingDockButton(
+                                iconRes = R.drawable.ic_auto_fix_high,
+                                contentDescription = "Edit",
+                                actionState = editState,
+                                iconTint = dockIconTint,
+                                accentColor = accentColor,
+                                isActive = activeToolOverlay == "EDIT",
+                                onClick = {
+                                    if (editState == ViewerActionState.LOADING || activeToolOverlay != null) return@ViewerFloatingDockButton
+                                    editState = ViewerActionState.LOADING
+                                    activeToolOverlay = "EDIT"
+                                }
+                            )
+                            ViewerFloatingDockButton(
+                                iconRes = R.drawable.ic_brush,
+                                contentDescription = "Markup",
+                                actionState = markupState,
+                                iconTint = dockIconTint,
+                                accentColor = accentColor,
+                                isActive = activeToolOverlay == "MARKUP",
+                                onClick = {
+                                    if (markupState == ViewerActionState.LOADING || activeToolOverlay != null) return@ViewerFloatingDockButton
+                                    markupState = ViewerActionState.LOADING
+                                    activeToolOverlay = "MARKUP"
+                                }
+                            )
+                            ViewerFloatingDockButton(
+                                iconRes = R.drawable.ic_crop,
+                                contentDescription = "Resize",
+                                actionState = resizeState,
+                                iconTint = dockIconTint,
+                                accentColor = accentColor,
+                                isActive = activeToolOverlay == "RESIZE",
+                                onClick = {
+                                    if (resizeState == ViewerActionState.LOADING || activeToolOverlay != null) return@ViewerFloatingDockButton
+                                    resizeState = ViewerActionState.LOADING
+                                    activeToolOverlay = "RESIZE"
+                                }
+                            )
+                            ViewerFloatingDockButton(
+                                iconRes = R.drawable.ic_eraser_remove,
+                                contentDescription = "Remove",
+                                actionState = removeState,
+                                iconTint = dockIconTint,
+                                accentColor = accentColor,
+                                isActive = activeToolOverlay == "REMOVE",
+                                onClick = {
+                                    if (removeState == ViewerActionState.LOADING || activeToolOverlay != null) return@ViewerFloatingDockButton
+                                    removeState = ViewerActionState.LOADING
+                                    activeToolOverlay = "REMOVE"
+                                }
+                            )
+                            ViewerFloatingDockButton(
+                                iconRes = R.drawable.ic_refresh,
+                                contentDescription = "Regenerate",
+                                actionState = regenState,
+                                iconTint = dockIconTint,
+                                accentColor = accentColor,
+                                isActive = showRegenerateBar,
+                                onClick = {
+                                    if (regenState == ViewerActionState.LOADING) return@ViewerFloatingDockButton
+                                    showRegenerateBar = !showRegenerateBar
+                                }
+                            )
                         }
                     }
                 }
@@ -388,50 +687,78 @@ fun TaskArtifactPreviewDialog(
             when (activeToolOverlay) {
                 "MARKUP" -> ImageMarkupOverlay(
                     imagePath = artifact.localPath,
-                    onDismiss = { activeToolOverlay = null },
+                    onDismiss = {
+                        activeToolOverlay = null
+                        markupState = ViewerActionState.IDLE
+                    },
                     onSaved = { outFile ->
                         activeToolOverlay = null
+                        markupState = ViewerActionState.SUCCESS
                         onFeedback("Markup saved: ${outFile.name}")
                     },
                     onUseForEdit = { outFile ->
+                        markupState = ViewerActionState.SUCCESS
                         pendingEditExtraPath = outFile.absolutePath
+                        editState = ViewerActionState.LOADING
                         activeToolOverlay = "EDIT"
                     },
-                    onError = onFeedback
+                    onError = { err ->
+                        markupState = ViewerActionState.IDLE
+                        onFeedback(err)
+                    }
                 )
                 "RESIZE" -> ImageResizeOverlay(
                     imagePath = artifact.localPath,
-                    onDismiss = { activeToolOverlay = null },
+                    onDismiss = {
+                        activeToolOverlay = null
+                        resizeState = ViewerActionState.IDLE
+                    },
                     onSaved = { outFile ->
                         activeToolOverlay = null
+                        resizeState = ViewerActionState.SUCCESS
                         onFeedback("Resized copy saved: ${outFile.name}")
                     },
-                    onError = onFeedback
+                    onError = { err ->
+                        resizeState = ViewerActionState.IDLE
+                        onFeedback(err)
+                    }
                 )
                 "EDIT" -> ImageAiEditOverlay(
                     imagePath = artifact.localPath,
                     extraAttachedPath = pendingEditExtraPath,
-                    onDismiss = { activeToolOverlay = null; pendingEditExtraPath = null },
+                    onDismiss = {
+                        activeToolOverlay = null
+                        pendingEditExtraPath = null
+                        editState = ViewerActionState.IDLE
+                    },
                     onSendEdit = { instruction, paths ->
                         activeToolOverlay = null
                         pendingEditExtraPath = null
+                        editState = ViewerActionState.SUCCESS
                         onDismiss()
                         onSendImageStudioTask(instruction, paths)
                     }
                 )
                 "REMOVE" -> ImageAiRemoveOverlay(
                     imagePath = artifact.localPath,
-                    onDismiss = { activeToolOverlay = null },
+                    onDismiss = {
+                        activeToolOverlay = null
+                        removeState = ViewerActionState.IDLE
+                    },
                     onSendRemove = { instruction, paths ->
                         activeToolOverlay = null
+                        removeState = ViewerActionState.SUCCESS
                         onDismiss()
                         onSendImageStudioTask(instruction, paths)
                     },
-                    onError = onFeedback
+                    onError = { err ->
+                        removeState = ViewerActionState.IDLE
+                        onFeedback(err)
+                    }
                 )
             }
 
-                        if (showInfoSheet) {
+            if (showInfoSheet) {
                 TaskArtifactInfoDialog(
                     artifact = artifact,
                     dimensions = dims,
@@ -443,6 +770,15 @@ fun TaskArtifactPreviewDialog(
                 )
             }
             return@Dialog
+        }
+
+        var fileDownloadState by remember(artifact.id) { mutableStateOf(ViewerActionState.IDLE) }
+        var fileShareState by remember(artifact.id) { mutableStateOf(ViewerActionState.IDLE) }
+        LaunchedEffect(fileDownloadState) {
+            if (fileDownloadState == ViewerActionState.SUCCESS) { delay(2500L); fileDownloadState = ViewerActionState.IDLE }
+        }
+        LaunchedEffect(fileShareState) {
+            if (fileShareState == ViewerActionState.SUCCESS) { delay(2500L); fileShareState = ViewerActionState.IDLE }
         }
 
         Column(
@@ -477,24 +813,51 @@ fun TaskArtifactPreviewDialog(
                 ViewerCircularIconButton(
                     iconRes = R.drawable.ic_download,
                     contentDescription = "Save to Gallery",
+                    actionState = fileDownloadState,
+                    accentColor = accentColor,
                     onClick = {
+                        if (fileDownloadState == ViewerActionState.LOADING) return@ViewerCircularIconButton
+                        fileDownloadState = ViewerActionState.LOADING
                         scope.launch {
                             val res = TaskMediaExporter.saveToPublicStorage(context, artifact)
-                            onFeedback(res.getOrElse { "Save failed: ${it.message}" })
+                            res.onSuccess { msg ->
+                                fileDownloadState = ViewerActionState.SUCCESS
+                                onFeedback(msg)
+                            }.onFailure { err ->
+                                fileDownloadState = ViewerActionState.IDLE
+                                onFeedback("Save failed: ${err.message}")
+                            }
                         }
                     }
                 )
                 ViewerCircularIconButton(
                     iconRes = R.drawable.ic_share,
                     contentDescription = "Share",
+                    actionState = fileShareState,
+                    accentColor = accentColor,
                     onClick = {
-                        val res = TaskMediaExporter.shareArtifact(context, artifact)
-                        res.onFailure { onFeedback("Share failed: ${it.message}") }
+                        if (fileShareState == ViewerActionState.LOADING) return@ViewerCircularIconButton
+                        fileShareState = ViewerActionState.LOADING
+                        scope.launch {
+                            val res = TaskMediaExporter.prepareShareIntent(context, artifact)
+                            res.onSuccess { chooser ->
+                                runCatching { context.startActivity(chooser) }
+                                    .onSuccess { fileShareState = ViewerActionState.SUCCESS }
+                                    .onFailure { err ->
+                                        fileShareState = ViewerActionState.IDLE
+                                        onFeedback("Share failed: ${err.message}")
+                                    }
+                            }.onFailure { err ->
+                                fileShareState = ViewerActionState.IDLE
+                                onFeedback("Share failed: ${err.message}")
+                            }
+                        }
                     }
                 )
                 ViewerCircularIconButton(
                     iconRes = R.drawable.ic_close,
                     contentDescription = "Close",
+                    accentColor = accentColor,
                     onClick = onDismiss
                 )
             }
@@ -803,50 +1166,174 @@ fun TaskArtifactPreviewDialog(
 
 
 @Composable
+private fun ViewerAnimatedActionIcon(
+    iconRes: Int,
+    contentDescription: String,
+    state: ViewerActionState,
+    idleTint: Color,
+    accentColor: Color,
+    iconSize: Dp
+) {
+    AnimatedContent(
+        targetState = state,
+        transitionSpec = {
+            (fadeIn(tween(180)) + scaleIn(initialScale = 0.8f, animationSpec = tween(180))) togetherWith
+                (fadeOut(tween(140)) + scaleOut(targetScale = 0.8f, animationSpec = tween(140)))
+        },
+        label = "viewer_action_icon"
+    ) { target ->
+        when (target) {
+            ViewerActionState.IDLE -> Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = contentDescription,
+                tint = idleTint,
+                modifier = Modifier.size(iconSize)
+            )
+            ViewerActionState.LOADING -> CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = accentColor
+            )
+            ViewerActionState.SUCCESS -> Icon(
+                painter = painterResource(id = R.drawable.ic_check),
+                contentDescription = "$contentDescription completed",
+                tint = ViewerSuccessGreen,
+                modifier = Modifier.size(iconSize)
+            )
+        }
+    }
+}
+
+@Composable
 private fun ViewerCircularIconButton(
     iconRes: Int,
     contentDescription: String,
+    actionState: ViewerActionState = ViewerActionState.IDLE,
+    containerColor: Color = Color(0x26FFFFFF),
+    borderColor: Color = Color(0x33FFFFFF),
+    iconTint: Color = Color(0xEBFFFFFF),
+    accentColor: Color = VenomColors.CyanAccent,
     onClick: () -> Unit
 ) {
+    val isBusy = actionState == ViewerActionState.LOADING
     Box(
         modifier = Modifier
             .size(36.dp)
             .clip(CircleShape)
-            .background(Color(0x26FFFFFF))
-            .border(1.dp, Color(0x33FFFFFF), CircleShape)
-            .clickable(onClick = onClick),
+            .background(containerColor)
+            .border(
+                1.dp,
+                if (actionState == ViewerActionState.SUCCESS) ViewerSuccessGreen.copy(alpha = 0.65f) else borderColor,
+                CircleShape
+            )
+            .clickable(
+                enabled = !isBusy,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            painter = painterResource(id = iconRes),
+        ViewerAnimatedActionIcon(
+            iconRes = iconRes,
             contentDescription = contentDescription,
-            tint = Color(0xEBFFFFFF),
-            modifier = Modifier.size(17.dp)
+            state = actionState,
+            idleTint = iconTint,
+            accentColor = accentColor,
+            iconSize = 17.dp
         )
     }
 }
 
 @Composable
-private fun ViewerGlassActionChip(
-    label: String,
+private fun ViewerFloatingDockButton(
+    iconRes: Int,
+    contentDescription: String,
+    actionState: ViewerActionState,
+    iconTint: Color,
+    accentColor: Color,
+    isActive: Boolean = false,
     onClick: () -> Unit
 ) {
+    val isBusy = actionState == ViewerActionState.LOADING
+    val activeBg = when {
+        actionState == ViewerActionState.SUCCESS -> ViewerSuccessGreen.copy(alpha = 0.16f)
+        isActive -> accentColor.copy(alpha = 0.20f)
+        else -> Color.Transparent
+    }
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0x26FFFFFF))
-            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 9.dp)
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(activeBg)
+            .clickable(
+                enabled = !isBusy,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = true, radius = 24.dp),
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
     ) {
+        ViewerAnimatedActionIcon(
+            iconRes = iconRes,
+            contentDescription = contentDescription,
+            state = actionState,
+            idleTint = if (isActive) accentColor else iconTint,
+            accentColor = accentColor,
+            iconSize = 21.dp
+        )
+    }
+}
+
+@Composable
+private fun ViewerAlreadySavedToast(
+    message: String,
+    showOpenAction: Boolean,
+    surfaceColor: Color,
+    borderColor: Color,
+    textColor: Color,
+    accentColor: Color,
+    onOpen: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .shadow(12.dp, RoundedCornerShape(50), clip = false)
+            .clip(RoundedCornerShape(50))
+            .background(surfaceColor)
+            .border(1.dp, borderColor, RoundedCornerShape(50))
+            .padding(start = 14.dp, end = if (showOpenAction) 8.dp else 14.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            painter = painterResource(id = R.drawable.ic_check),
+            contentDescription = null,
+            tint = ViewerSuccessGreen,
+            modifier = Modifier.size(16.dp)
+        )
         Text(
-            text = label,
+            text = message,
             style = MaterialTheme.typography.labelMedium,
-            color = Color(0xEBFFFFFF),
+            color = textColor,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
-            softWrap = false
+            overflow = TextOverflow.Ellipsis
         )
+        if (showOpenAction) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(accentColor.copy(alpha = 0.16f))
+                    .clickable(onClick = onOpen)
+                    .padding(horizontal = 12.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = "Open",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = accentColor,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
