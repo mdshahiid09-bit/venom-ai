@@ -916,6 +916,7 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                             else -> {
                                 val targetScreen: AppScreen = when (key) {
                                     "voice_studio" -> AppScreen.VoiceStudioSection
+                                    "elevenlabs_studio" -> AppScreen.ElevenLabsStudioSection
                                     "girlfriend_mode" -> AppScreen.GirlfriendModeSection
                                     "venom_lab" -> AppScreen.VenomLabSection
                                     "venom_alarm" -> AppScreen.VenomAlarmSection
@@ -1300,6 +1301,12 @@ private fun VenomRootApp(viewModel: VenomViewModel) {
                     onBack = { viewModel.navigateBack() },
                     onApplyVoice = { voiceId, testLive -> viewModel.applyVoice(voiceId, testLive) },
                     onPreviewVoice = { voiceId -> viewModel.previewVoice(voiceId) }
+                )
+
+                AppScreen.ElevenLabsStudioSection -> com.venomai.free.elevenlabs.ElevenLabsStudioScreen(
+                    isLiveSessionActive = viewModel.isLiveSessionActive(uiState.connectionState),
+                    onBack = { viewModel.navigateBack() },
+                    onShowMessage = { viewModel.showSnackbar(it) }
                 )
 
                 AppScreen.PersonalInfoSection -> {

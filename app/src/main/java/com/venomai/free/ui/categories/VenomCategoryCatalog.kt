@@ -93,6 +93,7 @@ object VenomCategoryCatalog {
 
         // 2. Live Voice & Audio
         VenomCategoryItemSpec("voice_studio", "Voice Studio", VenomCategory.LIVE_VOICE_AUDIO),
+        VenomCategoryItemSpec("elevenlabs_studio", "ElevenLabs Studio", VenomCategory.LIVE_VOICE_AUDIO),
         VenomCategoryItemSpec("live_models_speed", "Live Models & Speed Engine", VenomCategory.LIVE_VOICE_AUDIO),
         VenomCategoryItemSpec("interrupt_barge_in", "Interrupt & Barge-In", VenomCategory.LIVE_VOICE_AUDIO),
         VenomCategoryItemSpec("voice_accent_loudspeaker", "Voice, Accent & Loudspeaker", VenomCategory.LIVE_VOICE_AUDIO),

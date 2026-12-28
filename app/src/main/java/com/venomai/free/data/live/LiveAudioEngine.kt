@@ -61,6 +61,23 @@ class LiveAudioEngine(
     private val audioTrackLock = Any()
     @Volatile private var audioTrack: AudioTrack? = null
     private val lastOutputRmsBits = AtomicInteger(0)
+    private val writtenFramesSinceFlush = AtomicLong(0L)
+    @Volatile private var elevenSinkGate: AudioSinkGate? = null
+    @Volatile private var elevenModeActive: Boolean = false
+
+    interface AudioSinkGate {
+        fun canWrite(epoch: Long, sourceId: Int): Boolean
+        fun onFlushEpochIncrementLocked()
+        fun onFlushAfterUnlock()
+        fun isRoutedSpeakingOrBuffering(): Boolean
+    }
+
+    private class QueuedPcm(
+        val bytes: ByteArray,
+        val epoch: Long = -1L,
+        val sourceId: Int = 0,
+        val isRouted: Boolean = false
+    )
     private var echoCanceler: AcousticEchoCanceler? = null
     private var noiseSuppressor: NoiseSuppressor? = null
     private var automaticGainControl: AutomaticGainControl? = null
@@ -76,7 +93,7 @@ class LiveAudioEngine(
         listeningOnsetFrames = vadConfig.listeningMinConsecutiveFrames,
         maxVerifyWindowFrames = 24
     )
-    private val playbackQueue = LinkedBlockingQueue<ByteArray>()
+    private val playbackQueue = LinkedBlockingQueue<QueuedPcm>()
     private val isRunning = AtomicBoolean(false)
     private val isMutedFlag = AtomicBoolean(false)
     private val aecActiveFlag = AtomicBoolean(false)
@@ -383,10 +400,16 @@ class LiveAudioEngine(
                     val sensitivity = bargeInSensitivityRef.get()
                     val activeWindowMs = if (strictEchoGuard) 400L else ACTIVE_PLAYBACK_WINDOW_MS
                     val echoTailMs = if (strictEchoGuard) 1150L else ECHO_GATE_TAIL_MS
-                    val isActivelyPlaying = !isInBargeInHold && (
-                        playbackQueue.isNotEmpty() ||
-                            elapsedSincePlayback <= activeWindowMs
-                        )
+                    val isActivelyPlaying = !isInBargeInHold && LiveAudioPlaybackPolicy.isActivelyPlaying(
+                        elevenModeActive = elevenModeActive,
+                        queueNotEmpty = playbackQueue.isNotEmpty(),
+                        elapsedSincePlaybackMs = elapsedSincePlayback,
+                        activeWindowMs = activeWindowMs,
+                        elevenDrainOrBuffering = elevenModeActive && (
+                            hasPendingAudioToDrainForEleven() ||
+                                elevenSinkGate?.isRoutedSpeakingOrBuffering() == true
+                            )
+                    )
                     val shouldPauseAgcNow = isActivelyPlaying && !bluetoothMicActiveFlag.get()
                     if (shouldPauseAgcNow != agcPausedForPlayback) {
                         agcPausedForPlayback = shouldPauseAgcNow
@@ -874,9 +897,11 @@ class LiveAudioEngine(
             val fresh = createOutputAudioTrack()
             fresh.play()
             audioTrack = fresh
+            writtenFramesSinceFlush.set(0L)
             fresh
         } catch (_: Exception) {
             audioTrack = null
+            writtenFramesSinceFlush.set(0L)
             null
         }
     }
@@ -886,7 +911,8 @@ class LiveAudioEngine(
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             while (isActive && isRunning.get()) {
                 try {
-                    val chunk = playbackQueue.take()
+                    val entry = playbackQueue.take()
+                    val chunk = entry.bytes
                     if (!isRunning.get()) break
                     val gen = playbackGeneration.get()
                     if (System.currentTimeMillis() < bargeInHoldUntilMs.get()) {
@@ -907,6 +933,10 @@ class LiveAudioEngine(
                         if (subLen < 2) break
 
                         val written = synchronized(audioTrackLock) {
+                            // Check epoch & route under the EXACT same lock as flush() when routed via ElevenLabs.
+                            if (entry.isRouted && elevenSinkGate?.canWrite(entry.epoch, entry.sourceId) == false) {
+                                return@synchronized WRITE_REJECTED_BY_GATE
+                            }
                             var track = audioTrack
                             if (track == null || track.state != AudioTrack.STATE_INITIALIZED) {
                                 track = recreateAudioTrackLocked()
@@ -921,7 +951,7 @@ class LiveAudioEngine(
                             }
                             LiveSpeechPlaybackSync.markChunkWritten()
                             val res = track.write(chunk, offset, subLen, AudioTrack.WRITE_BLOCKING)
-                            if (res < 0) {
+                            val finalRes = if (res < 0) {
                                 // Self-heal AudioTrack on ERROR_DEAD_OBJECT / HAL reset so voice never goes silent
                                 val healed = recreateAudioTrackLocked()
                                 if (healed != null) {
@@ -932,8 +962,12 @@ class LiveAudioEngine(
                             } else {
                                 res
                             }
+                            if (finalRes > 0) {
+                                writtenFramesSinceFlush.addAndGet((finalRes / 2).toLong())
+                            }
+                            finalRes
                         }
-                        if (written <= 0) break
+                        if (written == WRITE_REJECTED_BY_GATE || written <= 0) break
                         offset += written
                     }
 
@@ -941,7 +975,15 @@ class LiveAudioEngine(
                     if (playbackGeneration.get() == gen && System.currentTimeMillis() >= bargeInHoldUntilMs.get()) {
                         lastPlaybackActiveMs.set(System.currentTimeMillis())
                     }
-                    if (playbackQueue.isEmpty()) {
+                    val keepAmplitudeAlive = LiveAudioPlaybackPolicy.shouldEmitIdleAmplitudeZero(
+                        elevenModeActive = elevenModeActive,
+                        queueIsEmpty = playbackQueue.isEmpty(),
+                        elevenStillDrainingOrBuffering = elevenModeActive && (
+                            hasPendingAudioToDrainForEleven() ||
+                                elevenSinkGate?.isRoutedSpeakingOrBuffering() == true
+                            )
+                    )
+                    if (keepAmplitudeAlive) {
                         lastOutputRmsBits.set(0)
                         onOutputAmplitude(0f)
                     }
@@ -1076,6 +1118,14 @@ class LiveAudioEngine(
         onOwnerAutoAdapt(ownerId, emb)
     }
 
+    fun setElevenLabsSinkGate(gate: AudioSinkGate?) {
+        elevenSinkGate = gate
+    }
+
+    fun setElevenLabsModeActive(active: Boolean) {
+        elevenModeActive = active
+    }
+
     fun enqueueOutputPcm(pcm24kBytes: ByteArray): Boolean {
         if (!isRunning.get() || pcm24kBytes.size < 2) return false
         if (System.currentTimeMillis() < bargeInHoldUntilMs.get()) {
@@ -1086,8 +1136,30 @@ class LiveAudioEngine(
         val alignedLen = pcm24kBytes.size and 1.inv()
         val alignedBytes = if (alignedLen == pcm24kBytes.size) pcm24kBytes else pcm24kBytes.copyOf(alignedLen)
         lastPlaybackActiveMs.set(System.currentTimeMillis())
-        playbackQueue.offer(alignedBytes)
+        playbackQueue.offer(QueuedPcm(alignedBytes))
         return true
+    }
+
+    fun enqueueRoutedOutputPcm(pcm24kBytes: ByteArray, epoch: Long, sourceId: Int): Boolean {
+        if (!isRunning.get() || pcm24kBytes.size < 2) return false
+        if (System.currentTimeMillis() < bargeInHoldUntilMs.get()) return false
+        val alignedLen = pcm24kBytes.size and 1.inv()
+        val alignedBytes = if (alignedLen == pcm24kBytes.size) pcm24kBytes else pcm24kBytes.copyOf(alignedLen)
+        lastPlaybackActiveMs.set(System.currentTimeMillis())
+        playbackQueue.offer(QueuedPcm(alignedBytes, epoch = epoch, sourceId = sourceId, isRouted = true))
+        return true
+    }
+
+    fun hasPendingAudioToDrainForEleven(): Boolean {
+        if (playbackQueue.isNotEmpty()) return true
+        val writtenFrames = writtenFramesSinceFlush.get()
+        if (writtenFrames <= 0L) return false
+        val headFrames = synchronized(audioTrackLock) {
+            val track = audioTrack ?: return@synchronized writtenFrames
+            if (track.state != AudioTrack.STATE_INITIALIZED) return@synchronized writtenFrames
+            runCatching { track.playbackHeadPosition.toLong() and 0xFFFFFFFFL }.getOrDefault(writtenFrames)
+        }
+        return LiveAudioPlaybackPolicy.hasUnplayedFrames(writtenFrames, headFrames)
     }
 
     fun setBargeInEnabled(enabled: Boolean) {
@@ -1148,18 +1220,28 @@ class LiveAudioEngine(
     fun isActivelyPlayingAudio(): Boolean {
         val now = System.currentTimeMillis()
         val elapsed = now - lastPlaybackActiveMs.get()
-        return playbackQueue.isNotEmpty() || elapsed <= 320L
+        return LiveAudioPlaybackPolicy.isActivelyPlaying(
+            elevenModeActive = elevenModeActive,
+            queueNotEmpty = playbackQueue.isNotEmpty(),
+            elapsedSincePlaybackMs = elapsed,
+            activeWindowMs = 320L,
+            elevenDrainOrBuffering = elevenModeActive && (
+                hasPendingAudioToDrainForEleven() ||
+                    elevenSinkGate?.isRoutedSpeakingOrBuffering() == true
+                )
+        )
     }
 
     fun lastAudioPlaybackTimestampMs(): Long = lastPlaybackActiveMs.get()
 
-    fun flushPlayback() {
+    fun flushAudioTrackOnlyForRouter() {
         playbackGeneration.incrementAndGet()
         playbackQueue.clear()
         lastPlaybackActiveMs.set(0L)
         lastOutputRmsBits.set(0)
         onOutputAmplitude(0f)
         synchronized(audioTrackLock) {
+            writtenFramesSinceFlush.set(0L)
             try {
                 audioTrack?.let { track ->
                     if (track.state == AudioTrack.STATE_INITIALIZED) {
@@ -1175,6 +1257,33 @@ class LiveAudioEngine(
                 recreateAudioTrackLocked()
             }
         }
+    }
+
+    fun flushPlayback() {
+        playbackGeneration.incrementAndGet()
+        playbackQueue.clear()
+        lastPlaybackActiveMs.set(0L)
+        lastOutputRmsBits.set(0)
+        onOutputAmplitude(0f)
+        synchronized(audioTrackLock) {
+            elevenSinkGate?.onFlushEpochIncrementLocked()
+            writtenFramesSinceFlush.set(0L)
+            try {
+                audioTrack?.let { track ->
+                    if (track.state == AudioTrack.STATE_INITIALIZED) {
+                        if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                            track.pause()
+                        }
+                        track.flush()
+                        runCatching { track.setVolume(1.0f) }
+                        track.play()
+                    }
+                }
+            } catch (_: Exception) {
+                recreateAudioTrackLocked()
+            }
+        }
+        elevenSinkGate?.onFlushAfterUnlock()
     }
 
     /**
@@ -1305,6 +1414,7 @@ class LiveAudioEngine(
         private const val ECHO_GATE_TAIL_MS = 900L
         // 20ms of 24kHz 16-bit mono PCM = 960 bytes for ultra-snappy <20ms interrupt latency
         private const val PLAYBACK_SUBCHUNK_BYTES = 960
+        private const val WRITE_REJECTED_BY_GATE = -2
         // Drop residual server audio packets briefly (420ms) after local barge-in; auto-cleared immediately on new responseId
         private const val BARGE_IN_DROP_HOLD_MS = 280L
         // Keep up to 5 frames (200ms) pre-speech buffer so interrupting opening syllables are never clipped
@@ -1366,6 +1476,43 @@ class LiveAudioEngine(
                 analysis.speechConfidence >= 0.56f &&
                 analysis.rms >= maxOf(0.052f, analysis.noiseFloor * 2.2f)
         }
+    }
+}
+
+/**
+ * Pure-JVM playback timing policy so Toggle-OFF parity and ElevenLabs drain gating
+ * can be verified directly in unit tests.
+ */
+object LiveAudioPlaybackPolicy {
+    fun isActivelyPlaying(
+        elevenModeActive: Boolean,
+        queueNotEmpty: Boolean,
+        elapsedSincePlaybackMs: Long,
+        activeWindowMs: Long,
+        elevenDrainOrBuffering: Boolean
+    ): Boolean {
+        // Toggle OFF path: identical to original LiveAudioEngine behavior.
+        if (!elevenModeActive) {
+            return queueNotEmpty || elapsedSincePlaybackMs <= activeWindowMs
+        }
+        return queueNotEmpty || elapsedSincePlaybackMs <= activeWindowMs || elevenDrainOrBuffering
+    }
+
+    fun shouldEmitIdleAmplitudeZero(
+        elevenModeActive: Boolean,
+        queueIsEmpty: Boolean,
+        elevenStillDrainingOrBuffering: Boolean
+    ): Boolean {
+        if (!elevenModeActive) {
+            return queueIsEmpty
+        }
+        return queueIsEmpty && !elevenStillDrainingOrBuffering
+    }
+
+    fun hasUnplayedFrames(writtenFrames: Long, playbackHeadFrames: Long): Boolean {
+        if (writtenFrames <= 0L) return false
+        val safeHead = playbackHeadFrames.coerceAtLeast(0L)
+        return safeHead < writtenFrames
     }
 }
 

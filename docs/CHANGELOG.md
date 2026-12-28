@@ -1,3 +1,14 @@
+## [1.0.458] - 2026-12-28 (`feature/elevenlabs-voice-studio`)
+### Added
+- **ElevenLabs Studio (Optional Gemini Live Output Voice — BYOK, `elevenlabs/` package)**:
+  - Added single-voice `ElevenLabsAudioRouter` feeding ElevenLabs `pcm_24000` audio into `LiveAudioEngine`'s single existing 24 kHz `AudioTrack` sink (preserving hardware AEC, Dual-Gate Barge-In, orb state, and flush behavior).
+  - Enforced epoch + source gating under the same `audioTrackLock` used by `flushPlayback()`, odd-length PCM byte carry, ~150 ms jitter buffer, bounded pre-audio Gemini fallback buffer, and drain-aware speaking check strictly when route is `ELEVEN` (toggle OFF path unchanged).
+  - Added `ElevenLabsTextChunker` (exact verbatim fragment append, sentence/Hindi danda/newline splits, decimal protection, Unicode grapheme/Devanagari matra safety, ~120-char soft comma/whitespace split, markdown/emoji/stage-tag stripping, single trailing space, single `""` end-of-stream).
+  - Added single-turn `ElevenLabsTurnWebSocket` (`auto_mode=true&inactivity_timeout=180&output_format=pcm_24000`, `xi-api-key` header only, 15s `" "` keepalive, `cancel()` abort on flush, max 1 retry strictly before any audio arrives).
+  - Added `ElevenLabsConfigRepository` + `AndroidEncryptedElevenLabsVault` (per-account SHA-256-hashed `EncryptedSharedPreferences` behind an interface, zero plaintext fallback, excluded via `data_extraction_rules.xml`, flushed & deleted on logout/account switch via `FirebaseAuth.AuthStateListener`).
+  - Added `ElevenLabsStudioScreen` under **Menu > Live Voice & Audio** (glass/clay, SVG-only icons, English UI, profile CRUD, My Voices, manual lookup + test-synthesis validation, whitelisted `eleven_flash_v2_5` / `eleven_multilingual_v2`, Stability/Similarity/Speed/Style/Speaker Boost controls, quota badge, unauthenticated `preview_url` preview, fallback toggle, scope & 31 Dec 2026 deprecation notes).
+  - Added minimal `VenomViewModel.kt` listener wrapper (`by` delegation, 3,998 / 4,000 lines, `[unlock:device_tools_core]`) with zero RTDB changes, zero `TOOLS.md` edits, and pure-JVM unit tests covering all §9 invariants and the toggle-OFF playback policy.
+
 ## [1.0.381] - 2026-12-22 (`fix/restore-command-execution`)
 ### Fixed
 - **Restore Proven Command Execution & Compact Tool Contract (`app/build.gradle.kts`, `VenomModels.kt`, `GeminiLiveClient.kt`)**: Restored `DEFAULT_LIVE_MODEL` / `VenomSettings.modelId` / `GeminiLiveClient.DEFAULT_STABLE_LIVE_MODEL` to `"gemini-3.8-live"` (`v1.0.371` baseline) and added `"gemini-live-1"` to `isTightTpmLiveModel(...)` so BOTH models transmit the lean 43-tool compact set (including `open_app`, `play_youtube`, `set_torch`, `get_battery`, `task_queue_gateway`, `task_agent_gateway`) without 97-tool TPM overload or forced `NON_BLOCKING` stalls. Extracted pure-JVM `parseFunctionCallsFromJson` and `buildToolResponsesPayloadJson` helpers with clear failure logging.

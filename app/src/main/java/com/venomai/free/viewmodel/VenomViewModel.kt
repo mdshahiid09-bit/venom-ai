@@ -507,7 +507,8 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
     internal var rtdbTriggeredUpdateCheck: Boolean = false
     internal var lastRtdbPolicySignature: String? = null
 
-    internal val liveClient: GeminiLiveClient = GeminiLiveClient(object : GeminiLiveClient.Listener {
+    internal val liveClient: GeminiLiveClient = GeminiLiveClient(
+        com.venomai.free.elevenlabs.ElevenLabsRuntime.wrapListener(appContext, { audioEngine }, { companionSleeping && companionSleepAudioMuted }, { lastModelAudioAtMs = it }, { fn -> _uiState.update(fn) }, { addLog("ELEVEN", it) }, object : GeminiLiveClient.Listener {
         override fun onSetupComplete(sessionId: Long, handshakeLatencyMs: Long) {
             val currentSettings = _uiState.value.settings
             pendingModelSwitchRollbackId = null
@@ -1146,7 +1147,7 @@ class VenomViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-    })
+    }))
 
     internal val audioEngine: LiveAudioEngine = LiveAudioEngine(
         context = appContext,

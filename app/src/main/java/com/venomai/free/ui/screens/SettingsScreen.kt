@@ -115,10 +115,10 @@ fun SettingsScreen(
         SettingsCategoryMeta(
             id = "live_voice_audio",
             title = "Live Voice & Audio",
-            subtitle = "Vision AI, Chat Models, Overlay, Voice Studio, Wake Debug & Speed",
+            subtitle = "Vision AI, Chat Models, Overlay, Voice Studio, ElevenLabs Studio & Speed",
             iconRes = R.drawable.ic_speaker,
             accent = VenomColors.CyanAccent,
-            badge = "8 ITEMS"
+            badge = "9 ITEMS"
         ),
         SettingsCategoryMeta(
             id = "screen_vision_display",
@@ -323,6 +323,15 @@ fun SettingsScreen(
                         subtitle = "Verified Male & Female Gemini Live voices — active: ${uiState.settings.voiceName}.",
                         badge = "8 VOICES",
                         onClick = { onNavigateSection(AppScreen.VoiceStudioSection) }
+                    )
+
+                    SectionNavCard(
+                        iconRes = R.drawable.ic_waveform,
+                        accent = VenomColors.EmeraldAccent,
+                        title = "ElevenLabs Studio",
+                        subtitle = "Optional ElevenLabs output voice for main Gemini Live session (pcm_24000).",
+                        badge = "BYOK",
+                        onClick = { onNavigateSection(AppScreen.ElevenLabsStudioSection) }
                     )
 
                     SectionNavCard(

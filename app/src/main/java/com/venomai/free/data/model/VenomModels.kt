@@ -516,6 +516,7 @@ sealed interface AppScreen {
     data object CustomizationSection : AppScreen
     data object UiDesignStudioSection : AppScreen
     data object VoiceStudioSection : AppScreen
+    data object ElevenLabsStudioSection : AppScreen
     data object PersonalInfoSection : AppScreen
     data object CustomInstructionsSection : AppScreen
     data object GirlfriendModeSection : AppScreen

@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "policy": "ZERO_TAMPER_MAX_STRICT",
-  "updated_at_utc": "2026-12-25T02:46:05Z",
+  "updated_at_utc": "2026-12-28T16:10:27Z",
   "app_version": {
-    "version_name": "1.0.447",
-    "version_code": 448
+    "version_name": "1.0.458",
+    "version_code": 459
   },
   "unlock_tag_format": "[unlock:<zone_id>]",
   "hard_locked_directories": [
@@ -297,7 +297,7 @@
     "device_tools_core": {
       "status": "LOCKED",
       "description": "Core device tool executor, dynamic tool gateway/catalog, Gemini Live client, and ViewModel bridges",
-      "locked_version": "1.0.447",
+      "locked_version": "1.0.458",
       "tests": [
         "AllToolsBaselineRegistryTest",
         "HonestCommandExecutionTest"
@@ -324,9 +324,9 @@
           "lines": 229
         },
         "app/src/main/java/com/venomai/free/viewmodel/VenomViewModel.kt": {
-          "sha256": "250c77805418cf174af814305b1e1c6f82dac2130fb5d8d4a5c41e76cca68016",
-          "bytes": 224074,
-          "lines": 3997
+          "sha256": "602c5f75ee5f0832f62b1ddcd69251087920e39175e794d03720d38ee5793ad7",
+          "bytes": 224309,
+          "lines": 3998
         },
         "app/src/main/java/com/venomai/free/viewmodel/VenomViewModelStudiosAndTools.kt": {
           "sha256": "116d2197f18359632d2f086c774a67dfbda3a49c0628e541f3568bfd9324a136",

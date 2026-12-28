@@ -291,6 +291,15 @@ fun MenuHubScreen(
                     )
 
                     SectionNavCard(
+                        iconRes = R.drawable.ic_waveform,
+                        accent = VenomColors.EmeraldAccent,
+                        title = "ElevenLabs Studio",
+                        subtitle = "Optional ElevenLabs output voice for main Gemini Live session (pcm_24000).",
+                        badge = "BYOK",
+                        onClick = { onNavigateSection(AppScreen.ElevenLabsStudioSection) }
+                    )
+
+                    SectionNavCard(
                         iconRes = R.drawable.ic_speaker,
                         accent = VenomColors.EmeraldAccent,
                         title = "Interrupt & Barge-In",

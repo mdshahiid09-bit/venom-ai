@@ -103,6 +103,8 @@
     <application
         android:name=".VenomApplication"
         android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:extractNativeLibs="true"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
