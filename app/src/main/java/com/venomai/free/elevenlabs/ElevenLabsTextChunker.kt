@@ -86,11 +86,11 @@ class ElevenLabsTextChunker(
         val len = sb.length
         if (len == 0) return 0
 
-        // 1. Prefer earliest complete sentence boundary (. ! ? । ॥ \n), skipping decimals (digit.digit).
+        // 1. Prefer earliest complete sentence boundary (. ! ? । ॥ \n), skipping decimals (digit.digit) and URLs/domains.
         for (i in 0 until len) {
             val ch = sb[i]
             if (isSentencePunctuation(ch)) {
-                if (ch == '.' && isDecimalDot(sb, i)) continue
+                if (ch == '.' && (isDecimalDot(sb, i) || isInsideUrlOrMarkdownLink(sb, i))) continue
                 var end = i + 1
                 // Keep consecutive sentence punctuation (e.g. "?!", "..", "...") together.
                 while (end < len && isSentencePunctuation(sb[end]) && sb[end] != '\n') {
@@ -165,6 +165,22 @@ class ElevenLabsTextChunker(
         val prev = if (dotIndex > 0) sb[dotIndex - 1] else return false
         val next = if (dotIndex + 1 < sb.length) sb[dotIndex + 1] else return false
         return prev.isDigit() && next.isDigit()
+    }
+
+    private fun isInsideUrlOrMarkdownLink(sb: CharSequence, dotIndex: Int): Boolean {
+        val next = if (dotIndex + 1 < sb.length) sb[dotIndex + 1] else return false
+        if (next.isWhitespace()) return false
+        // Scan back to the start of the current whitespace-delimited token or markdown link `](`
+        var start = dotIndex
+        while (start > 0 && !sb[start - 1].isWhitespace()) {
+            start--
+        }
+        val tokenPrefix = sb.subSequence(start, dotIndex + 1).toString().lowercase(Locale.ROOT)
+        if (tokenPrefix.contains("http://") || tokenPrefix.contains("https://") || tokenPrefix.contains("www.") || tokenPrefix.contains("](")) {
+            return true
+        }
+        val prev = if (dotIndex > 0) sb[dotIndex - 1] else return false
+        return prev.isLetterOrDigit() && next.isLetter() && sb.subSequence(start, minOf(sb.length, dotIndex + 4)).contains("/")
     }
 
     private fun advanceToGraphemeEnd(sb: CharSequence, index: Int): Int {

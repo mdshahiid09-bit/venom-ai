@@ -72,12 +72,13 @@ class ElevenLabsAudioRouterAndPolicyTest {
         router.onOutputTranscriptionFragment("Hello world.")
         assertEquals(1, streams.size)
         val firstStream = streams.first()
+        val flushesBefore = sink.flushCount
 
         // Flush cancels WS immediately and increments epoch
         router.flush("local_barge_in")
         assertTrue(firstStream.cancelled)
         assertTrue(router.currentEpoch() > startEpoch)
-        assertEquals(1, sink.flushCount)
+        assertEquals(flushesBefore + 1, sink.flushCount)
         assertFalse(router.canWriteUnderSinkLock(startEpoch, VoiceRoute.ELEVEN))
 
         // Late callback from old socket must be dropped
@@ -326,11 +327,14 @@ class ElevenLabsAudioRouterAndPolicyTest {
         val s = streams.first()
         s.callbacks.onAudioChunk(s.epoch, byteArrayOf(1, 2, 3, 4))
         sink.draining = true
-        s.callbacks.onFinal(s.epoch)
 
-        // Stream already final, but sink still draining -> must wait!
+        // turnComplete sends "" once and waits for isFinal + sink drain
         assertTrue(router.onTurnComplete())
         assertEquals(1, s.endOfStreamCount)
+        assertFalse(router.completeTurnIfDrained(s.epoch))
+
+        // Stream becomes final while sink is still draining -> must STILL wait!
+        s.callbacks.onFinal(s.epoch)
         assertFalse(router.completeTurnIfDrained(s.epoch))
 
         // Sink finished draining -> turn completes cleanly
